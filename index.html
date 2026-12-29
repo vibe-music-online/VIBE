@@ -132,6 +132,10 @@
   }
   .accent:hover { background: #d5b7ff; }
   .icon { display: block; width: 20px; height: 20px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+  .external-search { display:flex; flex-wrap:wrap; gap:8px; margin:10px 0 0; }
+  .external-search a { display:inline-flex; align-items:center; min-height:40px; padding:0 12px; border:1px solid var(--line); border-radius:11px; color:var(--text); background:var(--surface); font-size:13px; font-weight:650; text-decoration:none; }
+  .external-search a:hover { border-color:var(--accent); }
+  .external-search a:focus-visible { outline:2px solid var(--accent); outline-offset:3px; }
   .views {
     display: flex;
     gap: 6px;
@@ -466,11 +470,15 @@
     <div class="record" aria-hidden="true"></div>
   </section>
 
-  <form id="search-form" class="search" role="search" aria-label="Поиск по Audius">
+  <form id="search-form" class="search" role="search" aria-label="Поиск музыки">
     <svg class="icon" aria-hidden="true"><use href="#i-search"/></svg>
     <input id="search" name="query" type="search" placeholder="Трек или исполнитель" aria-label="Трек или исполнитель" enterkeyhint="search" autocomplete="off" maxlength="160" required>
     <button class="accent" type="submit">Найти</button>
   </form>
+  <div id="external-search" class="external-search" aria-label="Поиск на других сервисах" hidden>
+    <a id="soundcloud-search" target="_blank" rel="noopener noreferrer">SoundCloud ↗</a>
+    <a id="spotify-search" target="_blank" rel="noopener noreferrer">Spotify ↗</a>
+  </div>
   <nav class="views" aria-label="Медиатека">
     <button class="view" type="button" data-view="trending" aria-pressed="true"><svg class="icon" aria-hidden="true"><use href="#i-trend"/></svg>В тренде</button>
     <button class="view" type="button" data-view="favorites" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-heart"/></svg>Избранное</button>
@@ -799,6 +807,10 @@
     const request = new AbortController();
     searchRequest = request;
     query = value;
+    const encoded = encodeURIComponent(value);
+    el('soundcloud-search').href = 'https://soundcloud.com/search?q=' + encoded;
+    el('spotify-search').href = 'https://open.spotify.com/search/' + encoded;
+    el('external-search').hidden = false;
     view = 'search';
     selectedPlaylist = null;
     playlistNotice('');
@@ -825,6 +837,7 @@
       searchRequest = null;
     }
     search.value = '';
+    el('external-search').hidden = true;
     view = nextView;
     selectedPlaylist = null;
     playlistNotice('');
