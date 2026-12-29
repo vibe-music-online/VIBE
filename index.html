@@ -475,6 +475,7 @@
     <input id="search" name="query" type="search" placeholder="Трек или исполнитель" aria-label="Трек или исполнитель" enterkeyhint="search" autocomplete="off" maxlength="160" required>
     <button class="accent" type="submit">Найти</button>
   </form>
+  <div id="external-player" hidden><p>Слушать по ссылке · внешний плеер</p><iframe id="external-frame" title="Внешний музыкальный плеер" loading="lazy" allow="autoplay; encrypted-media" style="width:100%;height:166px;border:0;border-radius:12px"></iframe></div>
   <div id="external-search" class="external-search" aria-label="Поиск на других сервисах" hidden>
     <a id="soundcloud-search" target="_blank" rel="noopener noreferrer">SoundCloud ↗</a>
     <a id="spotify-search" target="_blank" rel="noopener noreferrer">Spotify ↗</a>
@@ -802,11 +803,27 @@
     }
   }
 
+  function externalTrack(value) {
+    try {
+      const u = new URL(value);
+      if (u.protocol !== "https:" || u.username || u.password) return null;
+      if (u.hostname === "soundcloud.com" || u.hostname === "www.soundcloud.com") {
+        if (!/^\/[^/]+\/[^/]+\/?$/.test(u.pathname) || /\/(sets|likes|reposts)\/?$/.test(u.pathname)) return null;
+        return "https://w.soundcloud.com/player/?url=" + encodeURIComponent(u.origin + u.pathname);
+      }
+      if (u.hostname === "open.spotify.com" && /^\/(track|album|playlist)\/[A-Za-z0-9]+\/?$/.test(u.pathname)) return "https://open.spotify.com/embed" + u.pathname.replace(/\/$/, "");
+    } catch (_) {}
+    return null;
+  }
   async function runSearch(value) {
     if (searchRequest) searchRequest.abort();
     const request = new AbortController();
     searchRequest = request;
     query = value;
+    const embed = externalTrack(value);
+    el("external-player").hidden = !embed;
+    if (embed) { el("external-frame").src = embed; }
+    else { el("external-frame").removeAttribute("src"); }
     const encoded = encodeURIComponent(value);
     el('soundcloud-search').href = 'https://soundcloud.com/search?q=' + encoded;
     el('spotify-search').href = 'https://open.spotify.com/search/' + encoded;
@@ -838,6 +855,8 @@
     }
     search.value = '';
     el('external-search').hidden = true;
+    el('external-player').hidden = true;
+    el('external-frame').removeAttribute('src');
     view = nextView;
     selectedPlaylist = null;
     playlistNotice('');
