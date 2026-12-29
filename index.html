@@ -480,7 +480,7 @@
     <a id="soundcloud-search" target="_blank" rel="noopener noreferrer">Открыть поиск SoundCloud ↗</a>
     <a id="spotify-search" target="_blank" rel="noopener noreferrer">Spotify ↗</a>
   </div>
-  <section id="provider-results" hidden aria-label="SoundCloud"><h2>SoundCloud</h2><p id="provider-status" role="status">Найди трек на SoundCloud, скопируй ссылку на него и вставь в поиск VIBE — плеер откроется здесь. Доступность полного трека зависит от загрузившего его автора.</p><div id="provider-list"></div></section>
+  <section id="provider-results" hidden aria-label="SoundCloud"><h2>SoundCloud</h2><p>Найди трек на SoundCloud, скопируй ссылку и вставь ниже. Доступность полного трека зависит от автора.</p><form id="soundcloud-form" class="search"><input id="soundcloud-url" type="url" placeholder="Ссылка на трек SoundCloud" aria-label="Ссылка на трек SoundCloud" required><button class="accent" type="submit">Слушать</button></form><p id="provider-status" role="status"></p><div id="provider-list"></div></section>
   <nav class="views" aria-label="Медиатека">
     <button class="view" type="button" data-view="trending" aria-pressed="true"><svg class="icon" aria-hidden="true"><use href="#i-trend"/></svg>В тренде</button>
     <button class="view" type="button" data-view="favorites" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-heart"/></svg>Избранное</button>
@@ -847,6 +847,18 @@
       if (error.name !== 'AbortError' && searchRequest === request) status.textContent = 'Spotify временно недоступен. Можно открыть поиск по ссылке выше.';
     }
   }
+  el('soundcloud-form').addEventListener('submit', event => {
+    event.preventDefault();
+    const embed = externalTrack(el('soundcloud-url').value.trim());
+    if (!embed || !embed.startsWith('https://w.soundcloud.com/player/')) {
+      el('provider-status').textContent = 'Нужна прямая ссылка на трек SoundCloud (soundcloud.com/исполнитель/трек).';
+      return;
+    }
+    el('external-frame').src = embed;
+    el('external-player').hidden = false;
+    el('provider-status').textContent = '';
+    el('external-player').scrollIntoView({behavior:'smooth',block:'center'});
+  });
   async function runSearch(value) {
     if (searchRequest) searchRequest.abort();
     const request = new AbortController();
@@ -866,7 +878,8 @@
     const state = catalog.search;
     Object.assign(state, { tracks: [], loading: true, error: false });
     renderCatalog();
-    el('provider-results').hidden = !!embed;
+    el('provider-results').hidden = false;
+    el('provider-status').textContent = '';
     el('provider-list').replaceChildren();
     try {
       const tracks = await fetchTracks('/tracks/search', { query: value, limit: 25 }, request);
