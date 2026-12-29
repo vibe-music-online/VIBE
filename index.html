@@ -611,7 +611,7 @@
     <a id="soundcloud-search" target="_blank" rel="noopener noreferrer">Открыть поиск SoundCloud ↗</a>
     <a id="spotify-search" target="_blank" rel="noopener noreferrer">Spotify ↗</a>
   </div>
-  <section id="provider-results" hidden aria-label="SoundCloud"><details><summary>SoundCloud — вставить ссылку</summary><p>Автоматический поиск SoundCloud в VIBE пока недоступен. Поиск выше работает через Audius. Можно вставить прямую ссылку SoundCloud и открыть официальный плеер внутри VIBE.</p><form id="soundcloud-form" class="search"><input id="soundcloud-url" type="url" placeholder="Ссылка на трек SoundCloud" aria-label="Ссылка на трек SoundCloud" required><button class="accent" type="submit">Слушать</button></form><p id="provider-status" role="status"></p><div id="provider-list"></div></details></section>
+  <section id="provider-results" hidden aria-label="SoundCloud"><details><summary>SoundCloud — вставить ссылку</summary><p>Автоматический поиск SoundCloud в VIBE пока недоступен. Поиск выше работает через Audius и Jamendo. Можно вставить прямую ссылку SoundCloud и открыть официальный плеер внутри VIBE.</p><form id="soundcloud-form" class="search"><input id="soundcloud-url" type="url" placeholder="Ссылка на трек SoundCloud" aria-label="Ссылка на трек SoundCloud" required><button class="accent" type="submit">Слушать</button></form><p id="provider-status" role="status"></p><div id="provider-list"></div></details></section>
 </main>
 
 <section class="player" aria-label="Плеер">
@@ -694,6 +694,8 @@
   'use strict';
 
   const api = 'https://api.audius.co/v1';
+  // Public documentation test ID; production needs an approved Jamendo application.
+  const jamendoClient = '709fa152';
   const storageKey = 'vibe.favorites';
   const playlistKey = 'vibe.playlists';
   const playbackKey = 'vibe.playback';
@@ -814,12 +816,12 @@
 
   function isSavedTrack(track) {
     return track && typeof track.key === 'string' && typeof track.title === 'string' &&
-      typeof track.artist === 'string' && (track.source === 'local' || (track.source === 'online' && validId(track.id)));
+      typeof track.artist === 'string' && (track.source === 'local' || (track.source === 'online' && validId(track.id)) || (track.source === 'jamendo' && validId(track.id) && Boolean(jamendoStream(track.streamUrl))));
   }
 
   function trackReference(track) {
-    const { key, id, source, title, artist, artwork, coverArt, duration } = track;
-    return { key, id, source, title, artist, artwork, coverArt, duration };
+    const { key, id, source, title, artist, artwork, coverArt, duration, streamUrl } = track;
+    return { key, id, source, title, artist, artwork, coverArt, duration, ...(source === 'jamendo' ? { streamUrl } : {}) };
   }
 
   function toggleFavorite(track) {
@@ -879,6 +881,35 @@
     } finally {
       clearTimeout(timeout);
     }
+  }
+
+  function jamendoStream(value) {
+    try {
+      const url = new URL(value);
+      if (url.protocol !== 'https:' || url.username || url.password) return '';
+      const host = url.hostname.toLowerCase();
+      if (!['jamendo.com', 'newjamendo.com'].some(domain => host === domain || host.endsWith('.' + domain))) return '';
+      return url.href;
+    } catch { return ''; }
+  }
+
+  async function fetchJamendo(value, request) {
+    const url = new URL('https://api.jamendo.com/v3.0/tracks/');
+    url.search = new URLSearchParams({ client_id: jamendoClient, format: 'json', limit: '25', search: value, audioformat: 'mp31' });
+    const timeout = setTimeout(() => request.abort(), 12000);
+    try {
+      const response = await fetch(url.href, { signal: request.signal });
+      if (!response.ok) throw new Error('Jamendo returned ' + response.status);
+      const body = await response.json();
+      if (body.headers?.status !== 'success' || !Array.isArray(body.results)) throw new Error('Jamendo search unavailable');
+      return body.results.filter(track => validId(String(track.id)) && jamendoStream(track.audio)).map(track => {
+        const artwork = typeof track.image === 'string' && /^https:\/\//.test(track.image) ? track.image : '';
+        return { key: 'jamendo:' + track.id, source: 'jamendo', id: String(track.id),
+          title: track.name || 'Без названия', artist: track.artist_name || 'Jamendo',
+          artwork, coverArt: artwork ? [{ src: artwork, sizes: '480x480' }] : [],
+          duration: Number(track.duration) || 0, streamUrl: jamendoStream(track.audio) };
+      });
+    } finally { clearTimeout(timeout); }
   }
 
   async function loadTrending() {
@@ -972,19 +1003,28 @@
     const state = catalog.search;
     const cacheKey = value.toLocaleLowerCase();
     const cached = searchCache.get(cacheKey);
-    Object.assign(state, { tracks: cached || [], loading: !cached, error: false });
+    Object.assign(state, { tracks: cached || [], loading: !cached, error: false, partial: false });
     renderCatalog();
     el('provider-results').hidden = false;
     el('provider-status').textContent = embed ? '' : 'SoundCloud: поиск в приложении пока не подключён.';
     el('provider-list').replaceChildren();
     try {
       if (cached) return;
-      const tracks = await fetchTracks('/tracks/search', { query: value, limit: 25 }, request);
+      const results = await Promise.allSettled([
+        fetchTracks('/tracks/search', { query: value, limit: 25 }, request),
+        fetchJamendo(value, request)
+      ]);
       if (searchRequest === request) {
+        const tracks = results.flatMap(result => result.status === 'fulfilled' ? result.value : []);
+        const failed = results.filter(result => result.status === 'rejected').length;
         state.tracks = tracks;
-        searchCache.delete(cacheKey);
-        searchCache.set(cacheKey, tracks);
-        if (searchCache.size > 20) searchCache.delete(searchCache.keys().next().value);
+        state.error = failed === results.length;
+        state.partial = failed > 0 && failed < results.length;
+        if (!failed) {
+          searchCache.delete(cacheKey);
+          searchCache.set(cacheKey, tracks);
+          if (searchCache.size > 20) searchCache.delete(searchCache.keys().next().value);
+        }
       }
     } catch {
       if (searchRequest === request) state.error = true;
@@ -1122,6 +1162,8 @@
     const tracks = visibleTracks();
     el('catalog-title').textContent = titles[view];
     el('catalog-source').hidden = !state;
+    el('catalog-source').textContent = view === 'search' ? 'Audius + Jamendo ↗' : 'Audius ↗';
+    el('catalog-source').href = view === 'search' ? 'https://www.jamendo.com/' : 'https://audius.co/';
     el('local-tools').hidden = view !== 'local';
     el('playlist-home').hidden = view !== 'playlists' || Boolean(selectedPlaylist);
     el('playlist-actions').hidden = view !== 'playlists' || !selectedPlaylist;
@@ -1132,10 +1174,10 @@
 
     let message = '';
     if (state?.loading) {
-      message = view === 'search' ? 'Ищем треки в Audius…' : 'Загружаем тренды Audius…';
+      message = view === 'search' ? 'Ищем треки в Audius и Jamendo…' : 'Загружаем тренды Audius…';
     } else if (state?.error) {
       if (!navigator.onLine) message = 'Нет интернета. Подключись и повтори попытку.';
-      else message = view === 'search' ? 'Не удалось выполнить поиск в Audius. Попробуй ещё раз.' :
+      else message = view === 'search' ? 'Не удалось выполнить поиск в Audius и Jamendo. Попробуй ещё раз.' :
         'Не удалось загрузить тренды Audius. Попробуй ещё раз.';
     } else if (!tracks.length) {
       const empty = {
@@ -1148,11 +1190,12 @@
       message = empty[view];
     }
 
+    if (!message && state?.partial) message = 'Один из источников временно недоступен. Показаны доступные результаты.';
     el('catalog-status').textContent = message;
     el('catalog-message').hidden = !message;
     el('catalog-message').dataset.error = String(Boolean(state?.error));
     if (state?.loading) {
-      list.replaceChildren(...Array.from({ length: 3 }, skeleton));
+      list.replaceChildren(...Array.from({ length: 3 }, skeleton), ...tracks.map((track) => trackRow(track, tracks)));
     } else {
       list.replaceChildren(...tracks.map((track) => trackRow(track, tracks)));
       updateTrackRows();
@@ -1210,7 +1253,7 @@
     title.textContent = track.title;
     const artist = document.createElement('span');
     artist.className = 'track-artist';
-    artist.textContent = canPlay(track) ? track.artist : 'Выбери файл заново';
+    artist.textContent = canPlay(track) ? track.artist + (track.source === 'jamendo' ? ' · Jamendo' : '') : 'Выбери файл заново';
     copy.append(title, artist);
     const duration = document.createElement('span');
     duration.className = 'track-time';
@@ -1271,7 +1314,7 @@
   }
 
   function canPlay(track) {
-    return track.source === 'online' || local.has(track.key);
+    return track.source === 'online' || (track.source === 'jamendo' && Boolean(jamendoStream(track.streamUrl))) || local.has(track.key);
   }
 
   function savePlayback() {
@@ -1411,7 +1454,7 @@
     }
     playbackFailed = false;
 
-    audio.src = track.source === 'online' ? endpoint('/tracks/' + track.id + '/stream') : local.get(track.key).url;
+    audio.src = track.source === 'online' ? endpoint('/tracks/' + track.id + '/stream') : track.source === 'jamendo' ? jamendoStream(track.streamUrl) : local.get(track.key).url;
     audio.load();
     showCurrentTrack(track);
     updateTransport();
@@ -1422,9 +1465,10 @@
   function playbackError() {
     clearTimeout(playbackTimeout);
     playbackFailed = true;
-    if (current?.source === 'online') {
-      const message = navigator.onLine ? 'Не удалось открыть поток Audius. Повтори загрузку или выбери другой трек.' :
-        'Нет интернета. Подключись, чтобы воспроизвести трек из Audius.';
+    if (current?.source === 'online' || current?.source === 'jamendo') {
+      const provider = current.source === 'jamendo' ? 'Jamendo' : 'Audius';
+      const message = navigator.onLine ? 'Не удалось открыть поток ' + provider + '. Повтори загрузку или выбери другой трек.' :
+        'Нет интернета. Подключись, чтобы воспроизвести трек из ' + provider + '.';
       playerMessage(message, true, true);
     } else {
       playerMessage('Не удалось воспроизвести файл. Проверь формат или выбери другой файл.', true);
@@ -1433,20 +1477,20 @@
 
   function watchPlayback() {
     clearTimeout(playbackTimeout);
-    if (current?.source !== 'online') return;
+    if (!['online', 'jamendo'].includes(current?.source)) return;
     playbackTimeout = setTimeout(() => {
       if (audio.paused || audio.readyState >= HTMLMediaElement.HAVE_FUTURE_DATA) return;
       ++playbackRequest;
       audio.pause();
       playbackFailed = true;
-      playerMessage('Audius не отвечает. Повтори загрузку или выбери другой трек.', true, true);
+      playerMessage((current?.source === 'jamendo' ? 'Jamendo' : 'Audius') + ' не отвечает. Повтори загрузку или выбери другой трек.', true, true);
     }, 18000);
   }
 
   function requestPlayback() {
     if (!current) return;
     const request = ++playbackRequest;
-    playerMessage(current.source === 'online' ? 'Загружаем поток Audius…' : 'Открываем аудиофайл…');
+    playerMessage(current.source === 'online' ? 'Загружаем поток Audius…' : current.source === 'jamendo' ? 'Загружаем поток Jamendo…' : 'Открываем аудиофайл…');
     watchPlayback();
     // Keep play() in the tap handler so Safari can use the user gesture.
     audio.play().catch((error) => {
