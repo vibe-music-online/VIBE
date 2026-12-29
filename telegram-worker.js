@@ -24,7 +24,7 @@ async function setup(db){
 export default {async fetch(req,env){
  const u=new URL(req.url);
  if(req.method==='OPTIONS')return new Response(null,{status:204,headers:{'Access-Control-Allow-Origin':'*','Access-Control-Allow-Headers':'Content-Type, X-Telegram-Init-Data, X-Setup-Secret','Access-Control-Allow-Methods':'POST, OPTIONS'}});
- if(u.pathname==='/health')return json({service:'VIBE Telegram',configured:!!(env.BOT_TOKEN&&env.DB&&env.WEBHOOK_SECRET&&env.OWNER_ID),artworkBuild:'004'});
+ if(u.pathname==='/health')return json({service:'VIBE Telegram',configured:!!(env.BOT_TOKEN&&env.DB&&env.WEBHOOK_SECRET&&env.OWNER_ID),artworkBuild:'005'});
  if(!env.BOT_TOKEN||!env.DB||!env.WEBHOOK_SECRET||!/^\d+$/.test(env.OWNER_ID||''))return json({error:'Not configured'},503);
  try{
  await setup(env.DB);
@@ -60,19 +60,17 @@ export default {async fetch(req,env){
  const countries=/[А-Яа-яЁё]/.test(body.term)?['RU','US']:['US','RU'];
  const query=body.term.trim();
  const parts=query.split(/\s+-\s+/);
- const tasks=countries.map(async country=>{
- const url=new URL('https://itunes.apple.com/search');url.search=new URLSearchParams({term:parts.join(' '),entity:'song',limit:'25',country}).toString();
- const upstream=await fetch(url,{headers:{Accept:'application/json'},signal:AbortSignal.timeout(8000)});
- if(!upstream.ok)throw Error('iTunes unavailable');const data=await upstream.json();return data.results||[];
- });
- tasks.push((async()=>{
- const url=new URL('https://api.deezer.com/search');
- url.searchParams.set('q',parts.length>1?'artist:"'+parts[0]+'" track:"'+parts.slice(1).join(' ')+'"':query);
- url.searchParams.set('limit','25');
- const upstream=await fetch(url,{headers:{Accept:'application/json'},signal:AbortSignal.timeout(8000)});
- if(!upstream.ok)throw Error('Deezer unavailable');const data=await upstream.json();
- return (data.data||[]).map(x=>({trackName:x.title,artistName:x.artist?.name,artworkUrl100:x.album?.cover_xl||x.album?.cover_medium}));
- })());
+ const translit=x=>x.toLowerCase().replace(/щ/g,'shch').replace(/ё/g,'yo').replace(/ж/g,'zh').replace(/х/g,'kh').replace(/ц/g,'ts').replace(/ч/g,'ch').replace(/ш/g,'sh').replace(/ю/g,'yu').replace(/я/g,'ya').replace(/й/g,'y').replace(/ы/g,'y').replace(/э/g,'e').replace(/ъ/g,'').replace(/ь/g,'').replace(/[а-я]/g,c=>({'а':'a','б':'b','в':'v','г':'g','д':'d','е':'e','з':'z','и':'i','к':'k','л':'l','м':'m','н':'n','о':'o','п':'p','р':'r','с':'s','т':'t','у':'u','ф':'f'}[c]||c));
+ const title=parts.slice(1).join(' ').trim(),artist=parts[0].trim();
+ const shortArtist=artist.split(/\s*[,;&]\s*|\s+(?:feat\.?|ft\.?|x)\s+/i)[0];
+ const variants=[parts.join(' '),[shortArtist,title].filter(Boolean).join(' '),translit(parts.join(' ')),title,title?translit(title):''].filter((x,i,a)=>x.length>=3&&a.indexOf(x)===i);
+ const tasks=[];
+ for(const term of variants.slice(0,5)){
+  for(const country of countries){
+   tasks.push((async()=>{const url=new URL('https://itunes.apple.com/search');url.search=new URLSearchParams({term,entity:'song',limit:'25',country}).toString();const upstream=await fetch(url,{headers:{Accept:'application/json'},signal:AbortSignal.timeout(8000)});if(!upstream.ok)throw Error('iTunes unavailable');const data=await upstream.json();return data.results||[];})());
+  }
+  tasks.push((async()=>{const url=new URL('https://api.deezer.com/search');url.searchParams.set('q',term);url.searchParams.set('limit','25');const upstream=await fetch(url,{headers:{Accept:'application/json'},signal:AbortSignal.timeout(8000)});if(!upstream.ok)throw Error('Deezer unavailable');const data=await upstream.json();return (data.data||[]).map(x=>({trackName:x.title,artistName:x.artist?.name,artworkUrl100:x.album?.cover_xl||x.album?.cover_medium}));})());
+ }
  const found=await Promise.allSettled(tasks);
  const ok=found.filter(x=>x.status==='fulfilled');if(!ok.length)return json({error:'Artwork providers unavailable'},502);
  const unique=new Map();for(const result of ok)for(const x of result.value){const key=[x.trackName,x.artistName,x.artworkUrl100].join('|');if(x.artworkUrl100&&!unique.has(key))unique.set(key,{trackName:x.trackName,artistName:x.artistName,artworkUrl100:x.artworkUrl100});}
