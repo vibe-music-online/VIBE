@@ -10,7 +10,7 @@
 <link rel="manifest" href="/manifest.json">
 <link rel="apple-touch-icon" sizes="180x180" href="/icons/vibe-180.png">
 <link rel="icon" type="image/png" href="/icons/vibe-192.png">
-<title>VIBE 0.3.1 · Online Edition</title>
+<title>VIBE 0.3.2 · Личный плеер</title>
 <style>
   :root {
     color-scheme: dark;
@@ -132,10 +132,6 @@
   }
   .accent:hover { background: #d5b7ff; }
   .icon { display: block; width: 20px; height: 20px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
-  .external-search { display:flex; flex-wrap:wrap; gap:8px; margin:10px 0 0; }
-  .external-search a { display:inline-flex; align-items:center; min-height:40px; padding:0 12px; border:1px solid var(--line); border-radius:11px; color:var(--text); background:var(--surface); font-size:13px; font-weight:650; text-decoration:none; }
-  .external-search a:hover { border-color:var(--accent); }
-  .external-search a:focus-visible { outline:2px solid var(--accent); outline-offset:3px; }
   .views {
     display: flex;
     gap: 6px;
@@ -555,7 +551,7 @@
 <main class="shell">
   <header class="masthead">
     <h1 class="wordmark">VIBE<span>.</span></h1>
-    <p class="edition"><span>Online Edition</span>0.3.1</p>
+    <p class="edition"><span>Local Edition</span>0.3.2</p>
   </header>
 
   <section class="hero">
@@ -790,12 +786,12 @@
 
   function isSavedTrack(track) {
     return track && typeof track.key === 'string' && typeof track.title === 'string' &&
-      typeof track.artist === 'string' && (track.source === 'local' || (track.source === 'online' && validId(track.id)) || (track.source === 'jamendo' && validId(track.id) && Boolean(jamendoStream(track.streamUrl))));
+      typeof track.artist === 'string' && track.source === 'local';
   }
 
   function trackReference(track) {
-    const { key, id, source, title, artist, artwork, coverArt, duration, streamUrl } = track;
-    return { key, id, source, title, artist, artwork, coverArt, duration, ...(source === 'jamendo' ? { streamUrl } : {}) };
+    const { key, id, source, title, artist, artwork, coverArt, duration } = track;
+    return { key, id, source, title, artist, artwork, coverArt, duration };
   }
 
   function toggleFavorite(track) {
