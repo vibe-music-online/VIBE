@@ -15,8 +15,11 @@ export default {
     try {
       if (!tokenCache || tokenCache.expires < Date.now()) {
         const response=await fetch("https://accounts.spotify.com/api/token",{
-          method:"POST", headers:{"Content-Type":"application/x-www-form-urlencoded"},
-          body:new URLSearchParams({grant_type:"client_credentials",client_id:env.SPOTIFY_CLIENT_ID,client_secret:env.SPOTIFY_CLIENT_SECRET})
+          method:"POST", headers:{
+            Authorization:"Basic "+btoa(env.SPOTIFY_CLIENT_ID+":"+env.SPOTIFY_CLIENT_SECRET),
+            "Content-Type":"application/x-www-form-urlencoded"
+          },
+          body:"grant_type=client_credentials"
         });
         if (!response.ok) return json({error:"Spotify authentication failed"},502);
         const data=await response.json();
