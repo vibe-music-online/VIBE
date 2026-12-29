@@ -246,4 +246,17 @@ function tick(){if(!a.paused&&!a.ended){draw();raf=requestAnimationFrame(tick);}
 #full.open #statusHome{grid-row:7}
 #full.open #statusHome:empty{display:none}
 @media(max-height:700px){#full.open #fullArt{margin-top:45px}#full.open .nowinfo{margin-bottom:10px}#full.open .controls{margin-top:10px}}
+</style><style id="vibe-deck-fix">
+/* Explicit positioning: independent of Telegram grid/flex rules */
+html body #full.full.open{
+ position:fixed!important;inset:0!important;height:100dvh!important;min-height:0!important;max-height:none!important;
+ display:block!important;box-sizing:border-box!important;overflow-y:auto!important;
+ --deck-bottom:max(28px,env(safe-area-inset-bottom,0px));
+}
+html body #full.open .nowinfo{position:absolute!important;left:24px!important;right:24px!important;bottom:calc(var(--deck-bottom) + 145px)!important;margin:0!important;}
+html body #full.open #audioHome{position:absolute!important;left:24px!important;right:24px!important;bottom:calc(var(--deck-bottom) + 100px)!important;}
+html body #full.open #controlsHome{position:absolute!important;left:24px!important;right:24px!important;bottom:calc(var(--deck-bottom) + 8px)!important;}
+html body #full.open #controlsHome .controls{margin:0!important;width:100%!important;}
+html body #full.open #statusHome{position:absolute!important;left:24px!important;right:24px!important;bottom:calc(var(--deck-bottom) - 18px)!important;margin:0!important;}
+@media(max-height:700px){html body #full.open{--deck-bottom:18px}html body #full.open .nowinfo{bottom:calc(var(--deck-bottom) + 125px)!important}html body #full.open #audioHome{bottom:calc(var(--deck-bottom) + 82px)!important}}
 </style></body></html>
