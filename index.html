@@ -291,6 +291,25 @@
     box-shadow: 0 -8px 34px #0a0714b8;
   }
   .player-top { display: flex; align-items: center; gap: 9px; }
+  /* Compact mini player; full controls stay in the expanded dialog. */
+  .shell { padding-bottom: calc(116px + env(safe-area-inset-bottom)); }
+  .player { padding: 8px max(14px, env(safe-area-inset-right)) calc(8px + env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left)); }
+  .player .player-top { gap: 6px; }
+  .player .open-player { gap: 10px; }
+  .player .open-player > .icon { display: none; }
+  .player .player-art .art { width: 44px; height: 44px; }
+  .player .player-copy { flex: 1; }
+  .player #player-title { font-size: 15px; }
+  .player #player-artist { font-size: 12px; }
+  .player .transport { display: flex; gap: 0; align-items: center; }
+  .player .transport > :not([data-play]):not([data-step="1"]) { display: none; }
+  .player .transport .icon-button { width: 40px; height: 44px; }
+  .player .transport .play-toggle { width: 44px; height: 44px; }
+  .player .transport .play-toggle .icon { width: 23px; height: 23px; }
+  .player .player-top .heart { display: none; }
+  .player > .timeline { display: none; }
+  .player > .playback-status { margin-top: 2px; }
+
   .open-player { display: flex; flex: 1; min-width: 0; align-items: center; gap: 9px; padding: 3px 0; border-radius: 10px; text-align: left; }
   .open-player > .icon { width: 16px; height: 16px; margin-left: 2px; color: var(--muted); }
   .player-art .art { width: 38px; height: 38px; }
@@ -530,19 +549,16 @@
       </span>
       <svg class="icon" aria-hidden="true"><use href="#i-up"/></svg>
     </button>
-    <button id="player-heart" data-heart class="icon-button heart" type="button" aria-label="В избранное" aria-pressed="false" disabled><svg class="icon" aria-hidden="true"><use href="#i-heart"/></svg></button>
+
+    <div class="transport mini-transport">
+      <button data-play class="icon-button play-toggle" type="button" aria-label="Воспроизвести" disabled><svg class="icon" aria-hidden="true"><use href="#i-play"/></svg></button>
+      <button data-step="1" class="icon-button" type="button" aria-label="Следующий трек" disabled><svg class="icon" aria-hidden="true"><use href="#i-next"/></svg></button>
+    </div>    <button id="player-heart" data-heart class="icon-button heart" type="button" aria-label="В избранное" aria-pressed="false" disabled><svg class="icon" aria-hidden="true"><use href="#i-heart"/></svg></button>
   </div>
   <div class="timeline" data-timeline>
     <span id="elapsed" data-elapsed>0:00</span>
     <input id="seek" data-seek type="range" min="0" max="1000" value="0" aria-label="Позиция воспроизведения" disabled>
     <span id="duration" data-duration>0:00</span>
-  </div>
-  <div class="transport">
-    <button data-shuffle class="icon-button mode" type="button" aria-label="Перемешивание" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-shuffle"/></svg></button>
-    <button id="previous" data-step="-1" class="icon-button" type="button" aria-label="Предыдущий трек" disabled><svg class="icon" aria-hidden="true"><use href="#i-prev"/></svg></button>
-    <button id="play" data-play class="icon-button play-toggle" type="button" aria-label="Воспроизвести" disabled><svg class="icon" aria-hidden="true"><use href="#i-play"/></svg></button>
-    <button id="next" data-step="1" class="icon-button" type="button" aria-label="Следующий трек" disabled><svg class="icon" aria-hidden="true"><use href="#i-next"/></svg></button>
-    <button data-repeat class="icon-button mode" type="button" aria-label="Повтор выключен" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-repeat"/></svg></button>
   </div>
   <div class="playback-status" data-status hidden>
     <p id="player-message" role="status"></p>
