@@ -648,6 +648,8 @@
   let playbackTimeout;
   let playbackFailed = false;
   let searchRequest;
+  let searchTimer;
+  const searchCache = new Map();
   let query = '';
   let selectedPlaylist = null;
   let playlistTrack = null;
@@ -876,14 +878,22 @@
     selectedPlaylist = null;
     playlistNotice('');
     const state = catalog.search;
-    Object.assign(state, { tracks: [], loading: true, error: false });
+    const cacheKey = value.toLocaleLowerCase();
+    const cached = searchCache.get(cacheKey);
+    Object.assign(state, { tracks: cached || [], loading: !cached, error: false });
     renderCatalog();
     el('provider-results').hidden = false;
     el('provider-status').textContent = embed ? '' : 'SoundCloud: поиск в приложении пока не подключён.';
     el('provider-list').replaceChildren();
     try {
+      if (cached) return;
       const tracks = await fetchTracks('/tracks/search', { query: value, limit: 25 }, request);
-      if (searchRequest === request) state.tracks = tracks;
+      if (searchRequest === request) {
+        state.tracks = tracks;
+        searchCache.delete(cacheKey);
+        searchCache.set(cacheKey, tracks);
+        if (searchCache.size > 20) searchCache.delete(searchCache.keys().next().value);
+      }
     } catch {
       if (searchRequest === request) state.error = true;
     } finally {
@@ -896,6 +906,7 @@
   }
 
   function switchView(nextView) {
+    clearTimeout(searchTimer);
     if (searchRequest) {
       searchRequest.abort();
       searchRequest = null;
@@ -1542,11 +1553,27 @@
     event.preventDefault();
     const value = search.value.trim();
     if (!value) return;
+    clearTimeout(searchTimer);
     search.blur();
     runSearch(value);
   });
   search.addEventListener('input', () => {
-    if (!search.value.trim() && view === 'search') switchView('trending');
+    clearTimeout(searchTimer);
+    const value = search.value.trim();
+    if (searchRequest) { searchRequest.abort(); searchRequest = null; }
+    if (!value) {
+      if (view === 'search') switchView('trending');
+      return;
+    }
+    if (value.length < 2) {
+      if (view === 'search') {
+        Object.assign(catalog.search, { tracks: [], loading: false, error: false });
+        renderCatalog();
+        el('catalog-status').textContent = 'Введи ещё хотя бы один символ.';
+      }
+      return;
+    }
+    searchTimer = setTimeout(() => runSearch(value), 450);
   });
   el('retry').addEventListener('click', () => view === 'search' ? runSearch(query) : loadTrending());
   el('pick-files').addEventListener('click', () => el('files').click());
