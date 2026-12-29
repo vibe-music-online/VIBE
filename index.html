@@ -472,15 +472,15 @@
 
   <form id="search-form" class="search" role="search" aria-label="Поиск музыки">
     <svg class="icon" aria-hidden="true"><use href="#i-search"/></svg>
-    <input id="search" name="query" type="search" placeholder="Трек или исполнитель" aria-label="Трек или исполнитель" enterkeyhint="search" autocomplete="off" maxlength="160" required>
+    <input id="search" name="query" type="search" placeholder="Трек, исполнитель или ссылка SoundCloud" aria-label="Трек, исполнитель или ссылка SoundCloud" enterkeyhint="search" autocomplete="off" maxlength="160" required>
     <button class="accent" type="submit">Найти</button>
   </form>
   <div id="external-player" hidden><p>Слушать по ссылке · внешний плеер</p><iframe id="external-frame" title="Внешний музыкальный плеер" loading="lazy" allow="autoplay; encrypted-media" style="width:100%;height:166px;border:0;border-radius:12px"></iframe></div>
   <div id="external-search" class="external-search" aria-label="Поиск на других сервисах" hidden>
-    <a id="soundcloud-search" target="_blank" rel="noopener noreferrer">SoundCloud ↗</a>
+    <a id="soundcloud-search" target="_blank" rel="noopener noreferrer">Открыть поиск SoundCloud ↗</a>
     <a id="spotify-search" target="_blank" rel="noopener noreferrer">Spotify ↗</a>
   </div>
-  <section id="provider-results" hidden aria-label="Результаты Spotify"><h2>Spotify</h2><p id="provider-status" role="status"></p><div id="provider-list"></div></section>
+  <section id="provider-results" hidden aria-label="SoundCloud"><h2>SoundCloud</h2><p id="provider-status" role="status">Найди трек на SoundCloud, скопируй ссылку на него и вставь в поиск VIBE — плеер откроется здесь. Доступность полного трека зависит от загрузившего его автора.</p><div id="provider-list"></div></section>
   <nav class="views" aria-label="Медиатека">
     <button class="view" type="button" data-view="trending" aria-pressed="true"><svg class="icon" aria-hidden="true"><use href="#i-trend"/></svg>В тренде</button>
     <button class="view" type="button" data-view="favorites" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-heart"/></svg>Избранное</button>
@@ -866,14 +866,14 @@
     const state = catalog.search;
     Object.assign(state, { tracks: [], loading: true, error: false });
     renderCatalog();
-    const spotifySearch = searchSpotify(value, request);
+    el('provider-results').hidden = !!embed;
+    el('provider-list').replaceChildren();
     try {
       const tracks = await fetchTracks('/tracks/search', { query: value, limit: 25 }, request);
       if (searchRequest === request) state.tracks = tracks;
     } catch {
       if (searchRequest === request) state.error = true;
     } finally {
-      await spotifySearch;
       if (searchRequest === request) {
         state.loading = false;
         searchRequest = null;
