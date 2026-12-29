@@ -1,5 +1,83 @@
 <!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#100d18"><title>VIBE · Telegram</title><script src="https://telegram.org/js/telegram-web-app.js"></script><style>
-*{box-sizing:border-box}body{margin:0;background:#100d18;color:#f8f5ff;font:16px system-ui;padding:24px 18px calc(110px + env(safe-area-inset-bottom))}main{max-width:640px;margin:auto}h1{font-size:38px;letter-spacing:-2px;margin:12px 0}h1 span{color:#c394ff}p{color:#b9a8cc}button{font:inherit;color:inherit;cursor:pointer}.track{display:flex;width:100%;text-align:left;gap:12px;align-items:center;border:1px solid #ffffff18;background:#1a1424;padding:14px;border-radius:16px;margin:8px 0}.art{background:#332344;border-radius:10px;padding:12px;color:#c394ff}.meta{display:grid;gap:4px;overflow:hidden}.meta strong{overflow-wrap:anywhere}.meta small{color:#b9a8cc}.player{position:fixed;bottom:0;left:0;right:0;background:#1b1426;border-top:1px solid #c394ff55;padding:14px 20px calc(14px + env(safe-area-inset-bottom))}audio{width:100%;height:44px}.badge{color:#9ed7ff;font-size:12px}a{color:#b9ddff}</style></head><body><main><p class="badge">VIBE × TELEGRAM</p><h1>Твой звук<span>.</span></h1><p>Перешли песню боту @VibeCloudMusicBot — она появится здесь.</p><p id="status" role="status">Загружаем медиатеку…</p><div id="list"></div><button id="refresh" class="track" type="button">↻ Обновить список</button></main><footer class="player"><div id="current">Выбери песню</div><audio id="audio" controls preload="none"></audio></footer><script>
-(()=>{'use strict';const api='https://vibe-telegram.djeban903.workers.dev';const tg=window.Telegram?.WebApp;tg?.ready();tg?.expand();const init=tg?.initData||'';const status=document.getElementById('status'),list=document.getElementById('list'),audio=document.getElementById('audio'),current=document.getElementById('current');let url=null;async function request(path,data){const r=await fetch(api+path,{method:'POST',headers:{'Content-Type':'application/json','X-Telegram-Init-Data':init},body:JSON.stringify(data)});if(!r.ok)throw Error('HTTP '+r.status);return r;}
-async function load(){list.replaceChildren();if(!init){status.textContent='Открой эту страницу кнопкой внутри @VibeCloudMusicBot.';return;}try{status.textContent='Загружаем…';const {tracks}=await(await request('/library',{})).json();status.textContent=tracks.length?'Треков: '+tracks.length:'Пока пусто. Перешли песню боту и обнови список.';for(const t of tracks){const b=document.createElement('button');b.type='button';b.className='track';const art=document.createElement('span');art.className='art';art.textContent='♫';const meta=document.createElement('span');meta.className='meta';const title=document.createElement('strong');title.textContent=t.title;const artist=document.createElement('small');artist.textContent=t.artist||'Telegram';meta.append(title,artist);b.append(art,meta);b.onclick=async()=>{try{status.textContent='Загружаем песню…';const blob=await(await request('/file',{id:t.id})).blob();if(url)URL.revokeObjectURL(url);url=URL.createObjectURL(blob);audio.src=url;current.textContent=t.title;await audio.play();status.textContent='Треков: '+tracks.length;}catch(e){status.textContent='Не удалось воспроизвести песню ('+e.message+').';}};list.append(b);}}catch(e){status.textContent='Не удалось загрузить медиатеку ('+e.message+'). Сервер может быть ещё не настроен.';}}document.getElementById('refresh').onclick=load;load();})();
+*{box-sizing:border-box}body{margin:0;background:#100d18;color:#f8f5ff;font:16px system-ui;padding:24px 18px calc(110px + env(safe-area-inset-bottom))}main{max-width:640px;margin:auto}h1{font-size:38px;letter-spacing:-2px;margin:12px 0}h1 span{color:#c394ff}p{color:#b9a8cc}button{font:inherit;color:inherit;cursor:pointer}.track{display:flex;width:100%;text-align:left;gap:12px;align-items:center;border:1px solid #ffffff18;background:#1a1424;padding:14px;border-radius:16px;margin:8px 0}.art{background:#332344;border-radius:10px;padding:12px;color:#c394ff}.meta{display:grid;gap:4px;overflow:hidden}.meta strong{overflow-wrap:anywhere}.meta small{color:#b9a8cc}.player{position:fixed;bottom:0;left:0;right:0;background:#1b1426;border-top:1px solid #c394ff55;padding:14px 20px calc(14px + env(safe-area-inset-bottom))}audio{width:100%;height:44px}.badge{color:#9ed7ff;font-size:12px}a{color:#b9ddff}.track.active{border-color:#c394ff;background:#2c1d3d}.track.active .art{background:#7446a4;color:white}.player{z-index:2;background:#1b1426f5;backdrop-filter:blur(20px)}.now{display:flex;align-items:center;gap:12px;margin-bottom:8px}.now .art{width:48px;height:48px;display:grid;place-items:center;flex:none}.now .meta{flex:1}.controls{display:flex;justify-content:center;align-items:center;gap:16px;margin:6px 0}.ctrl{border:0;background:transparent;border-radius:12px;padding:8px 12px;color:#d9c8e9;min-width:42px}.ctrl.on{color:#d1a2ff;background:#7446a455}.ctrl:disabled{opacity:.35}.play{background:#c394ff;color:#160e20;border-radius:50%;width:48px;height:48px;font-size:23px;padding:0}.ctrl:focus-visible,.track:focus-visible{outline:2px solid #c394ff}#current{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#artist{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.notice{font-size:13px;margin:4px 0}.refresh{justify-content:center}body{padding-bottom:calc(230px + env(safe-area-inset-bottom))}audio{display:block}</style></head><body><main><p class="badge">VIBE × TELEGRAM</p><h1>Твой звук<span>.</span></h1><p>Перешли песню боту @VibeCloudMusicBot — она появится здесь.</p><p id="status" role="status">Загружаем медиатеку…</p><div id="list"></div><button id="refresh" class="track" type="button">↻ Обновить список</button></main><footer class="player"><div class="now"><span class="art">♫</span><div class="meta"><strong id="current">Выбери песню</strong><small id="artist">VIBE · Telegram</small></div></div><audio id="audio" controls preload="none"></audio><div class="controls"><button id="shuffle" class="ctrl" aria-label="Перемешать" aria-pressed="false" title="Перемешать">⤨</button><button id="prev" class="ctrl" aria-label="Предыдущий трек">⏮</button><button id="play" class="ctrl play" aria-label="Воспроизвести">▶</button><button id="next" class="ctrl" aria-label="Следующий трек">⏭</button><button id="repeat" class="ctrl" aria-label="Повтор выключен" aria-pressed="false" title="Повтор">↻</button></div><p id="playerStatus" class="notice" role="status"></p></footer><script>
+(()=>{'use strict';
+const api='https://vibe-telegram.djeban903.workers.dev',tg=window.Telegram?.WebApp;
+tg?.ready();tg?.expand();
+const init=tg?.initData||'', el=id=>document.getElementById(id);
+const status=el('status'),list=el('list'),audio=el('audio'),current=el('current'),artist=el('artist'),playerStatus=el('playerStatus');
+let tracks=[],selected=null,objectUrl=null,controller=null,serial=0,shuffle=false,repeat=0,history=[];
+async function request(path,data,signal){
+ const r=await fetch(api+path,{method:'POST',headers:{'Content-Type':'application/json','X-Telegram-Init-Data':init},body:JSON.stringify(data),signal});
+ if(!r.ok)throw Error('HTTP '+r.status);return r;
+}
+function buttons(){
+ const has=tracks.length>0;
+ el('prev').disabled=!has;el('next').disabled=!has;el('play').disabled=!has;
+ el('shuffle').classList.toggle('on',shuffle);el('shuffle').setAttribute('aria-pressed',String(shuffle));
+ el('repeat').classList.toggle('on',repeat!==0);el('repeat').setAttribute('aria-pressed',String(repeat!==0));
+ el('repeat').textContent=repeat===2?'↻¹':'↻';el('repeat').setAttribute('aria-label',['Повтор выключен','Повтор списка','Повтор трека'][repeat]);
+ el('play').textContent=audio.paused?'▶':'Ⅱ';el('play').setAttribute('aria-label',audio.paused?'Воспроизвести':'Пауза');
+ for(const b of list.querySelectorAll('.track')){const active=b.dataset.id===String(selected?.id);b.classList.toggle('active',active);if(active)b.setAttribute('aria-current','true');else b.removeAttribute('aria-current');}
+}
+function render(){
+ list.replaceChildren();
+ for(const t of tracks){
+  const b=document.createElement('button');b.type='button';b.className='track';b.dataset.id=String(t.id);
+  const art=document.createElement('span');art.className='art';art.textContent='♫';
+  const meta=document.createElement('span');meta.className='meta';
+  const title=document.createElement('strong');title.textContent=t.title||'Без названия';
+  const sub=document.createElement('small');sub.textContent=t.artist||'Telegram';
+  meta.append(title,sub);b.append(art,meta);b.onclick=()=>select(t,true);list.append(b);
+ }
+ buttons();
+}
+async function load(){
+ if(!init){status.textContent='Открой эту страницу кнопкой внутри @VibeCloudMusicBot.';return;}
+ try{
+  status.textContent='Загружаем…';const data=await(await request('/library',{})).json();
+  if(!Array.isArray(data.tracks))throw Error('Неверный ответ сервера');
+  tracks=data.tracks;history=history.filter(id=>tracks.some(t=>t.id===id));render();
+  status.textContent=tracks.length?'Треков: '+tracks.length:'Пока пусто. Перешли песню боту и обнови список.';
+ }catch(e){status.textContent='Не удалось загрузить медиатеку ('+e.message+').';}
+}
+function step(direction,automatic=false){
+ if(!tracks.length)return;
+ if(shuffle){
+  if(direction<0){const id=history.pop();const t=tracks.find(t=>t.id===id);if(t)select(t,false);else if(selected)select(selected,true);return;}
+  if(automatic&&repeat===0&&history.length>=tracks.length-1)return;
+  const pool=tracks.filter(t=>t.id!==selected?.id);
+  if(pool.length)select(pool[Math.floor(Math.random()*pool.length)],true);else if(repeat||!automatic)select(tracks[0],true);return;
+ }
+ const i=tracks.findIndex(t=>t.id===selected?.id);
+ if(i<0){select(tracks[0],true);return;}
+ const n=i+direction;
+ if(n>=0&&n<tracks.length)select(tracks[n],true);
+ else if(!automatic||repeat===1)select(tracks[(n+tracks.length)%tracks.length],true);
+}
+async function select(t,remember){
+ if(remember&&selected&&selected.id!==t.id){history.push(selected.id);if(history.length>500)history.shift();}
+ selected=t;const ticket=++serial;
+ controller?.abort();controller=new AbortController();
+ audio.pause();audio.removeAttribute('src');audio.load();if(objectUrl){URL.revokeObjectURL(objectUrl);objectUrl=null;}
+ current.textContent=t.title||'Без названия';artist.textContent=t.artist||'Telegram';playerStatus.textContent='Загружаем трек…';buttons();
+ try{
+  const blob=await(await request('/file',{id:t.id},controller.signal)).blob();if(ticket!==serial)return;
+  objectUrl=URL.createObjectURL(blob);audio.src=objectUrl;audio.load();await audio.play();
+  if(ticket===serial){playerStatus.textContent='';buttons();}
+ }catch(e){if(ticket!==serial||e.name==='AbortError')return;playerStatus.textContent='Не удалось воспроизвести ('+e.message+'). Нажми ▶, чтобы попробовать снова.';buttons();}
+}
+el('refresh').onclick=load;
+el('prev').onclick=()=>step(-1);el('next').onclick=()=>step(1);
+el('shuffle').onclick=()=>{shuffle=!shuffle;history=[];buttons();};
+el('repeat').onclick=()=>{repeat=(repeat+1)%3;buttons();};
+el('play').onclick=async()=>{
+ if(!selected){if(tracks.length)select(tracks[0],true);return;}
+ if(!audio.src){select(selected,false);return;}
+ try{if(audio.paused)await audio.play();else audio.pause();playerStatus.textContent='';}catch(e){playerStatus.textContent='Не удалось начать воспроизведение.';}buttons();
+};
+audio.addEventListener('play',buttons);audio.addEventListener('pause',buttons);
+audio.addEventListener('ended',()=>{if(repeat===2&&selected)select(selected,false);else step(1,true);});
+audio.addEventListener('error',()=>{if(audio.src)playerStatus.textContent='Ошибка воспроизведения. Попробуй ещё раз.';});
+buttons();load();
+})();
 </script></body></html>
