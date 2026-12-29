@@ -37,7 +37,24 @@ async function removeTrack(t){if(!confirm('Удалить «'+t.title+'» из �
 const audioCache=new Map(),audioPending=new Map();let prefetchTimer=null,prefetchController=null;
 function trimAudio(){while(audioCache.size>3)audioCache.delete(audioCache.keys().next().value);}
 function cachedAudio(id){const key=String(id),v=audioCache.get(key);if(v){audioCache.delete(key);audioCache.set(key,v);}return v;}
-function getAudio(id,signal,fresh=false){const key=String(id),hit=fresh?null:cachedAudio(key);if(hit)return Promise.resolve(hit);const existing=audioPending.get(key);if(!fresh&&existing&&!existing.signal?.aborted)return existing.promise;const entry={signal};entry.promise=(async()=>{const response=await request('/file',{id},signal,fresh);const blob=await response.blob();if(!blob.size)throw Error('Пустой аудиофайл');if(blob.size<=20*1024*1024){audioCache.set(key,blob);trimAudio();}return blob;})();audioPending.set(key,entry);entry.promise.finally(()=>{if(audioPending.get(key)===entry)audioPending.delete(key);}).catch(()=>{});return entry.promise;}
+// Normalize generic Telegram/proxy MIME types before WebKit decodes Blob URLs.
+async function normalizeAudioBlob(blob){
+ const declared=(blob.type||'').toLowerCase().split(';')[0];
+ const generic=!declared||declared==='application/octet-stream'||declared==='binary/octet-stream'||declared==='application/mp4'||declared==='audio/x-m4a';
+ if(!generic)return blob;
+ const b=new Uint8Array(await blob.slice(0,64).arrayBuffer());
+ const tag=(i,str)=>b.length>=i+str.length&&[...str].every((c,j)=>b[i+j]===c.charCodeAt(0));
+ let mime='';
+ // ISO BMFF: require ftyp box and a plausible box length.
+ if(tag(4,'ftyp')&&b.length>=12){const n=b[0]*16777216+b[1]*65536+b[2]*256+b[3];if(n===0||n===1||n>=12&&n<=blob.size)mime='audio/mp4';}
+ else if(tag(0,'OggS'))mime='audio/ogg';
+ else if(tag(0,'fLaC'))mime='audio/flac';
+ else if(tag(0,'RIFF')&&tag(8,'WAVE'))mime='audio/wav';
+ else if(tag(0,'ID3'))mime='audio/mpeg';
+ else if(b.length>=2&&b[0]===255&&(b[1]&224)===224){mime=(b[1]&6)===0?'audio/aac':'audio/mpeg';}
+ return mime?blob.slice(0,blob.size,mime):blob;
+}
+function getAudio(id,signal,fresh=false){const key=String(id),hit=fresh?null:cachedAudio(key);if(hit)return Promise.resolve(hit);const existing=audioPending.get(key);if(!fresh&&existing&&!existing.signal?.aborted)return existing.promise;const entry={signal};entry.promise=(async()=>{const response=await request('/file',{id},signal,fresh);const raw=await response.blob();const blob=await normalizeAudioBlob(raw);if(!blob.size)throw Error('Пустой аудиофайл');if(blob.size<=20*1024*1024){audioCache.set(key,blob);trimAudio();}return blob;})();audioPending.set(key,entry);entry.promise.finally(()=>{if(audioPending.get(key)===entry)audioPending.delete(key);}).catch(()=>{});return entry.promise;}
 function warmNext(){clearTimeout(prefetchTimer);if(prefetchController)prefetchController.abort();prefetchController=null;if(!selected||shuffle||repeat===2||audio.paused||!init)return;const i=tracks.findIndex(t=>t.id===selected.id);const next=tracks[i+1]||(repeat===1?tracks[0]:null);if(!next||next.id===selected.id||cachedAudio(next.id))return;prefetchTimer=setTimeout(()=>{if(audio.paused||!tracks.some(t=>t.id===next.id))return;prefetchController=new AbortController();getAudio(next.id,prefetchController.signal).catch(()=>{});},1200);}
 audio.addEventListener('play',warmNext);audio.addEventListener('pause',()=>clearTimeout(prefetchTimer));window.addEventListener('pagehide',()=>{clearTimeout(prefetchTimer);prefetchController?.abort();});
 async function request(path,data,signal,fresh=false){
