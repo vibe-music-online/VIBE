@@ -817,27 +817,6 @@
     return typeof id === 'string' && /^[A-Za-z0-9_-]+$/.test(id);
   }
 
-  function onlineTracks(data) {
-    return data.filter((track) => track && validId(track.id) && track.is_streamable === true &&
-      track.is_available !== false && track.is_stream_gated !== true && track.access?.stream !== false)
-      .map((track) => {
-        const coverArt = ['150x150', '480x480', '1000x1000'].flatMap((sizes) => {
-          const src = track.artwork?.[sizes];
-          return typeof src === 'string' && src.startsWith('https://') ? [{ src, sizes }] : [];
-        });
-        return {
-          key: 'online:' + track.id,
-          source: 'online',
-          id: track.id,
-          title: track.title || 'Без названия',
-          artist: track.user?.name || track.user?.handle || 'Audius',
-          artwork: (coverArt.find(({ sizes }) => sizes === '480x480') || coverArt[0])?.src || '',
-          coverArt,
-          duration: track.duration
-        };
-      });
-  }
-
   function switchView(nextView) {
     view = nextView;
     selectedPlaylist = null;
@@ -1234,7 +1213,7 @@
   function requestPlayback() {
     if (!current) return;
     const request = ++playbackRequest;
-    playerMessage(current.source === 'online' ? 'Загружаем поток Audius…' : current.source === 'jamendo' ? 'Загружаем поток Jamendo…' : 'Открываем аудиофайл…');
+    playerMessage('Открываем аудиофайл…');
     watchPlayback();
     // Keep play() in the tap handler so Safari can use the user gesture.
     audio.play().catch((error) => {
