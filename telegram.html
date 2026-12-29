@@ -94,7 +94,31 @@ el('searchLibrary').addEventListener('input',e=>{query=e.target.value;render();}
 const coverPending=new Set(),toneCache=new Map();let toneToken=0;function theme(id,src){const token=++toneToken,full=el('full');function apply(c){if(token!==toneToken||selected?.id!==id)return;full.style.setProperty('--album-rgb',c.join(','));}if(!src){apply([35,92,170]);return;}if(toneCache.has(id)){apply(toneCache.get(id));return;}const img=new Image();img.onload=()=>{try{const cv=document.createElement('canvas');cv.width=cv.height=24;const ctx=cv.getContext('2d',{willReadFrequently:true});ctx.drawImage(img,0,0,24,24);const data=ctx.getImageData(0,0,24,24).data;let best=null,score=0;for(let i=0;i<data.length;i+=4){const r=data[i],g=data[i+1],b=data[i+2],hi=Math.max(r,g,b),lo=Math.min(r,g,b),sat=hi-lo,light=(hi+lo)/2;if(light<35||light>235||sat<30)continue;const weight=sat*(1-Math.abs(light-125)/200);if(weight>score){score=weight;best=[r,g,b];}}if(best){toneCache.set(id,best);apply(best);}else apply([35,92,170]);}catch{apply([35,92,170]);}};img.onerror=()=>apply([35,92,170]);img.src=src;}const vibePalettes=[[35,92,170],[126,62,185],[190,48,90],[18,135,125],[185,105,34],[66,83,190],[155,55,48],[40,125,75]];
 function fallbackTone(id){let h=2166136261;for(const c of String(id))h=Math.imul(h^c.charCodeAt(0),16777619);return vibePalettes[(h>>>0)%vibePalettes.length];}
 function fallbackArt(node,id){const c=fallbackTone(id);node.style.setProperty('--fallback',c.join(','));node.textContent='♫';node.style.color='rgb('+c.join(',')+')';node.style.textShadow='0 0 24px rgba('+c.join(',')+',.65)';}
-function paint(node,src,id=selected?.id||'vibe'){node.replaceChildren();if(src){const img=document.createElement('img');img.alt='';img.onload=()=>{node.style.textShadow='none';node.replaceChildren(img);};img.onerror=()=>{img.remove();if(!node.childNodes.length)fallbackArt(node,id);if(selected?.id===id)theme(id,null);};img.src=src;if(!node.childNodes.length)fallbackArt(node,id);}else fallbackArt(node,id);}
+const vibeFullArtState=new WeakMap();
+function vibePaintFull(node,src,id){
+ let state=vibeFullArtState.get(node);
+ if(!state){
+  const layers=[0,1].map(()=>{const d=document.createElement('div');d.className='vibe-art-layer';d.setAttribute('aria-hidden','true');node.append(d);return d;});
+  state={layers,active:-1,token:0,key:null};vibeFullArtState.set(node,state);
+ }
+ const key=String(id)+'|'+(src||'fallback');if(state.key===key)return;state.key=key;
+ const token=++state.token;
+ function show(img){
+  if(token!==state.token||selected?.id!==id)return;
+  const next=state.active===0?1:0,layer=state.layers[next];
+  layer.replaceChildren();
+  if(img)layer.append(img);else fallbackArt(layer,id);
+  const old=state.active>=0?state.layers[state.active]:null;
+  layer.classList.remove('vibe-art-visible');
+  if(old)old.classList.remove('vibe-art-visible');
+  state.active=next;
+  requestAnimationFrame(()=>{if(token===state.token)layer.classList.add('vibe-art-visible');});
+ }
+ if(!src){show(null);return;}
+ const img=new Image();img.alt='';img.onload=()=>show(img);img.onerror=()=>{show(null);if(token===state.token)theme(id,null);};img.src=src;
+ if(state.active<0)show(null);
+}
+function paint(node,src,id=selected?.id||'vibe'){if(node.id==='fullArt'){vibePaintFull(node,src,id);return;}node.replaceChildren();if(src){const img=document.createElement('img');img.alt='';img.onload=()=>{node.style.textShadow='none';node.replaceChildren(img);};img.onerror=()=>{img.remove();if(!node.childNodes.length)fallbackArt(node,id);if(selected?.id===id)theme(id,null);};img.src=src;if(!node.childNodes.length)fallbackArt(node,id);}else fallbackArt(node,id);}
 function setCover(id,src){if(selected?.id===id){paint(el('miniArt'),src,id);paint(el('fullArt'),src,id);if(src)theme(id,src);else{++toneToken;el('full').style.setProperty('--album-rgb',fallbackTone(id).join(','));}}for(const b of list.querySelectorAll('.track'))if(b.dataset.id===String(id))paint(b.querySelector('.art'),src,id);}function rememberCover(id,blob){if(covers.has(id))return covers.get(id);const url=URL.createObjectURL(blob);covers.set(id,url);while(covers.size>32){const oldest=covers.keys().next().value;if(oldest===id)break;const old=covers.get(oldest);covers.delete(oldest);if(selected?.id!==oldest)URL.revokeObjectURL(old);}return url;}function embedded(blob,id,ticket){if(!window.jsmediatags||covers.has(id))return Promise.resolve(false);return new Promise(resolve=>{let done=false;const finish=v=>{if(!done){done=true;resolve(v);}};const timer=setTimeout(()=>finish(false),12000);try{window.jsmediatags.read(blob,{onSuccess:tag=>{try{const p=tag.tags.picture;if(done||!p?.data?.length){clearTimeout(timer);finish(false);return;}if(!covers.has(id)){const url=rememberCover(id,new Blob([new Uint8Array(p.data)],{type:p.format||'image/jpeg'}));setCover(id,url);}clearTimeout(timer);finish(true);}catch(e){clearTimeout(timer);finish(false);}},onError:()=>{clearTimeout(timer);finish(false);}});}catch(e){clearTimeout(timer);finish(false);}});}
 let tagLoader=null;
 function loadTags(){if(window.jsmediatags)return Promise.resolve(true);if(tagLoader)return tagLoader;tagLoader=new Promise(resolve=>{const urls=['https://unpkg.com/jsmediatags@3.9.7/dist/jsmediatags.min.js','https://cdnjs.cloudflare.com/ajax/libs/jsmediatags/3.9.7/jsmediatags.min.js'];let i=0;function next(){if(window.jsmediatags){resolve(true);return;}if(i===urls.length){resolve(false);return;}const script=document.createElement('script');script.src=urls[i++];script.onload=next;script.onerror=next;document.head.append(script);}next();});return tagLoader;}
@@ -444,4 +468,12 @@ function sync(){full.classList.toggle('vibe-playing',!a.paused&&!a.ended&&a.read
 for(const ev of ['play','playing','pause','ended','waiting','canplay','emptied','error'])a.addEventListener(ev,sync);
 sync();
 })();
-</script></body></html>
+</script><style id="vibe-crossfade-v4">
+/* Full artwork has independent visual layers: stale image loads cannot win. */
+html body #full.full.open #fullArt{background:transparent!important;text-shadow:none!important;}
+html body #full.full.open #fullArt .vibe-art-layer{position:absolute;inset:0;display:grid;place-items:center;overflow:hidden;border-radius:inherit;opacity:0;transform:scale(.975);transition:opacity 650ms cubic-bezier(.22,.75,.2,1),transform 650ms cubic-bezier(.22,.75,.2,1);pointer-events:none;background:radial-gradient(circle at 30% 25%,#275d9a,#142a47 55%,#101722);font-weight:700;font-size:clamp(64px,18vw,120px);}
+html body #full.full.open #fullArt .vibe-art-layer.vibe-art-visible{opacity:1;transform:scale(1);}
+html body #full.full.open #fullArt .vibe-art-layer img{width:100%;height:100%;display:block;object-fit:cover;animation:none!important;}
+html body #full.full.open.vibe-playing #fullArt .vibe-art-layer.vibe-art-visible img{animation:vibe-image-breathe 7s ease-in-out infinite!important;}
+@media(prefers-reduced-motion:reduce){html body #full.full.open #fullArt .vibe-art-layer{transition:none!important;transform:none!important;}html body #full.full.open.vibe-playing #fullArt .vibe-art-layer.vibe-art-visible img{animation:none!important;}}
+</style></body></html>
