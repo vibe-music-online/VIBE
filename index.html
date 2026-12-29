@@ -509,6 +509,27 @@
   transform: none !important;
   transition: none !important;
 }
+/* iOS Safari: fit controls above browser chrome; scroll if space is tight. */
+.now-playing { height:100dvh; max-height:100dvh; overflow-y:auto; overscroll-behavior:contain; }
+.now-shell {
+  box-sizing:border-box; min-height:100%; min-height:100dvh;
+  grid-template-rows:auto minmax(0,1fr) auto auto auto auto auto;
+  align-content:stretch; gap:clamp(6px,1.3dvh,14px);
+  padding-top:calc(10px + env(safe-area-inset-top));
+  padding-bottom:calc(14px + env(safe-area-inset-bottom));
+}
+.now-art { min-height:0; align-self:center; }
+.now-art .art { width:min(100%,36dvh,380px); }
+.now-playing .play-toggle { width:clamp(52px,8dvh,70px); height:clamp(52px,8dvh,70px); }
+@media (max-height:680px) {
+  .now-shell { grid-template-rows:auto minmax(0,1fr) auto auto auto auto auto; }
+  .now-art .art { width:min(100%,30dvh,300px); }
+}
+@media (max-height:500px) {
+  .now-shell { min-height:0; grid-template-rows:auto auto auto auto auto auto auto; }
+  .now-art .art { width:min(45vw,180px); }
+}
+
 </style>
 </head>
 <body>
