@@ -12,9 +12,12 @@ jobs:
       - name: Resolve D1 and deploy separate worker
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          TELEGRAM_OWNER_ID: ${{ secrets.TELEGRAM_OWNER_ID }}
+          TELEGRAM_WEBHOOK_SECRET: ${{ secrets.TELEGRAM_WEBHOOK_SECRET }}
           CLOUDFLARE_ACCOUNT_ID: 17b71628118fab0d97f91d2975ec494c
         run: |
-          set -e
+          set -euo pipefail
+          node -e 'const id=process.env.TELEGRAM_OWNER_ID, s=process.env.TELEGRAM_WEBHOOK_SECRET; if(!/^[1-9][0-9]{0,15}$/.test(id||"") || !/^[A-Za-z0-9_-]{32,128}$/.test(s||"")){console.error("Missing or invalid TELEGRAM_OWNER_ID / TELEGRAM_WEBHOOK_SECRET");process.exit(1)} require("fs").writeFileSync("/tmp/vibe-telegram-secrets.json",JSON.stringify({OWNER_ID:id,WEBHOOK_SECRET:s}))'
           echo 'name = "vibe-telegram"' > telegram-wrangler.toml
           echo 'main = "telegram-worker.js"' >> telegram-wrangler.toml
           echo 'compatibility_date = "2026-12-29"' >> telegram-wrangler.toml
@@ -22,7 +25,9 @@ jobs:
           echo 'binding = "DB"' >> telegram-wrangler.toml
           echo 'database_name = "vibe-music-db"' >> telegram-wrangler.toml
           echo 'database_id = "fb5ecc90-57b5-4416-8ea1-3b0b5a0e38bf"' >> telegram-wrangler.toml
+          npx wrangler secret bulk /tmp/vibe-telegram-secrets.json --config telegram-wrangler.toml
           npx wrangler deploy --config telegram-wrangler.toml
           sleep 5
           curl --fail --silent --show-error https://vibe-telegram.djeban903.workers.dev/health > /tmp/telegram-health.json
           node -e 'const d=require("/tmp/telegram-health.json"); console.log(JSON.stringify(d)); if(d.service!=="VIBE Telegram" || d.configured!==true) { console.error("Telegram configuration incomplete"); process.exit(1); }'
+          node -e 'fetch("https://vibe-telegram.djeban903.workers.dev/setup",{method:"POST",headers:{"X-Setup-Secret":process.env.TELEGRAM_WEBHOOK_SECRET}}).then(async r=>{const d=await r.json(); if(!r.ok||d.ok!==true){console.error("Webhook setup failed",r.status,JSON.stringify(d));process.exit(1)} console.log("Telegram webhook connected")}).catch(e=>{console.error(e.message);process.exit(1)})'
