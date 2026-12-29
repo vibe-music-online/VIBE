@@ -409,4 +409,22 @@ html body #full.full.open .close{
  html body #full.full.open{padding-top:76px!important;gap:7px!important;}
  html body #full.full.open #fullArt{width:min(65vw,100%,270px,34vh)!important;}
 }
-</style></body></html>
+</style><style>
+/* VIBE smooth album transitions */
+#full.full{isolation:isolate;background:#08090d!important}
+#full.full::before{display:none!important}
+#full.full>.vibe-glow{position:absolute;inset:0;z-index:-1;pointer-events:none;opacity:0;transition:opacity 850ms ease;background:radial-gradient(ellipse at 50% 20%,rgba(var(--glow-rgb),.48),transparent 62%),radial-gradient(ellipse at 50% 68%,rgba(var(--glow-rgb),.16),transparent 65%)}
+#full.full>.vibe-glow.visible{opacity:1}
+#fullArt{overflow:hidden}
+#fullArt img{animation:vibe-art-in 550ms cubic-bezier(.22,.8,.25,1) both}
+@keyframes vibe-art-in{from{opacity:0;transform:scale(.965)}to{opacity:1;transform:scale(1)}}
+@media(prefers-reduced-motion:reduce){#full.full>.vibe-glow{transition:none}#fullArt img{animation:none}}
+</style>
+<script>
+(()=>{const full=document.getElementById('full');if(!full)return;
+const layers=[0,1].map(()=>{const d=document.createElement('div');d.className='vibe-glow';d.setAttribute('aria-hidden','true');full.prepend(d);return d;});
+let active=0,last='';
+function sync(){const color=full.style.getPropertyValue('--album-rgb')||'35,92,170';if(color===last)return;last=color;const next=1-active;layers[next].style.setProperty('--glow-rgb',color);layers[next].classList.add('visible');layers[active].classList.remove('visible');active=next;}
+new MutationObserver(sync).observe(full,{attributes:true,attributeFilter:['style']});sync();
+})();
+</script></body></html>
