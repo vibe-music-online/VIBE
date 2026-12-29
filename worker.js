@@ -26,7 +26,7 @@ export default {
         tokenCache={value:data.access_token,expires:Date.now()+Math.max(0,data.expires_in-60)*1000};
       }
       const endpoint=new URL("https://api.spotify.com/v1/search");
-      endpoint.search=new URLSearchParams({q,type:"track",limit:"15",market:"US"});
+      endpoint.search=new URLSearchParams({q,type:"track",limit:"10",market:"US"});
       const response=await fetch(endpoint,{headers:{Authorization:"Bearer "+tokenCache.value}});
       if (!response.ok) return json({error:"Spotify search failed"},502);
       const data=await response.json();
