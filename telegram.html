@@ -428,14 +428,13 @@ function sync(){const color=full.style.getPropertyValue('--album-rgb')||'35,92,1
 new MutationObserver(sync).observe(full,{attributes:true,attributeFilter:['style']});sync();
 })();
 </script><style id="vibe-live-art">
-/* Playback motion stays independent of artwork replacement and theme fades. */
-#full.full.open #fullArt{scale:.93;transform-origin:center;transition:scale 650ms cubic-bezier(.22,.75,.2,1)!important;will-change:scale}
-#full.full.open.vibe-playing #fullArt{scale:1}
-#full.full.open #fullArt img{animation:vibe-art-in 550ms cubic-bezier(.22,.8,.25,1) both}
-#full.full>.vibe-glow{transform-origin:50% 30%}
-#full.full.vibe-playing>.vibe-glow{animation:vibe-breathe 5s ease-in-out infinite}
-@keyframes vibe-breathe{0%,100%{transform:scale(1)}50%{transform:scale(1.09)}}
-@media(prefers-reduced-motion:reduce){#full.full.open #fullArt{transition:none!important;scale:1!important;will-change:auto}#full.full.vibe-playing>.vibe-glow{animation:none}}
+/* Visible playback motion on the artwork container, regardless of cover markup. */
+html body #full.full.open #fullArt{transform:scale(.88)!important;transform-origin:center;transition:transform 850ms cubic-bezier(.22,.75,.2,1)!important;will-change:transform}
+html body #full.full.open.vibe-playing #fullArt{transform:scale(1)!important;animation:vibe-art-breathe 3.2s ease-in-out infinite!important}
+html body #full.full.open.vibe-playing #fullArt::after{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;box-shadow:0 0 22px 4px rgba(var(--album-rgb,35,92,170),.32);animation:vibe-halo 3.2s ease-in-out infinite}
+@keyframes vibe-art-breathe{0%,100%{transform:scale(1)}50%{transform:scale(.96)}}
+@keyframes vibe-halo{0%,100%{opacity:.45}50%{opacity:1}}
+@media(prefers-reduced-motion:reduce){html body #full.full.open #fullArt,html body #full.full.open.vibe-playing #fullArt{animation:none!important;transition:none!important;transform:none!important}html body #full.full.open.vibe-playing #fullArt::after{animation:none!important}}
 </style>
 <script>
 (()=>{const a=document.getElementById('audio'),full=document.getElementById('full');if(!a||!full)return;
