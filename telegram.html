@@ -516,4 +516,19 @@ html body #full.full.open #fullArt .vibe-art-layer.vibe-art-visible{transform:sc
  }
  for(const node of [title,artist]){change(node);states.get(node).previous=node.textContent;new MutationObserver(()=>{const st=states.get(node),old=st.value;change(node);st.previous=old;}).observe(node,{childList:true,characterData:true,subtree:true});}
 })();
-</script><style id="vibe-album-transition-v7">html body #full.full.open #fullArt{background:#10141c!important;overflow:hidden}html body #full.full.open #fullArt .vibe-art-layer:has(img){background:none!important}html body #full.full.open #fullArt .vibe-art-layer{border-radius:inherit}@media(prefers-reduced-motion:reduce){html body #full.full.open #fullArt .vibe-art-layer{transform:none!important}}</style></body></html>
+</script><style id="vibe-album-transition-v7">html body #full.full.open #fullArt{background:#10141c!important;overflow:hidden}html body #full.full.open #fullArt .vibe-art-layer:has(img){background:none!important}html body #full.full.open #fullArt .vibe-art-layer{border-radius:inherit}@media(prefers-reduced-motion:reduce){html body #full.full.open #fullArt .vibe-art-layer{transform:none!important}}</style><style id="vibe-telegram-header-v8">
+/* Keep our collapse button below Telegram's native header, not behind it. */
+html body #full.full.open #closeFull{
+ position:absolute!important;
+ top:max(108px,calc(env(safe-area-inset-top,0px) + 64px))!important;
+ left:24px!important;
+ width:44px!important;height:44px!important;
+ display:grid!important;place-items:center!important;
+ margin:0!important;padding:0!important;
+ border:1px solid rgba(255,255,255,.14)!important;
+ border-radius:50%!important;
+ background:rgba(15,18,26,.76)!important;
+ color:#fff!important;line-height:1!important;
+ z-index:10001!important;pointer-events:auto!important;
+}
+</style></body></html>
