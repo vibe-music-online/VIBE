@@ -10,7 +10,7 @@
 <link rel="manifest" href="/manifest.json">
 <link rel="apple-touch-icon" sizes="180x180" href="/icons/vibe-180.png">
 <link rel="icon" type="image/png" href="/icons/vibe-192.png">
-<title>VIBE 0.3.2 · Личный плеер</title>
+<title>VIBE 0.4 · Личный плеер</title>
 <style>
   :root {
     color-scheme: dark;
@@ -526,6 +526,58 @@
   .now-art .art { width:min(45vw,180px); }
 }
 
+
+/* VIBE 0.4 — violet glass library */
+body {
+  background: radial-gradient(ellipse at 85% 4%,#392455 0%,transparent 42%),radial-gradient(ellipse at 5% 42%,#20142f 0%,transparent 38%),#0c0912;
+  background-attachment:fixed;
+}
+.shell { padding-top:calc(27px + env(safe-area-inset-top)); }
+.masthead { margin-bottom:23px; }
+.wordmark { font-size:42px; color:#fbf8ff; text-shadow:0 0 30px #b87bff30; }
+.wordmark span { color:#ce9bff; }
+.edition { color:#a99ab9; font-size:10px; }
+.edition span { color:#e4caff; font-size:11px; }
+.hero {
+  min-height:210px; padding:24px; border-radius:28px;
+  border:1px solid #d5a5ff35;
+  background:radial-gradient(ellipse at 88% 12%,#aa75e7 0%,#7547a4 24%,transparent 59%),linear-gradient(135deg,#261735 0%,#39214f 50%,#21132e 100%);
+  box-shadow:0 18px 45px #05030a65,inset 0 1px #ffffff18;
+}
+.hero::before { content:""; position:absolute; inset:0; z-index:-1; background:radial-gradient(circle at 30% 0%,#f0c5ff20,transparent 45%); }
+.hero h2 { font-size:clamp(34px,8.5vw,54px); max-width:9ch; color:#fff9ff; text-shadow:0 2px 20px #160a26a0; }
+.hero p { max-width:15ch; color:#f0dfff; }
+.record { right:clamp(-65px,calc(15vw - 95px),10px); width:clamp(180px,55vw,300px); border-color:#e0b5ff60; opacity:.82; }
+.views {
+  display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px;
+  margin-top:23px; padding:5px; border:1px solid #ffffff0d; border-radius:20px;
+  background:#17101fba; box-shadow:0 8px 24px #08051035;
+}
+.view { flex-direction:column; gap:5px; min-height:65px; padding:8px 3px; border-radius:15px; color:#b9a9cb; }
+.view .icon { width:20px; height:20px; }
+.view[aria-pressed="true"] { color:#f2e4ff; background:linear-gradient(145deg,#543677,#35234e); border-color:#bd88ff55; box-shadow:0 4px 16px #b66cff22; }
+.catalog { margin-top:26px; }
+.catalog-header { margin-bottom:15px; }
+.catalog-header h2 { font-size:26px; color:#faf5ff; }
+.local-tools {
+  position:relative; overflow:hidden; justify-items:stretch; gap:8px; padding:20px;
+  border:1px dashed #bb8be86b; border-radius:22px;
+  background:radial-gradient(ellipse at 100% 0%,#a36bff22,transparent 65%),#191221d9;
+}
+.local-tools::before { content:"♪"; position:absolute; right:20px; top:5px; color:#c69aff32; font-size:76px; line-height:1; font-weight:700; pointer-events:none; }
+.local-tools #pick-files { position:relative; width:100%; min-height:54px; border-radius:15px; background:linear-gradient(120deg,#e1baff,#b78bf5); box-shadow:0 6px 20px #a16af53b; font-size:15px; }
+.local-tools p { position:relative; text-align:center; color:#b9a8cc; font-size:12px; }
+.local-tools .notice { color:#ffc9df; }
+.message { padding:17px; border-radius:18px; background:#1b1426; border-color:#ffffff12; }
+.track { border-radius:17px; border-color:#ffffff10; background:#1a1424; margin-bottom:8px; }
+.track:active { background:#322344; }
+.track .art { border-radius:11px; }
+.playlist-entry,.playlist-choice { border-radius:16px; background:#1c1528; }
+.player { border-top-color:#c394ff35; }
+@media (min-width:600px) { .hero { min-height:245px; padding:32px; } .views { gap:12px; } .view { min-height:62px; } }
+@media (max-width:350px) { .hero { padding:20px 16px; min-height:185px; } .hero h2 { font-size:30px; } .view { font-size:11px; } }
+@media (prefers-reduced-motion:reduce) { .shell * { transition:none!important; } }
+
 </style>
 </head>
 <body>
@@ -551,7 +603,7 @@
 <main class="shell">
   <header class="masthead">
     <h1 class="wordmark">VIBE<span>.</span></h1>
-    <p class="edition"><span>Local Edition</span>0.3.2</p>
+    <p class="edition"><span>Local Edition</span>0.4</p>
   </header>
 
   <section class="hero">
