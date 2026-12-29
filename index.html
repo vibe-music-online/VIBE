@@ -564,25 +564,16 @@
     <div class="record" aria-hidden="true"></div>
   </section>
 
-  <form id="search-form" class="search" role="search" aria-label="Поиск музыки">
-    <svg class="icon" aria-hidden="true"><use href="#i-search"/></svg>
-    <input id="search" name="query" type="search" placeholder="Трек, исполнитель или ссылка SoundCloud" aria-label="Трек, исполнитель или ссылка SoundCloud" enterkeyhint="search" autocomplete="off" maxlength="160" required>
-    <button class="accent" type="submit">Найти</button>
-  </form>
-  <div id="external-player" hidden><p>Слушать по ссылке · внешний плеер</p><iframe id="external-frame" title="Внешний музыкальный плеер" loading="lazy" allow="autoplay; encrypted-media" style="width:100%;height:166px;border:0;border-radius:12px"></iframe></div>
-
   <nav class="views" aria-label="Медиатека">
-    <button class="view" type="button" data-view="trending" aria-pressed="true"><svg class="icon" aria-hidden="true"><use href="#i-trend"/></svg>В тренде</button>
     <button class="view" type="button" data-view="favorites" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-heart"/></svg>Избранное</button>
     <button class="view" type="button" data-view="playlists" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-list"/></svg>Плейлисты</button>
-    <button class="view" type="button" data-view="local" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-folder"/></svg>Мои файлы</button>
+    <button class="view" type="button" data-view="local" aria-pressed="true"><svg class="icon" aria-hidden="true"><use href="#i-folder"/></svg>Мои файлы</button>
   </nav>
   <section class="catalog" aria-labelledby="catalog-title">
     <div class="catalog-header">
-      <h2 id="catalog-title">Треки в тренде</h2>
-      <a id="catalog-source" href="https://audius.co/">Audius ↗</a>
+      <h2 id="catalog-title">Мои файлы</h2>
     </div>
-    <div id="local-tools" class="local-tools" hidden>
+    <div id="local-tools" class="local-tools">
       <input id="files" type="file" accept=".mp3,.m4a,.wav,audio/mpeg,audio/mp4,audio/x-m4a,audio/wav,audio/x-wav" multiple hidden>
       <button class="accent" id="pick-files" type="button">Выбрать файлы</button>
       <p>MP3, M4A и WAV</p>
@@ -603,15 +594,10 @@
     <p id="storage-message" class="notice" role="status" hidden></p>
     <div id="catalog-message" class="message" hidden>
       <p id="catalog-status" role="status"></p>
-      <button id="retry" class="accent" type="button" hidden>Повторить</button>
+      
     </div>
     <ul id="list" class="tracks"></ul>
   </section>
-  <div id="external-search" class="external-search" aria-label="Поиск на других сервисах" hidden>
-    <a id="soundcloud-search" target="_blank" rel="noopener noreferrer">Открыть поиск SoundCloud ↗</a>
-    <a id="spotify-search" target="_blank" rel="noopener noreferrer">Spotify ↗</a>
-  </div>
-  <section id="provider-results" hidden aria-label="SoundCloud"><details><summary>SoundCloud — вставить ссылку</summary><p>Автоматический поиск SoundCloud в VIBE пока недоступен. Поиск выше работает через Audius. Jamendo временно отключён. Можно вставить прямую ссылку SoundCloud и открыть официальный плеер внутри VIBE.</p><form id="soundcloud-form" class="search"><input id="soundcloud-url" type="url" placeholder="Ссылка на трек SoundCloud" aria-label="Ссылка на трек SoundCloud" required><button class="accent" type="submit">Слушать</button></form><p id="provider-status" role="status"></p><div id="provider-list"></div></details></section>
 </main>
 
 <section class="player" aria-label="Плеер">
@@ -693,9 +679,6 @@
 (() => {
   'use strict';
 
-  const api = 'https://api.audius.co/v1';
-  // Public documentation test ID; production needs an approved Jamendo application.
-  // Jamendo search disabled: the public test application is suspended.
   const storageKey = 'vibe.favorites';
   const playlistKey = 'vibe.playlists';
   const playbackKey = 'vibe.playback';
@@ -713,7 +696,6 @@
   }
   syncVibeMotion();
 
-  const search = el('search');
   const list = el('list');
   const views = all('[data-view]');
   const playerHearts = all('[data-heart]');
@@ -726,25 +708,17 @@
   const nowPlaying = el('now-playing');
   const picker = el('playlist-dialog');
   const mediaSession = navigator.mediaSession;
-  const catalog = {
-    trending: { tracks: [], loading: false, error: false, loaded: false },
-    search: { tracks: [], loading: false, error: false }
-  };
   const local = new Map();
   let queue = [];
   let queueSource = [];
   let queuePlaylist = null;
   let shuffle = false;
   let repeat = 'off';
-  let view = 'trending';
+  let view = 'local';
   let current = null;
   let playbackRequest = 0;
   let playbackTimeout;
   let playbackFailed = false;
-  let searchRequest;
-  let searchTimer;
-  const searchCache = new Map();
-  let query = '';
   let selectedPlaylist = null;
   let playlistTrack = null;
   let sessionCanStep;
@@ -864,191 +838,18 @@
       });
   }
 
-  function endpoint(path, params = {}) {
-    const url = new URL(api + path);
-    url.search = new URLSearchParams({ app_name: 'VIBE', ...params });
-    return url.href;
-  }
-
-  async function fetchTracks(path, params, request) {
-    const timeout = setTimeout(() => request.abort(), 12000);
-    try {
-      const response = await fetch(endpoint(path, params), { signal: request.signal });
-      if (!response.ok) throw new Error('Audius returned ' + response.status);
-      const body = await response.json();
-      if (!Array.isArray(body.data)) throw new Error('Audius returned an invalid track list');
-      return onlineTracks(body.data);
-    } finally {
-      clearTimeout(timeout);
-    }
-  }
-
-  function jamendoStream(value) {
-    try {
-      const url = new URL(value);
-      if (url.protocol !== 'https:' || url.username || url.password) return '';
-      const host = url.hostname.toLowerCase();
-      if (!['jamendo.com', 'newjamendo.com'].some(domain => host === domain || host.endsWith('.' + domain))) return '';
-      return url.href;
-    } catch { return ''; }
-  }
-
-  async function loadTrending() {
-    const state = catalog.trending;
-    if (state.loading) return;
-    state.loading = true;
-    state.error = false;
-    if (view === 'trending') renderCatalog();
-    try {
-      state.tracks = await fetchTracks('/tracks/trending', { limit: 20 }, new AbortController());
-      state.loaded = true;
-    } catch {
-      state.error = true;
-    } finally {
-      state.loading = false;
-      if (view === 'trending') renderCatalog();
-    }
-  }
-
-  function externalTrack(value) {
-    try {
-      const u = new URL(value);
-      if (u.protocol !== "https:" || u.username || u.password) return null;
-      if (u.hostname === "soundcloud.com" || u.hostname === "www.soundcloud.com") {
-        if (!/^\/[^/]+\/[^/]+\/?$/.test(u.pathname) || /\/(sets|likes|reposts)\/?$/.test(u.pathname)) return null;
-        return "https://w.soundcloud.com/player/?url=" + encodeURIComponent(u.origin + u.pathname);
-      }
-      if (u.hostname === "open.spotify.com" && /^\/(track|album|playlist)\/[A-Za-z0-9]+\/?$/.test(u.pathname)) return "https://open.spotify.com/embed" + u.pathname.replace(/\/$/, "");
-    } catch (_) {}
-    return null;
-  }
-  // Replace this placeholder with the deployed Worker URL; never put API secrets here.
-  const spotifyProxy = 'https://vibe-music-api.djeban903.workers.dev';
-  async function searchSpotify(value, request) {
-    const panel = el('provider-results'), status = el('provider-status'), list = el('provider-list');
-    panel.hidden = !spotifyProxy;
-    list.replaceChildren();
-    if (!spotifyProxy) return;
-    status.textContent = 'Ищем в Spotify…';
-    try {
-      const url = new URL(spotifyProxy);
-      url.pathname = '/search';
-      url.search = new URLSearchParams({ q: value });
-      const response = await fetch(url, { signal: request.signal });
-      if (!response.ok) throw new Error('Spotify unavailable');
-      const data = await response.json();
-      if (searchRequest !== request) return;
-      status.textContent = data.tracks.length ? '' : 'В Spotify ничего не найдено.';
-      for (const track of data.tracks) {
-        const link = document.createElement('a');
-        link.href = track.url;
-        link.target = '_blank';
-        link.rel = 'noopener noreferrer';
-        link.textContent = track.name + ' — ' + track.artist + ' ↗';
-        const row = document.createElement('p');
-        row.append(link);
-        list.append(row);
-      }
-    } catch (error) {
-      if (error.name !== 'AbortError' && searchRequest === request) status.textContent = 'Spotify временно недоступен. Можно открыть поиск по ссылке выше.';
-    }
-  }
-  el('soundcloud-form').addEventListener('submit', event => {
-    event.preventDefault();
-    const embed = externalTrack(el('soundcloud-url').value.trim());
-    if (!embed || !embed.startsWith('https://w.soundcloud.com/player/')) {
-      el('provider-status').textContent = 'Нужна прямая ссылка на трек SoundCloud (soundcloud.com/исполнитель/трек).';
-      return;
-    }
-    el('external-frame').src = embed;
-    el('external-player').hidden = false;
-    el('provider-status').textContent = '';
-    el('external-player').scrollIntoView({behavior:'smooth',block:'center'});
-  });
-  async function runSearch(value) {
-    if (searchRequest) searchRequest.abort();
-    const request = new AbortController();
-    searchRequest = request;
-    query = value;
-    const embed = externalTrack(value);
-    el("external-player").hidden = !embed;
-    if (embed) { el("external-frame").src = embed; }
-    else { el("external-frame").removeAttribute("src"); }
-    const encoded = encodeURIComponent(value);
-    el('soundcloud-search').href = 'https://soundcloud.com/search?q=' + encoded;
-    el('spotify-search').href = 'https://open.spotify.com/search/' + encoded;
-    el('external-search').hidden = false;
-    view = 'search';
-    selectedPlaylist = null;
-    playlistNotice('');
-    const state = catalog.search;
-    const cacheKey = value.toLocaleLowerCase();
-    const cached = searchCache.get(cacheKey);
-    Object.assign(state, { tracks: cached || [], loading: !cached, error: false, partial: false, sourceNotice: '', sourceSummary: '' });
-    renderCatalog();
-    el('provider-results').hidden = false;
-    el('provider-status').textContent = embed ? '' : 'SoundCloud: поиск в приложении пока не подключён.';
-    el('provider-list').replaceChildren();
-    try {
-      if (cached) return;
-      const results = await Promise.allSettled([
-        fetchTracks('/tracks/search', { query: value, limit: 25 }, request)
-      ]);
-      if (searchRequest === request) {
-        const tracks = results.flatMap(result => result.status === 'fulfilled' ? result.value : []);
-        const failed = results.filter(result => result.status === 'rejected').length;
-        state.tracks = tracks;
-        state.error = failed === results.length;
-        state.partial = failed > 0 && failed < results.length;
-        const names = ['Audius'];
-        state.sourceSummary = results.map((result, index) => {
-          if (result.status === 'fulfilled') return names[index] + ': ' + result.value.length + ' треков';
-          const reason = result.reason;
-          const detail = Number.isFinite(reason?.code) ? 'API ' + reason.code : reason?.name === 'AbortError' ? 'таймаут или отмена' : reason?.message || 'ошибка сети';
-          return names[index] + ': ' + detail;
-        }).join(' · ') + ' · Jamendo: тестовый ключ заблокирован, поиск отключён';
-        state.sourceNotice = 'Jamendo: тестовый ключ заблокирован сервисом. Поиск временно отключён.';
-        if (!failed) {
-          searchCache.delete(cacheKey);
-          searchCache.set(cacheKey, tracks);
-          if (searchCache.size > 20) searchCache.delete(searchCache.keys().next().value);
-        }
-      }
-    } catch (error) {
-      if (searchRequest === request) { state.error = true; state.sourceSummary = 'Ошибка обработки поиска: ' + (error?.message || 'неизвестно'); }
-    } finally {
-      if (searchRequest === request) {
-        state.loading = false;
-        searchRequest = null;
-        if (view === 'search') renderCatalog();
-      }
-    }
-  }
-
   function switchView(nextView) {
-    clearTimeout(searchTimer);
-    if (searchRequest) {
-      searchRequest.abort();
-      searchRequest = null;
-    }
-    search.value = '';
-    el('external-search').hidden = true;
-    el('provider-results').hidden = true;
-    el('provider-list').replaceChildren();
-    el('external-player').hidden = true;
-    el('external-frame').removeAttribute('src');
     view = nextView;
     selectedPlaylist = null;
     playlistNotice('');
     renderCatalog();
-    if (view === 'trending' && !catalog.trending.loaded && !catalog.trending.error) loadTrending();
   }
 
   function visibleTracks() {
     if (view === 'local') return [...local.values()].map(({ track }) => track);
-    if (view === 'favorites') return [...favorites.values()];
-    if (view === 'playlists') return selectedPlaylist?.tracks || [];
-    return catalog[view].tracks;
+    if (view === 'favorites') return [...favorites.values()].filter(track => track.source === 'local');
+    if (view === 'playlists') return (selectedPlaylist?.tracks || []).filter(track => track.source === 'local');
+    return [];
   }
 
   function playlistNotice(text) {
@@ -1070,7 +871,7 @@
     const name = document.createElement('span');
     name.textContent = playlist.name;
     const detail = document.createElement('span');
-    detail.textContent = 'Треков · ' + playlist.tracks.length;
+    detail.textContent = 'Треков · ' + playlist.tracks.filter(track => track.source === 'local').length;
     if (pickerMode) {
       button.disabled = playlist.tracks.some((track) => track.key === playlistTrack.key);
       if (button.disabled) detail.textContent = 'Добавлен';
@@ -1145,51 +946,20 @@
 
   function renderCatalog() {
     for (const button of views) button.setAttribute('aria-pressed', String(button.dataset.view === view));
-    const titles = { trending: 'Треки в тренде', search: 'Результаты поиска', favorites: 'Избранное', local: 'Мои файлы', playlists: selectedPlaylist?.name || 'Плейлисты' };
-    const state = catalog[view];
+    const titles = { favorites: 'Избранное', local: 'Мои файлы', playlists: selectedPlaylist?.name || 'Плейлисты' };
     const tracks = visibleTracks();
     el('catalog-title').textContent = titles[view];
-    el('catalog-source').hidden = !state;
-    el('catalog-source').textContent = 'Audius ↗';
-    el('catalog-source').href = 'https://audius.co/';
     el('local-tools').hidden = view !== 'local';
     el('playlist-home').hidden = view !== 'playlists' || Boolean(selectedPlaylist);
     el('playlist-actions').hidden = view !== 'playlists' || !selectedPlaylist;
     if (view === 'playlists' && !selectedPlaylist) {
       el('playlist-entries').replaceChildren(...playlists.map((playlist) => playlistButton(playlist)));
     }
-    el('retry').hidden = !state?.error;
-
-    let message = '';
-    if (state?.loading) {
-      message = view === 'search' ? 'Ищем треки в Audius…' : 'Загружаем тренды Audius…';
-    } else if (state?.error) {
-      if (!navigator.onLine) message = 'Нет интернета. Подключись и повтори попытку.';
-      else message = view === 'search' ? 'Не удалось выполнить поиск в Audius. Попробуй ещё раз.' :
-        'Не удалось загрузить тренды Audius. Попробуй ещё раз.';
-    } else if (!tracks.length) {
-      const empty = {
-        trending: 'Сейчас нет доступных треков в тренде.',
-        search: 'По этому запросу нет доступных треков.',
-        favorites: 'Нажми на сердечко рядом с треком, чтобы сохранить его здесь.',
-        local: 'Выбери аудиофайлы в приложении «Файлы».',
-        playlists: selectedPlaylist ? 'Добавь треки из поиска, избранного или файлов кнопкой рядом с сердечком.' : ''
-      };
-      message = empty[view];
-    }
-
-    if (view === 'search' && !state?.loading && state?.sourceSummary) {
-      message = [message, state.sourceSummary].filter(Boolean).join(' · ');
-    } else if (state?.partial) message = state.sourceNotice || 'Один из источников временно недоступен. Показаны доступные результаты.';
+    const message = tracks.length ? '' : view === 'local' ? 'Выбери свои аудиофайлы в приложении «Файлы».' : view === 'favorites' ? 'Нажми на сердечко рядом с треком, чтобы сохранить его здесь.' : selectedPlaylist ? 'Добавь свои файлы в плейлист.' : '';
     el('catalog-status').textContent = message;
     el('catalog-message').hidden = !message;
-    el('catalog-message').dataset.error = String(Boolean(state?.error));
-    if (state?.loading) {
-      list.replaceChildren(...Array.from({ length: 3 }, skeleton), ...tracks.map((track) => trackRow(track, tracks)));
-    } else {
-      list.replaceChildren(...tracks.map((track) => trackRow(track, tracks)));
-      updateTrackRows();
-    }
+    list.replaceChildren(...tracks.map((track) => trackRow(track, tracks)));
+    updateTrackRows();
   }
 
   function skeleton() {
@@ -1243,7 +1013,7 @@
     title.textContent = track.title;
     const artist = document.createElement('span');
     artist.className = 'track-artist';
-    artist.textContent = canPlay(track) ? track.artist + (track.source === 'jamendo' ? ' · Jamendo' : '') : 'Выбери файл заново';
+    artist.textContent = canPlay(track) ? track.artist : 'Выбери файл заново';
     copy.append(title, artist);
     const duration = document.createElement('span');
     duration.className = 'track-time';
@@ -1304,7 +1074,7 @@
   }
 
   function canPlay(track) {
-    return track.source === 'online' || (track.source === 'jamendo' && Boolean(jamendoStream(track.streamUrl))) || local.has(track.key);
+    return track?.source === 'local' && local.has(track.key);
   }
 
   function savePlayback() {
@@ -1324,7 +1094,7 @@
     shuffle = saved.shuffle === true;
     repeat = repeatModes.includes(saved.repeat) ? saved.repeat : 'off';
 
-    if (isSavedTrack(saved.track)) {
+    if (isSavedTrack(saved.track) && saved.track.source === 'local') {
       const track = saved.track;
       const playlist = playlists.find(({ id }) => id === saved.playlistId);
       const tracks = playlist?.tracks || (Array.isArray(saved.tracks) ? saved.tracks : []);
@@ -1444,7 +1214,8 @@
     }
     playbackFailed = false;
 
-    audio.src = track.source === 'online' ? endpoint('/tracks/' + track.id + '/stream') : track.source === 'jamendo' ? jamendoStream(track.streamUrl) : local.get(track.key).url;
+    if (!canPlay(track)) return;
+    audio.src = local.get(track.key).url;
     audio.load();
     showCurrentTrack(track);
     updateTransport();
@@ -1455,27 +1226,10 @@
   function playbackError() {
     clearTimeout(playbackTimeout);
     playbackFailed = true;
-    if (current?.source === 'online' || current?.source === 'jamendo') {
-      const provider = current.source === 'jamendo' ? 'Jamendo' : 'Audius';
-      const message = navigator.onLine ? 'Не удалось открыть поток ' + provider + '. Повтори загрузку или выбери другой трек.' :
-        'Нет интернета. Подключись, чтобы воспроизвести трек из ' + provider + '.';
-      playerMessage(message, true, true);
-    } else {
-      playerMessage('Не удалось воспроизвести файл. Проверь формат или выбери другой файл.', true);
-    }
+    playerMessage('Не удалось воспроизвести файл. Проверь формат или выбери другой файл.', true);
   }
 
-  function watchPlayback() {
-    clearTimeout(playbackTimeout);
-    if (!['online', 'jamendo'].includes(current?.source)) return;
-    playbackTimeout = setTimeout(() => {
-      if (audio.paused || audio.readyState >= HTMLMediaElement.HAVE_FUTURE_DATA) return;
-      ++playbackRequest;
-      audio.pause();
-      playbackFailed = true;
-      playerMessage((current?.source === 'jamendo' ? 'Jamendo' : 'Audius') + ' не отвечает. Повтори загрузку или выбери другой трек.', true, true);
-    }, 18000);
-  }
+  function watchPlayback() {}
 
   function requestPlayback() {
     if (!current) return;
@@ -1675,37 +1429,6 @@
   }
 
   for (const button of views) button.addEventListener('click', () => switchView(button.dataset.view));
-  el('search-form').addEventListener('submit', (event) => {
-    event.preventDefault();
-    const value = search.value.trim();
-    if (!value) return;
-    clearTimeout(searchTimer);
-    search.blur();
-    runSearch(value);
-  });
-  search.addEventListener('input', () => {
-    clearTimeout(searchTimer);
-    const value = search.value.trim();
-    if (searchRequest) { searchRequest.abort(); searchRequest = null; }
-    if (!value) {
-      if (view === 'search') switchView('trending');
-      return;
-    }
-    if (value.length < 2) {
-      el('external-search').hidden = true;
-      el('provider-results').hidden = true;
-      el('external-player').hidden = true;
-      el('external-frame').removeAttribute('src');
-      if (view === 'search') {
-        Object.assign(catalog.search, { tracks: [], loading: false, error: false });
-        renderCatalog();
-        el('catalog-status').textContent = 'Введи ещё хотя бы один символ.';
-      }
-      return;
-    }
-    searchTimer = setTimeout(() => runSearch(value), 450);
-  });
-  el('retry').addEventListener('click', () => view === 'search' ? runSearch(query) : loadTrending());
   el('pick-files').addEventListener('click', () => el('files').click());
   el('files').addEventListener('change', addFiles);
   el('playlist-back').addEventListener('click', () => openPlaylist(null));
@@ -1785,7 +1508,7 @@
       document.documentElement.style.setProperty('--player-height', player.offsetHeight + 'px');
     }).observe(player);
   }
-  loadTrending();
+  renderCatalog();
 })();
 </script>
 </body>
