@@ -476,11 +476,7 @@
     <button class="accent" type="submit">Найти</button>
   </form>
   <div id="external-player" hidden><p>Слушать по ссылке · внешний плеер</p><iframe id="external-frame" title="Внешний музыкальный плеер" loading="lazy" allow="autoplay; encrypted-media" style="width:100%;height:166px;border:0;border-radius:12px"></iframe></div>
-  <div id="external-search" class="external-search" aria-label="Поиск на других сервисах" hidden>
-    <a id="soundcloud-search" target="_blank" rel="noopener noreferrer">Открыть поиск SoundCloud ↗</a>
-    <a id="spotify-search" target="_blank" rel="noopener noreferrer">Spotify ↗</a>
-  </div>
-  <section id="provider-results" hidden aria-label="SoundCloud"><h2>SoundCloud</h2><p>Автоматический поиск SoundCloud в VIBE пока недоступен. Поиск выше работает через Audius. Можно вставить прямую ссылку SoundCloud и открыть официальный плеер внутри VIBE.</p><form id="soundcloud-form" class="search"><input id="soundcloud-url" type="url" placeholder="Ссылка на трек SoundCloud" aria-label="Ссылка на трек SoundCloud" required><button class="accent" type="submit">Слушать</button></form><p id="provider-status" role="status"></p><div id="provider-list"></div></section>
+
   <nav class="views" aria-label="Медиатека">
     <button class="view" type="button" data-view="trending" aria-pressed="true"><svg class="icon" aria-hidden="true"><use href="#i-trend"/></svg>В тренде</button>
     <button class="view" type="button" data-view="favorites" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-heart"/></svg>Избранное</button>
@@ -517,6 +513,11 @@
     </div>
     <ul id="list" class="tracks"></ul>
   </section>
+  <div id="external-search" class="external-search" aria-label="Поиск на других сервисах" hidden>
+    <a id="soundcloud-search" target="_blank" rel="noopener noreferrer">Открыть поиск SoundCloud ↗</a>
+    <a id="spotify-search" target="_blank" rel="noopener noreferrer">Spotify ↗</a>
+  </div>
+  <section id="provider-results" hidden aria-label="SoundCloud"><details><summary>SoundCloud — вставить ссылку</summary><p>Автоматический поиск SoundCloud в VIBE пока недоступен. Поиск выше работает через Audius. Можно вставить прямую ссылку SoundCloud и открыть официальный плеер внутри VIBE.</p><form id="soundcloud-form" class="search"><input id="soundcloud-url" type="url" placeholder="Ссылка на трек SoundCloud" aria-label="Ссылка на трек SoundCloud" required><button class="accent" type="submit">Слушать</button></form><p id="provider-status" role="status"></p><div id="provider-list"></div></details></section>
 </main>
 
 <section class="player" aria-label="Плеер">
