@@ -99,29 +99,32 @@ function vibePaintFull(node,src,id){
  let state=vibeFullArtState.get(node);
  if(!state){
   const layers=[0,1].map(()=>{const d=document.createElement('div');d.className='vibe-art-layer';d.setAttribute('aria-hidden','true');node.append(d);return d;});
-  state={layers,active:-1,token:0,key:null,timer:null,visibleKey:null};vibeFullArtState.set(node,state);
+  state={layers,active:-1,token:0,key:null,timer:null,visibleKey:null,animations:[]};vibeFullArtState.set(node,state);
  }
  const key=String(id)+'|'+(src||'fallback');if(state.key===key)return;
  state.key=key;const token=++state.token;clearTimeout(state.timer);
+ function stop(){
+  state.animations.forEach(a=>a.cancel());state.animations=[];
+  state.layers.forEach((l,i)=>{const active=i===state.active;l.style.transition='none';l.style.opacity=active?'1':'0';l.style.transform=active?'scale(1)':'scale(.965)';l.style.zIndex=active?'1':'0';l.classList.toggle('vibe-art-visible',active);});
+ }
  function show(img,visualKey){
   if(token!==state.token||selected?.id!==id||state.visibleKey===visualKey)return;
-  state.visibleKey=visualKey;
-  let next=state.active<0?0:1-state.active;
-  const old=state.active<0?null:state.layers[state.active],layer=state.layers[next];
-  layer.style.transition='none';layer.classList.remove('vibe-art-visible');layer.replaceChildren();
-  if(img)layer.append(img);else fallbackArt(layer,id);
-  void layer.offsetWidth;
+  state.visibleKey=visualKey;stop();
+  const next=state.active<0?0:1-state.active,old=state.active<0?null:state.layers[state.active],layer=state.layers[next];
+  layer.replaceChildren();if(img)layer.append(img);else fallbackArt(layer,id);
+  const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if(!old||reduced){state.active=next;stop();return;}
+  old.style.zIndex='1';layer.style.zIndex='2';layer.style.opacity='0';layer.style.transform='scale(.965)';
   state.active=next;
-  requestAnimationFrame(()=>requestAnimationFrame(()=>{
-   if(token!==state.token)return;
-   layer.style.transition='';layer.classList.add('vibe-art-visible');
-   if(old){old.style.transition='';old.classList.remove('vibe-art-visible');}
-  }));
+  const opts={duration:560,easing:'cubic-bezier(.22,.75,.2,1)'};
+  const incoming=layer.animate([{opacity:0,transform:'scale(.965)'},{opacity:1,transform:'scale(1)'}],opts);
+  const outgoing=old.animate([{opacity:1,transform:'scale(1)'},{opacity:0,transform:'scale(.965)'}],opts);
+  state.animations=[incoming,outgoing];
+  Promise.all([incoming.finished,outgoing.finished]).then(()=>{if(state.animations[0]===incoming)stop();}).catch(()=>{});
  }
  if(!src){
-  if(!selected){state.layers.forEach(l=>{l.classList.remove('vibe-art-visible');l.replaceChildren();});state.active=-1;state.visibleKey=null;return;}
-  if(state.active<0)show(null,key);
-  else state.timer=setTimeout(()=>show(null,key),900);
+  if(!selected){stop();state.layers.forEach(l=>{l.style.opacity='0';l.replaceChildren();});state.active=-1;state.visibleKey=null;return;}
+  if(state.active<0)show(null,key);else state.timer=setTimeout(()=>show(null,key),900);
   return;
  }
  const img=new Image();img.alt='';img.decoding='async';
