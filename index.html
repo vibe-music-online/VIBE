@@ -637,6 +637,8 @@ body {
       <input id="files" type="file" accept=".mp3,.m4a,.wav,audio/mpeg,audio/mp4,audio/x-m4a,audio/wav,audio/x-wav" multiple hidden>
       <button class="accent" id="pick-files" type="button">Выбрать файлы</button>
       <p>MP3, M4A и WAV</p>
+      <button class="soft-button" id="tg-network-test" type="button" style="width:100%;margin-top:10px">Проверить связь с Telegram</button>
+      <p id="tg-network-status" role="status" style="font-size:12px" hidden></p>
       <button class="soft-button" id="tg-preview" type="button" style="width:100%;margin-top:10px">Telegram · демо интерфейса</button>
       <div id="tg-demo" hidden style="margin-top:12px;padding:14px;border:1px solid #80bfff38;border-radius:15px;background:#18283b70;text-align:left">
         <strong>Telegram · Избранное</strong>
@@ -1487,6 +1489,20 @@ body {
 
   for (const button of views) button.addEventListener('click', () => switchView(button.dataset.view));
   el('pick-files').addEventListener('click', () => el('files').click());
+  el('tg-network-test').addEventListener('click', () => {
+    const status=el('tg-network-status'), button=el('tg-network-test');
+    status.hidden=false; status.textContent='Проверяем защищённое соединение…'; button.disabled=true;
+    let socket, finished=false;
+    const finish=(message)=>{ if(finished)return; finished=true; clearTimeout(timer); if(socket)socket.close(); button.disabled=false; status.textContent=message; };
+    const timer=setTimeout(()=>finish('Сервер не ответил за 10 секунд. Попробуй другую сеть или VPN.'),10000);
+    try {
+      socket=new WebSocket('wss://pluto.web.telegram.org/apiws','binary');
+      socket.onopen=()=>finish('Соединение установлено! Авторизация и доступ к песням ещё не проверены.');
+      socket.onerror=()=>finish('Соединение не установлено. Возможна блокировка сети или ограничение браузера.');
+      socket.onclose=()=>finish('Соединение закрыто до подтверждения. Попробуй повторить.');
+    } catch { finish('Браузер не смог открыть WebSocket.'); }
+  });
+
   el('tg-preview').addEventListener('click', () => { const panel=el('tg-demo'); panel.hidden=!panel.hidden; el('tg-preview').setAttribute('aria-expanded', String(!panel.hidden)); });
   el('files').addEventListener('change', addFiles);
   el('playlist-back').addEventListener('click', () => openPlaylist(null));
