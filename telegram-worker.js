@@ -18,6 +18,8 @@ let initialized;
 async function setup(db){
  if(!initialized)initialized=db.exec("CREATE TABLE IF NOT EXISTS tracks (owner TEXT NOT NULL, id TEXT NOT NULL, file_id TEXT NOT NULL, title TEXT NOT NULL, artist TEXT NOT NULL, PRIMARY KEY(owner,id));").catch(e=>{initialized=null;throw e;});
  await initialized;
+ const cols=await db.prepare('PRAGMA table_info(tracks)').all();
+ if(!cols.results.some(c=>c.name==='cover_id')){try{await db.exec('ALTER TABLE tracks ADD COLUMN cover_id TEXT');}catch(e){const check=await db.prepare('PRAGMA table_info(tracks)').all();if(!check.results.some(c=>c.name==='cover_id'))throw e;}}
 }
 export default {async fetch(req,env){
  const u=new URL(req.url);
@@ -36,23 +38,23 @@ export default {async fetch(req,env){
  if(m?.chat?.type!=='private'||!m.from||String(m.from.id)!==env.OWNER_ID)return json({ok:true});
  if(m.text==='/start'){await tg(env.BOT_TOKEN,'sendMessage',{chat_id:m.chat.id,text:'VIBE Music: перешли мне аудиофайл из Telegram или открой библиотеку.',reply_markup:{inline_keyboard:[[{text:'🎵 Открыть VIBE',web_app:{url:'https://vibe-music-online.github.io/VIBE/telegram.html'}}]]}});return json({ok:true});}
  const a=m.audio||(m.document?.mime_type?.startsWith('audio/')?m.document:null);
- if(a){await env.DB.prepare('INSERT OR IGNORE INTO tracks(owner,id,file_id,title,artist) VALUES(?,?,?,?,?)').bind(String(m.from.id),String(m.message_id),a.file_id,(a.title||a.file_name||'Аудио').slice(0,200),(a.performer||'').slice(0,200)).run();await tg(env.BOT_TOKEN,'sendMessage',{chat_id:m.chat.id,text:'✓ Сохранено в VIBE'});}
+ if(a){await env.DB.prepare('INSERT OR IGNORE INTO tracks(owner,id,file_id,title,artist,cover_id) VALUES(?,?,?,?,?,?)').bind(String(m.from.id),String(m.message_id),a.file_id,(a.title||a.file_name||'Аудио').slice(0,200),(a.performer||'').slice(0,200),a.thumbnail?.file_id||null).run();await tg(env.BOT_TOKEN,'sendMessage',{chat_id:m.chat.id,text:'✓ Сохранено в VIBE'});}
  return json({ok:true});
  }
- if(!['/library','/file'].includes(u.pathname)||req.method!=='POST')return json({error:'Not found'},404);
+ if(!['/library','/file','/art'].includes(u.pathname)||req.method!=='POST')return json({error:'Not found'},404);
  const id=await identity(req.headers.get('X-Telegram-Init-Data')||'',env.BOT_TOKEN);
  if(id!==env.OWNER_ID)return json({error:'Forbidden'},403);
  if(u.pathname==='/library'){
- const result=await env.DB.prepare('SELECT id,title,artist FROM tracks WHERE owner=? ORDER BY rowid DESC LIMIT 100').bind(id).all();
+ const result=await env.DB.prepare('SELECT id,title,artist,cover_id IS NOT NULL AS has_cover FROM tracks WHERE owner=? ORDER BY rowid DESC LIMIT 100').bind(id).all();
  return json({tracks:result.results});
  }
  const body=await req.json();if(typeof body.id!=='string'||!/^\d+$/.test(body.id))return json({error:'Invalid ID'},400);
- const track=await env.DB.prepare('SELECT file_id FROM tracks WHERE owner=? AND id=?').bind(id,body.id).first();
- if(!track)return json({error:'Not found'},404);
- const file=await tg(env.BOT_TOKEN,'getFile',{file_id:track.file_id});
+ const track=await env.DB.prepare('SELECT file_id,cover_id FROM tracks WHERE owner=? AND id=?').bind(id,body.id).first();
+ if(!track||(u.pathname==='/art'&&!track.cover_id))return json({error:'Not found'},404);
+ const file=await tg(env.BOT_TOKEN,'getFile',{file_id:u.pathname==='/art'?track.cover_id:track.file_id});
  const path=file.file_path;if(!path||path.split('/').includes('..'))throw Error('file');
  const upstream=await fetch('https://api.telegram.org/file/bot'+env.BOT_TOKEN+'/'+path);
  if(!upstream.ok)throw Error('file');
- return new Response(upstream.body,{headers:{'Content-Type':upstream.headers.get('Content-Type')||'application/octet-stream','Cache-Control':'no-store','Access-Control-Allow-Origin':'*','X-Content-Type-Options':'nosniff'}});
+ return new Response(upstream.body,{headers:{'Content-Type':u.pathname==='/art'?'image/jpeg':(upstream.headers.get('Content-Type')||'application/octet-stream'),'Cache-Control':'no-store','Access-Control-Allow-Origin':'*','X-Content-Type-Options':'nosniff'}});
  }catch(e){if(e.message==='auth')return json({error:'Unauthorized'},401);return json({error:'Service error'},500);}
 }};
