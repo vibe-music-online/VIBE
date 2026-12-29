@@ -1,0 +1,3 @@
+# VIBE Telegram backend draft
+
+Deploy telegram-worker.js as a separate Cloudflare Worker. Do not replace the existing worker. Bind a new D1 database as DB and run telegram-schema.sql. Configure BOT_TOKEN and WEBHOOK_SECRET as Worker secrets only. Configure Telegram webhook separately with setWebhook and secret_token, and use the exact /webhook URL. Never commit tokens. The /library endpoint requires POST and X-Telegram-Init-Data from the Mini App. No audio streaming or frontend integration is implemented yet. Do not activate until deployed and tested with a private test bot. The existing GitHub workflow targets the original worker and does not deploy this file.
