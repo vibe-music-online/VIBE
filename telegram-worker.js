@@ -24,7 +24,7 @@ async function setup(db){
 export default {async fetch(req,env){
  const u=new URL(req.url);
  if(req.method==='OPTIONS')return new Response(null,{status:204,headers:{'Access-Control-Allow-Origin':'*','Access-Control-Allow-Headers':'Content-Type, X-Telegram-Init-Data, X-Setup-Secret','Access-Control-Allow-Methods':'POST, OPTIONS'}});
- if(u.pathname==='/health')return json({service:'VIBE Telegram',configured:!!(env.BOT_TOKEN&&env.DB&&env.WEBHOOK_SECRET&&env.OWNER_ID)});
+ if(u.pathname==='/health')return json({service:'VIBE Telegram',configured:!!(env.BOT_TOKEN&&env.DB&&env.WEBHOOK_SECRET&&env.OWNER_ID),artworkBuild:'004'});
  if(!env.BOT_TOKEN||!env.DB||!env.WEBHOOK_SECRET||!/^\d+$/.test(env.OWNER_ID||''))return json({error:'Not configured'},503);
  try{
  await setup(env.DB);
@@ -61,7 +61,7 @@ export default {async fetch(req,env){
  const query=body.term.trim();
  const parts=query.split(/\s+-\s+/);
  const tasks=countries.map(async country=>{
- const url=new URL('https://itunes.apple.com/search');url.search=new URLSearchParams({term:query,entity:'song',limit:'25',country}).toString();
+ const url=new URL('https://itunes.apple.com/search');url.search=new URLSearchParams({term:parts.join(' '),entity:'song',limit:'25',country}).toString();
  const upstream=await fetch(url,{headers:{Accept:'application/json'},signal:AbortSignal.timeout(8000)});
  if(!upstream.ok)throw Error('iTunes unavailable');const data=await upstream.json();return data.results||[];
  });
@@ -76,10 +76,6 @@ export default {async fetch(req,env){
  const found=await Promise.allSettled(tasks);
  const ok=found.filter(x=>x.status==='fulfilled');if(!ok.length)return json({error:'Artwork providers unavailable'},502);
  const unique=new Map();for(const result of ok)for(const x of result.value){const key=[x.trackName,x.artistName,x.artworkUrl100].join('|');if(x.artworkUrl100&&!unique.has(key))unique.set(key,{trackName:x.trackName,artistName:x.artistName,artworkUrl100:x.artworkUrl100});}
- return json({results:[...unique.values()]});
- }));
- const ok=found.filter(x=>x.status==='fulfilled');if(!ok.length)return json({error:'Artwork provider unavailable'},502);
- const unique=new Map();for(const result of ok)for(const x of result.value){const key=[x.trackName,x.artistName].join('|');if(!unique.has(key))unique.set(key,{trackName:x.trackName,artistName:x.artistName,artworkUrl100:x.artworkUrl100});}
  return json({results:[...unique.values()]});
  }
  let url;try{url=new URL(body.url);}catch{return json({error:'Invalid image URL'},400);}
