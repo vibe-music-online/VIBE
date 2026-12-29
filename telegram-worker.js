@@ -34,7 +34,7 @@ export default {async fetch(req,env){
  if(req.headers.get('X-Telegram-Bot-Api-Secret-Token')!==env.WEBHOOK_SECRET)return json({error:'Forbidden'},403);
  const update=await req.json();const m=update.message;
  if(m?.chat?.type!=='private'||!m.from||String(m.from.id)!==env.OWNER_ID)return json({ok:true});
- if(m.text==='/start'){await tg(env.BOT_TOKEN,'sendMessage',{chat_id:m.chat.id,text:'VIBE Music: перешли мне аудиофайл из Telegram или открой библиотеку.',reply_markup:{inline_keyboard:[[{text:'🎵 Открыть VIBE',web_app:{url:'https://vibe-music-online.github.io/VIBE/?telegram=1'}}]]}});return json({ok:true});}
+ if(m.text==='/start'){await tg(env.BOT_TOKEN,'sendMessage',{chat_id:m.chat.id,text:'VIBE Music: перешли мне аудиофайл из Telegram или открой библиотеку.',reply_markup:{inline_keyboard:[[{text:'🎵 Открыть VIBE',web_app:{url:'https://vibe-music-online.github.io/VIBE/telegram.html'}}]]}});return json({ok:true});}
  const a=m.audio||(m.document?.mime_type?.startsWith('audio/')?m.document:null);
  if(a){await env.DB.prepare('INSERT OR IGNORE INTO tracks(owner,id,file_id,title,artist) VALUES(?,?,?,?,?)').bind(String(m.from.id),String(m.message_id),a.file_id,(a.title||a.file_name||'Аудио').slice(0,200),(a.performer||'').slice(0,200)).run();await tg(env.BOT_TOKEN,'sendMessage',{chat_id:m.chat.id,text:'✓ Сохранено в VIBE'});}
  return json({ok:true});
