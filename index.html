@@ -637,6 +637,15 @@ body {
       <input id="files" type="file" accept=".mp3,.m4a,.wav,audio/mpeg,audio/mp4,audio/x-m4a,audio/wav,audio/x-wav" multiple hidden>
       <button class="accent" id="pick-files" type="button">Выбрать файлы</button>
       <p>MP3, M4A и WAV</p>
+      <button class="soft-button" id="tg-preview" type="button" style="width:100%;margin-top:10px">Telegram · демо интерфейса</button>
+      <div id="tg-demo" hidden style="margin-top:12px;padding:14px;border:1px solid #80bfff38;border-radius:15px;background:#18283b70;text-align:left">
+        <strong>Telegram · Избранное</strong>
+        <p style="font-size:12px">Демонстрация — аккаунт не подключён</p>
+        <div style="padding:10px 0;border-bottom:1px solid #ffffff15">♫ Mockingbird — Eminem</div>
+        <div style="padding:10px 0;border-bottom:1px solid #ffffff15">♫ Numb — Linkin Park</div>
+        <div style="padding:10px 0">♫ Starboy — The Weeknd</div>
+        <p style="font-size:12px">Пример списка, не настоящие файлы. Синхронизация пока недоступна.</p>
+      </div>
       <details class="telegram-help">
         <summary><svg class="icon" aria-hidden="true"><use href="#i-note"/></svg> Добавить музыку из Telegram <span class="telegram-arrow">⌄</span></summary>
         <div class="telegram-guide">
@@ -1478,6 +1487,7 @@ body {
 
   for (const button of views) button.addEventListener('click', () => switchView(button.dataset.view));
   el('pick-files').addEventListener('click', () => el('files').click());
+  el('tg-preview').addEventListener('click', () => { const panel=el('tg-demo'); panel.hidden=!panel.hidden; el('tg-preview').setAttribute('aria-expanded', String(!panel.hidden)); });
   el('files').addEventListener('change', addFiles);
   el('playlist-back').addEventListener('click', () => openPlaylist(null));
   el('playlist-delete').addEventListener('click', deletePlaylist);
