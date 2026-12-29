@@ -3,6 +3,15 @@
 (()=>{'use strict';
 const api='https://vibe-telegram.djeban903.workers.dev',tg=window.Telegram?.WebApp;
 tg?.ready();tg?.expand();
+if(tg){
+  const dark='#080b12';
+  try{tg.setHeaderColor(dark);tg.setBackgroundColor(dark);tg.setBottomBarColor?.(dark);}catch(e){}
+  const supported=typeof tg.requestFullscreen==='function'&&(!tg.isVersionAtLeast||tg.isVersionAtLeast('8.0'));
+  function state(){document.documentElement.classList.toggle('tg-fullscreen',!!tg.isFullscreen);}
+  state();tg.onEvent?.('fullscreenChanged',state);
+  tg.onEvent?.('fullscreenFailed',state);
+  if(supported&&!tg.isFullscreen){try{tg.requestFullscreen();}catch(e){}}
+}
 const init=tg?.initData||'', el=id=>document.getElementById(id);
 const status=el('status'),list=el('list'),audio=el('audio'),current=el('current'),artist=el('artist'),playerStatus=el('playerStatus');
 let tracks=[],selected=null,objectUrl=null,coverUrl=null,controller=null,serial=0,shuffle=false,repeat=0,history=[];const covers=new Map();const lastKey='vibe-last:'+String(tg?.initDataUnsafe?.user?.id||'local');let lastId=null;try{lastId=localStorage.getItem(lastKey);}catch(e){}
@@ -176,4 +185,12 @@ nav.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return
 @media(prefers-reduced-motion:reduce){.vibe-eq.playing i{animation:none;transform:scaleY(.65)}}
 </style><script>
 (()=>{const audio=document.getElementById('audio'),eq=document.getElementById('vibeEq');if(!audio||!eq)return;function sync(){eq.classList.toggle('playing',!audio.paused&&!audio.ended&&audio.readyState>=2);}for(const event of ['play','playing','pause','ended','waiting','canplay','emptied','error'])audio.addEventListener(event,sync);sync();})();
-</script></body></html>
+</script><style>
+/* Native Telegram fullscreen safe areas */
+html.tg-fullscreen{--vibe-top:max(env(safe-area-inset-top,0px),var(--tg-safe-area-inset-top,0px),var(--tg-content-safe-area-inset-top,0px));--vibe-bottom:max(env(safe-area-inset-bottom,0px),var(--tg-safe-area-inset-bottom,0px),var(--tg-content-safe-area-inset-bottom,0px))}
+html.tg-fullscreen body{padding-top:calc(18px + var(--vibe-top));padding-bottom:calc(230px + var(--vibe-bottom))}
+html.tg-fullscreen .full{padding-top:calc(18px + var(--vibe-top));padding-bottom:calc(24px + var(--vibe-bottom))}
+html.tg-fullscreen .close{top:calc(14px + var(--vibe-top))}
+html.tg-fullscreen .player,html.tg-fullscreen .mini-player,html.tg-fullscreen .bottom-nav{padding-bottom:max(12px,var(--vibe-bottom))}
+@media(max-height:680px){html.tg-fullscreen .full.open{padding-top:calc(70px + var(--vibe-top))}}
+</style></body></html>
