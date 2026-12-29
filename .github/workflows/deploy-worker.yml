@@ -8,15 +8,21 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Deploy Cloudflare Worker
-        uses: cloudflare/wrangler-action@v3
-        with:
-          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          accountId: 17b71628118fab0d97f91d2975ec494c
-          command: deploy worker.js --name vibe-music-api --compatibility-date 2026-12-29
-          secrets: |
-            SPOTIFY_CLIENT_ID
-            SPOTIFY_CLIENT_SECRET
+      - name: Validate Spotify secrets exist
         env:
           SPOTIFY_CLIENT_ID: ${{ secrets.SPOTIFY_CLIENT_ID }}
           SPOTIFY_CLIENT_SECRET: ${{ secrets.SPOTIFY_CLIENT_SECRET }}
+        run: |
+          test -n "$SPOTIFY_CLIENT_ID" && test -n "$SPOTIFY_CLIENT_SECRET" || { echo "::error::Spotify secrets missing or misnamed in GitHub"; exit 1; }
+      - name: Install Wrangler
+        run: npm install --no-save wrangler@4
+      - name: Upload secrets then deploy
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: 17b71628118fab0d97f91d2975ec494c
+          SPOTIFY_CLIENT_ID: ${{ secrets.SPOTIFY_CLIENT_ID }}
+          SPOTIFY_CLIENT_SECRET: ${{ secrets.SPOTIFY_CLIENT_SECRET }}
+        run: |
+          node -e 'const {execFileSync}=require("node:child_process"); const input=JSON.stringify({SPOTIFY_CLIENT_ID:process.env.SPOTIFY_CLIENT_ID,SPOTIFY_CLIENT_SECRET:process.env.SPOTIFY_CLIENT_SECRET}); execFileSync("./node_modules/.bin/wrangler",["secret","bulk"],{input,stdio:["pipe","inherit","inherit"]});'
+          npx wrangler deploy
+          curl --fail --silent --show-error https://vibe-music-api.djeban903.workers.dev/ | node -e 'let s="";process.stdin.on("data",d=>s+=d);process.stdin.on("end",()=>{const r=JSON.parse(s); if(r.spotify!==true){console.error("Spotify bindings not active");process.exit(1)} console.log("Spotify bindings active")})'
