@@ -480,6 +480,7 @@
     <a id="soundcloud-search" target="_blank" rel="noopener noreferrer">SoundCloud ↗</a>
     <a id="spotify-search" target="_blank" rel="noopener noreferrer">Spotify ↗</a>
   </div>
+  <section id="provider-results" hidden aria-label="Результаты Spotify"><h2>Spotify</h2><p id="provider-status" role="status"></p><div id="provider-list"></div></section>
   <nav class="views" aria-label="Медиатека">
     <button class="view" type="button" data-view="trending" aria-pressed="true"><svg class="icon" aria-hidden="true"><use href="#i-trend"/></svg>В тренде</button>
     <button class="view" type="button" data-view="favorites" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-heart"/></svg>Избранное</button>
@@ -815,6 +816,37 @@
     } catch (_) {}
     return null;
   }
+  // Replace this placeholder with the deployed Worker URL; never put API secrets here.
+  const spotifyProxy = '';
+  async function searchSpotify(value, request) {
+    const panel = el('provider-results'), status = el('provider-status'), list = el('provider-list');
+    panel.hidden = !spotifyProxy;
+    list.replaceChildren();
+    if (!spotifyProxy) return;
+    status.textContent = 'Ищем в Spotify…';
+    try {
+      const url = new URL(spotifyProxy);
+      url.pathname = '/search';
+      url.search = new URLSearchParams({ q: value });
+      const response = await fetch(url, { signal: request.signal });
+      if (!response.ok) throw new Error('Spotify unavailable');
+      const data = await response.json();
+      if (searchRequest !== request) return;
+      status.textContent = data.tracks.length ? '' : 'В Spotify ничего не найдено.';
+      for (const track of data.tracks) {
+        const link = document.createElement('a');
+        link.href = track.url;
+        link.target = '_blank';
+        link.rel = 'noopener noreferrer';
+        link.textContent = track.name + ' — ' + track.artist + ' ↗';
+        const row = document.createElement('p');
+        row.append(link);
+        list.append(row);
+      }
+    } catch (error) {
+      if (error.name !== 'AbortError' && searchRequest === request) status.textContent = 'Spotify временно недоступен. Можно открыть поиск по ссылке выше.';
+    }
+  }
   async function runSearch(value) {
     if (searchRequest) searchRequest.abort();
     const request = new AbortController();
@@ -834,12 +866,14 @@
     const state = catalog.search;
     Object.assign(state, { tracks: [], loading: true, error: false });
     renderCatalog();
+    const spotifySearch = searchSpotify(value, request);
     try {
       const tracks = await fetchTracks('/tracks/search', { query: value, limit: 25 }, request);
       if (searchRequest === request) state.tracks = tracks;
     } catch {
       if (searchRequest === request) state.error = true;
     } finally {
+      await spotifySearch;
       if (searchRequest === request) {
         state.loading = false;
         searchRequest = null;
@@ -855,6 +889,8 @@
     }
     search.value = '';
     el('external-search').hidden = true;
+    el('provider-results').hidden = true;
+    el('provider-list').replaceChildren();
     el('external-player').hidden = true;
     el('external-frame').removeAttribute('src');
     view = nextView;
