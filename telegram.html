@@ -7,10 +7,14 @@ if(tg){
   const dark='#080b12';
   try{tg.setHeaderColor(dark);tg.setBackgroundColor(dark);tg.setBottomBarColor?.(dark);}catch(e){}
   const supported=typeof tg.requestFullscreen==='function'&&(!tg.isVersionAtLeast||tg.isVersionAtLeast('8.0'));
-  function state(){document.documentElement.classList.toggle('tg-fullscreen',!!tg.isFullscreen);}
-  state();tg.onEvent?.('fullscreenChanged',state);
-  tg.onEvent?.('fullscreenFailed',state);
-  if(supported&&!tg.isFullscreen){try{tg.requestFullscreen();}catch(e){}}
+  const retry=document.createElement('button');retry.type='button';retry.className='fullscreen-retry';retry.textContent='⛶ На весь экран';retry.hidden=true;retry.setAttribute('aria-label','Открыть VIBE на весь экран');document.querySelector('main').prepend(retry);
+  let pending=false,attempted=false;
+  function state(){const full=!!tg.isFullscreen;document.documentElement.classList.toggle('tg-fullscreen',full);retry.hidden=full||!supported;if(full)pending=false;}
+  function request(){if(!supported||tg.isFullscreen||pending)return;pending=true;retry.hidden=true;try{tg.requestFullscreen();}catch(e){pending=false;state();}setTimeout(()=>{if(!tg.isFullscreen){pending=false;state();}},1800);}
+  retry.addEventListener('click',request);
+  tg.onEvent?.('fullscreenChanged',state);tg.onEvent?.('fullscreenFailed',()=>{pending=false;state();});state();
+  if(supported&&!tg.isFullscreen){attempted=true;request();}
+  tg.onEvent?.('activated',()=>{state();if(!attempted&&!tg.isFullscreen){attempted=true;request();}});
 }
 const init=tg?.initData||'', el=id=>document.getElementById(id);
 const status=el('status'),list=el('list'),audio=el('audio'),current=el('current'),artist=el('artist'),playerStatus=el('playerStatus');
@@ -193,4 +197,5 @@ html.tg-fullscreen .full{padding-top:calc(18px + var(--vibe-top));padding-bottom
 html.tg-fullscreen .close{top:calc(14px + var(--vibe-top))}
 html.tg-fullscreen .player,html.tg-fullscreen .mini-player,html.tg-fullscreen .bottom-nav{padding-bottom:max(12px,var(--vibe-bottom))}
 @media(max-height:680px){html.tg-fullscreen .full.open{padding-top:calc(70px + var(--vibe-top))}}
+.fullscreen-retry{display:block;margin:0 0 12px auto;border:1px solid #ffffff25;background:#17171b;color:#a8b7cc;border-radius:20px;padding:8px 13px;font:inherit;font-size:13px}.fullscreen-retry[hidden]{display:none}
 </style></body></html>
