@@ -590,6 +590,19 @@ body {
 .local-tools .telegram-guide p { text-align:left; color:#d5e5f7; font-size:13px; }
 .telegram-guide a { display:block; padding:11px; border-radius:11px; background:#2388c8; color:white; text-align:center; font-size:13px; font-weight:700; text-decoration:none; }
 
+
+/* VIBE 0.4.1: fit player on iPhone */
+.now-playing[open]{overflow-y:auto;overflow-x:hidden;}
+.now-shell{min-height:100%;height:auto;grid-template-rows:auto minmax(0,1fr) auto auto auto auto auto;gap:8px;align-content:stretch;}
+.now-art{min-height:0;padding:4px;}
+.now-art .art{width:min(100%,42vw,31dvh,310px);}
+.now-playing .transport{display:flex!important;visibility:visible!important;min-height:64px;flex-shrink:0;position:relative;z-index:2;}
+.now-playing .transport .icon-button{display:grid!important;visibility:visible!important;width:44px;height:48px;flex-shrink:0;}
+.now-playing .transport .play-toggle{width:64px;height:64px;color:#1b1028;}
+.now-playing .timeline{min-height:32px;}
+.now-playing .vibe-motion{margin:0 auto;}
+@media(max-height:700px){.now-art .art{width:min(55vw,28dvh,250px)}.now-shell{gap:5px}.now-playing .transport{min-height:54px}.now-playing .transport .play-toggle{width:54px;height:54px}}
+
 </style>
 </head>
 <body>
@@ -1460,6 +1473,41 @@ body {
     nowPlaying.addEventListener('touchcancel', () => finishSwipe(false));
   }
 
+
+  // Read embedded ID3 cover art from local MP3, without external libraries.
+  async function localCover(file, track) {
+    try {
+      const buf = await file.slice(0, 12 * 1024 * 1024).arrayBuffer();
+      const b = new Uint8Array(buf);
+      const sync = p => ((b[p]&127)<<21)|((b[p+1]&127)<<14)|((b[p+2]&127)<<7)|(b[p+3]&127);
+      const u32 = p => (b[p]*16777216+b[p+1]*65536+b[p+2]*256+b[p+3]);
+      const str = (a,z) => new TextDecoder().decode(b.subarray(a,z));
+      if(str(0,3)!=='ID3') return;
+      const ver=b[3], end=Math.min(b.length,10+sync(6));
+      if(ver!==3&&ver!==4)return;
+      let p=10;
+      if(b[5]&64) p+=ver===4?sync(p):4+u32(p);
+      while(p+10<=end){
+        const id=str(p,p+4), size=ver===4?sync(p+4):u32(p+4), start=p+10, stop=start+size;
+        if(!size||stop>end)break;
+        if(id==='APIC'){
+          const enc=b[start];let q=start+1,m=q;
+          while(q<stop&&b[q]!==0)q++;
+          const mime=str(m,q)||'image/jpeg';q+=2;
+          if(enc===1||enc===2){while(q+1<stop&&(b[q]||b[q+1]))q+=2;q+=2;}
+          else {while(q<stop&&b[q])q++;q++;}
+          if(q<stop){
+            const url=URL.createObjectURL(new Blob([b.subarray(q,stop)],{type:mime}));
+            track.artwork=url;
+            if(current?.key===track.key)showCurrentTrack(track);
+            renderCatalog();
+          }
+          return;
+        }
+        p=stop;
+      }
+    } catch(e) { console.warn('VIBE cover:',e); }
+  }
   function addFiles() {
     const input = el('files');
     const selected = [...input.files];
@@ -1473,6 +1521,7 @@ body {
       if (!local.has(key)) {
         const track = { key, source: 'local', title: file.name, artist: 'Локальный файл' };
         local.set(key, { track, url: URL.createObjectURL(file) });
+        localCover(file, track);
       }
       accepted.push(local.get(key).track);
     }
