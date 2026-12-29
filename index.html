@@ -1566,6 +1566,10 @@
       return;
     }
     if (value.length < 2) {
+      el('external-search').hidden = true;
+      el('provider-results').hidden = true;
+      el('external-player').hidden = true;
+      el('external-frame').removeAttribute('src');
       if (view === 'search') {
         Object.assign(catalog.search, { tracks: [], loading: false, error: false });
         renderCatalog();
