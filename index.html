@@ -437,9 +437,7 @@
   .player .art, .now-art .art { overflow:hidden; position:relative; isolation:isolate; }
   .player .art img, .now-art .art img { border-radius:inherit; }
   .now-art .art::after { content:""; position:absolute; inset:0; border-radius:inherit; pointer-events:none; background:linear-gradient(135deg,#d9a8ff18,transparent 50%,#a56aff14); }
-  .now-art .art img { animation:vibe-turn 22s linear infinite; animation-play-state:paused; }
-  body.vibe-playing .now-art .art img { animation-play-state:running; }
-  @keyframes vibe-turn { to { transform:rotate(360deg); } }
+  .now-art .art img { animation:none; transform:none; }
   .play-toggle { transition:transform .16s ease, box-shadow .22s ease; }
   .play-toggle:active { transform:scale(.91); }
   body.vibe-playing .play-toggle { box-shadow:0 0 24px #b58aff55; }
