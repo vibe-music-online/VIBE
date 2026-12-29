@@ -611,7 +611,7 @@
     <a id="soundcloud-search" target="_blank" rel="noopener noreferrer">Открыть поиск SoundCloud ↗</a>
     <a id="spotify-search" target="_blank" rel="noopener noreferrer">Spotify ↗</a>
   </div>
-  <section id="provider-results" hidden aria-label="SoundCloud"><details><summary>SoundCloud — вставить ссылку</summary><p>Автоматический поиск SoundCloud в VIBE пока недоступен. Поиск выше работает через Audius и Jamendo. Можно вставить прямую ссылку SoundCloud и открыть официальный плеер внутри VIBE.</p><form id="soundcloud-form" class="search"><input id="soundcloud-url" type="url" placeholder="Ссылка на трек SoundCloud" aria-label="Ссылка на трек SoundCloud" required><button class="accent" type="submit">Слушать</button></form><p id="provider-status" role="status"></p><div id="provider-list"></div></details></section>
+  <section id="provider-results" hidden aria-label="SoundCloud"><details><summary>SoundCloud — вставить ссылку</summary><p>Автоматический поиск SoundCloud в VIBE пока недоступен. Поиск выше работает через Audius. Jamendo временно отключён. Можно вставить прямую ссылку SoundCloud и открыть официальный плеер внутри VIBE.</p><form id="soundcloud-form" class="search"><input id="soundcloud-url" type="url" placeholder="Ссылка на трек SoundCloud" aria-label="Ссылка на трек SoundCloud" required><button class="accent" type="submit">Слушать</button></form><p id="provider-status" role="status"></p><div id="provider-list"></div></details></section>
 </main>
 
 <section class="player" aria-label="Плеер">
@@ -695,7 +695,7 @@
 
   const api = 'https://api.audius.co/v1';
   // Public documentation test ID; production needs an approved Jamendo application.
-  const jamendoClient = '709fa152';
+  // Jamendo search disabled: the public test application is suspended.
   const storageKey = 'vibe.favorites';
   const playlistKey = 'vibe.playlists';
   const playbackKey = 'vibe.playback';
@@ -893,34 +893,6 @@
     } catch { return ''; }
   }
 
-  async function fetchJamendo(value, request) {
-    const url = new URL('https://api.jamendo.com/v3.0/tracks/');
-    url.search = new URLSearchParams({ client_id: jamendoClient, format: 'json', limit: '25', search: value, audioformat: 'mp31', type: 'single albumtrack' });
-    const controller = new AbortController();
-    const cancel = () => controller.abort();
-    if (request.signal.aborted) cancel();
-    else request.signal.addEventListener('abort', cancel, { once: true });
-    const timeout = setTimeout(cancel, 12000);
-    try {
-      const response = await fetch(url.href, { signal: controller.signal });
-      if (!response.ok) throw new Error('Jamendo HTTP ' + response.status);
-      const body = await response.json();
-      if (body.headers?.status !== 'success' || !Array.isArray(body.results)) {
-        const code = Number(body.headers?.code);
-        const error = new Error('Jamendo API ' + (Number.isFinite(code) ? code : 'invalid response'));
-        error.code = Number.isFinite(code) ? code : null;
-        throw error;
-      }
-      return body.results.filter(track => validId(String(track.id)) && jamendoStream(track.audio)).map(track => {
-        const artwork = typeof track.image === 'string' && /^https:\/\//.test(track.image) ? track.image : '';
-        return { key: 'jamendo:' + track.id, source: 'jamendo', id: String(track.id),
-          title: track.name || 'Без названия', artist: track.artist_name || 'Jamendo',
-          artwork, coverArt: artwork ? [{ src: artwork, sizes: '480x480' }] : [],
-          duration: Number(track.duration) || 0, streamUrl: jamendoStream(track.audio) };
-      });
-    } finally { clearTimeout(timeout); request.signal.removeEventListener('abort', cancel); }
-  }
-
   async function loadTrending() {
     const state = catalog.trending;
     if (state.loading) return;
@@ -1020,8 +992,7 @@
     try {
       if (cached) return;
       const results = await Promise.allSettled([
-        fetchTracks('/tracks/search', { query: value, limit: 25 }, request),
-        fetchJamendo(value, request)
+        fetchTracks('/tracks/search', { query: value, limit: 25 }, request)
       ]);
       if (searchRequest === request) {
         const tracks = results.flatMap(result => result.status === 'fulfilled' ? result.value : []);
@@ -1029,15 +1000,14 @@
         state.tracks = tracks;
         state.error = failed === results.length;
         state.partial = failed > 0 && failed < results.length;
-        const names = ['Audius', 'Jamendo'];
+        const names = ['Audius'];
         state.sourceSummary = results.map((result, index) => {
           if (result.status === 'fulfilled') return names[index] + ': ' + result.value.length + ' треков';
           const reason = result.reason;
           const detail = Number.isFinite(reason?.code) ? 'API ' + reason.code : reason?.name === 'AbortError' ? 'таймаут или отмена' : reason?.message || 'ошибка сети';
           return names[index] + ': ' + detail;
-        }).join(' · ');
-        const jamendoError = results[1].status === 'rejected' ? results[1].reason : null;
-        state.sourceNotice = jamendoError ? (jamendoError.code === 11 ? 'Jamendo отклонил тестовый ключ. Показаны доступные результаты Audius.' : 'Jamendo недоступен. Показаны доступные результаты Audius.') : '';
+        }).join(' · ') + ' · Jamendo: тестовый ключ заблокирован, поиск отключён';
+        state.sourceNotice = 'Jamendo: тестовый ключ заблокирован сервисом. Поиск временно отключён.';
         if (!failed) {
           searchCache.delete(cacheKey);
           searchCache.set(cacheKey, tracks);
@@ -1180,8 +1150,8 @@
     const tracks = visibleTracks();
     el('catalog-title').textContent = titles[view];
     el('catalog-source').hidden = !state;
-    el('catalog-source').textContent = view === 'search' ? 'Audius + Jamendo ↗' : 'Audius ↗';
-    el('catalog-source').href = view === 'search' ? 'https://www.jamendo.com/' : 'https://audius.co/';
+    el('catalog-source').textContent = 'Audius ↗';
+    el('catalog-source').href = 'https://audius.co/';
     el('local-tools').hidden = view !== 'local';
     el('playlist-home').hidden = view !== 'playlists' || Boolean(selectedPlaylist);
     el('playlist-actions').hidden = view !== 'playlists' || !selectedPlaylist;
@@ -1192,10 +1162,10 @@
 
     let message = '';
     if (state?.loading) {
-      message = view === 'search' ? 'Ищем треки в Audius и Jamendo…' : 'Загружаем тренды Audius…';
+      message = view === 'search' ? 'Ищем треки в Audius…' : 'Загружаем тренды Audius…';
     } else if (state?.error) {
       if (!navigator.onLine) message = 'Нет интернета. Подключись и повтори попытку.';
-      else message = view === 'search' ? 'Не удалось выполнить поиск в Audius и Jamendo. Попробуй ещё раз.' :
+      else message = view === 'search' ? 'Не удалось выполнить поиск в Audius. Попробуй ещё раз.' :
         'Не удалось загрузить тренды Audius. Попробуй ещё раз.';
     } else if (!tracks.length) {
       const empty = {
