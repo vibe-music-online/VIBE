@@ -1,6 +1,11 @@
 name: Deploy VIBE Telegram
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - telegram-worker.js
+      - .github/workflows/deploy-telegram.yml
 permissions:
   contents: read
 jobs:
@@ -8,6 +13,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Validate Worker JavaScript
+        run: node --check telegram-worker.js
       - run: npm install --no-save wrangler@4
       - name: Resolve D1 and deploy separate worker
         env:
@@ -29,5 +36,5 @@ jobs:
           npx wrangler deploy --config telegram-wrangler.toml
           sleep 5
           curl --fail --silent --show-error https://vibe-telegram.djeban903.workers.dev/health > /tmp/telegram-health.json
-          node -e 'const d=require("/tmp/telegram-health.json"); console.log(JSON.stringify(d)); if(d.service!=="VIBE Telegram" || d.configured!==true) { console.error("Telegram configuration incomplete"); process.exit(1); }'
+          node -e 'const d=require("/tmp/telegram-health.json"); console.log(JSON.stringify(d)); if(d.service!=="VIBE Telegram" || d.configured!==true || d.artworkBuild!=="004") { console.error("Telegram configuration incomplete"); process.exit(1); }'
           node -e 'fetch("https://vibe-telegram.djeban903.workers.dev/setup",{method:"POST",headers:{"X-Setup-Secret":process.env.TELEGRAM_WEBHOOK_SECRET}}).then(async r=>{const d=await r.json(); if(!r.ok||d.ok!==true){console.error("Webhook setup failed",r.status,JSON.stringify(d));process.exit(1)} console.log("Telegram webhook connected")}).catch(e=>{console.error(e.message);process.exit(1)})'
