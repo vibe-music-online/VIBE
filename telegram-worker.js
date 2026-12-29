@@ -41,7 +41,7 @@ export default {async fetch(req,env){
  if(a){await env.DB.prepare('INSERT OR IGNORE INTO tracks(owner,id,file_id,title,artist,cover_id) VALUES(?,?,?,?,?,?)').bind(String(m.from.id),String(m.message_id),a.file_id,(a.title||a.file_name||'Аудио').slice(0,200),(a.performer||'').slice(0,200),a.thumbnail?.file_id||null).run();await tg(env.BOT_TOKEN,'sendMessage',{chat_id:m.chat.id,text:'✓ Сохранено в VIBE'});}
  return json({ok:true});
  }
- if(!['/library','/file','/art'].includes(u.pathname)||req.method!=='POST')return json({error:'Not found'},404);
+ if(!['/library','/file','/art','/delete'].includes(u.pathname)||req.method!=='POST')return json({error:'Not found'},404);
  const id=await identity(req.headers.get('X-Telegram-Init-Data')||'',env.BOT_TOKEN);
  if(id!==env.OWNER_ID)return json({error:'Forbidden'},403);
  if(u.pathname==='/library'){
@@ -49,6 +49,7 @@ export default {async fetch(req,env){
  return json({tracks:result.results});
  }
  const body=await req.json();if(typeof body.id!=='string'||!/^\d+$/.test(body.id))return json({error:'Invalid ID'},400);
+ if(u.pathname==='/delete'){const result=await env.DB.prepare('DELETE FROM tracks WHERE owner=? AND id=?').bind(id,body.id).run();return json({deleted:result.meta.changes>0});}
  const track=await env.DB.prepare('SELECT file_id,cover_id FROM tracks WHERE owner=? AND id=?').bind(id,body.id).first();
  if(!track||(u.pathname==='/art'&&!track.cover_id))return json({error:'Not found'},404);
  const file=await tg(env.BOT_TOKEN,'getFile',{file_id:u.pathname==='/art'?track.cover_id:track.file_id});
