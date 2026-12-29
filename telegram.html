@@ -428,13 +428,15 @@ function sync(){const color=full.style.getPropertyValue('--album-rgb')||'35,92,1
 new MutationObserver(sync).observe(full,{attributes:true,attributeFilter:['style']});sync();
 })();
 </script><style id="vibe-live-art">
-/* Visible playback motion on the artwork container, regardless of cover markup. */
-html body #full.full.open #fullArt{transform:scale(.88)!important;transform-origin:center;transition:transform 850ms cubic-bezier(.22,.75,.2,1)!important;will-change:transform}
-html body #full.full.open.vibe-playing #fullArt{transform:scale(1)!important;animation:vibe-art-breathe 3.2s ease-in-out infinite!important}
-html body #full.full.open.vibe-playing #fullArt::after{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;box-shadow:0 0 22px 4px rgba(var(--album-rgb,35,92,170),.32);animation:vibe-halo 3.2s ease-in-out infinite}
-@keyframes vibe-art-breathe{0%,100%{transform:scale(1)}50%{transform:scale(.96)}}
-@keyframes vibe-halo{0%,100%{opacity:.45}50%{opacity:1}}
-@media(prefers-reduced-motion:reduce){html body #full.full.open #fullArt,html body #full.full.open.vibe-playing #fullArt{animation:none!important;transition:none!important;transform:none!important}html body #full.full.open.vibe-playing #fullArt::after{animation:none!important}}
+/* V3: separate state transition from subtle ambient animation. */
+html body #full.full.open #fullArt{position:relative;transform-origin:center;transform:scale(.91)!important;transition:transform 750ms cubic-bezier(.22,.75,.2,1)!important;will-change:transform;isolation:isolate;overflow:visible}
+html body #full.full.open.vibe-playing #fullArt{transform:scale(1)!important}
+html body #full.full.open #fullArt::after{content:"";position:absolute;inset:-1px;border-radius:inherit;pointer-events:none;z-index:2;box-shadow:0 12px 32px rgba(var(--album-rgb,35,92,170),.35),0 0 0 1px rgba(255,255,255,.08);opacity:.28;transition:opacity 900ms ease}
+html body #full.full.open.vibe-playing #fullArt::after{opacity:.9;animation:vibe-halo 5s ease-in-out infinite}
+html body #full.full.open.vibe-playing #fullArt img{animation:vibe-art-in 550ms cubic-bezier(.22,.8,.25,1) both,vibe-image-breathe 7s ease-in-out 550ms infinite}
+@keyframes vibe-image-breathe{0%,100%{transform:scale(1)}50%{transform:scale(1.012)}}
+@keyframes vibe-halo{0%,100%{opacity:.62}50%{opacity:.95}}
+@media(prefers-reduced-motion:reduce){html body #full.full.open #fullArt{transition:none!important;transform:none!important}html body #full.full.open #fullArt::after,html body #full.full.open.vibe-playing #fullArt img{animation:none!important;transition:none!important}}
 </style>
 <script>
 (()=>{const a=document.getElementById('audio'),full=document.getElementById('full');if(!a||!full)return;
