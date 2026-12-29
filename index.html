@@ -895,13 +895,22 @@
 
   async function fetchJamendo(value, request) {
     const url = new URL('https://api.jamendo.com/v3.0/tracks/');
-    url.search = new URLSearchParams({ client_id: jamendoClient, format: 'json', limit: '25', search: value, audioformat: 'mp31' });
-    const timeout = setTimeout(() => request.abort(), 12000);
+    url.search = new URLSearchParams({ client_id: jamendoClient, format: 'json', limit: '25', search: value, audioformat: 'mp31', type: 'single albumtrack' });
+    const controller = new AbortController();
+    const cancel = () => controller.abort();
+    if (request.signal.aborted) cancel();
+    else request.signal.addEventListener('abort', cancel, { once: true });
+    const timeout = setTimeout(cancel, 12000);
     try {
-      const response = await fetch(url.href, { signal: request.signal });
-      if (!response.ok) throw new Error('Jamendo returned ' + response.status);
+      const response = await fetch(url.href, { signal: controller.signal });
+      if (!response.ok) throw new Error('Jamendo HTTP ' + response.status);
       const body = await response.json();
-      if (body.headers?.status !== 'success' || !Array.isArray(body.results)) throw new Error('Jamendo search unavailable');
+      if (body.headers?.status !== 'success' || !Array.isArray(body.results)) {
+        const code = Number(body.headers?.code);
+        const error = new Error('Jamendo API ' + (Number.isFinite(code) ? code : 'invalid response'));
+        error.code = Number.isFinite(code) ? code : null;
+        throw error;
+      }
       return body.results.filter(track => validId(String(track.id)) && jamendoStream(track.audio)).map(track => {
         const artwork = typeof track.image === 'string' && /^https:\/\//.test(track.image) ? track.image : '';
         return { key: 'jamendo:' + track.id, source: 'jamendo', id: String(track.id),
@@ -909,7 +918,7 @@
           artwork, coverArt: artwork ? [{ src: artwork, sizes: '480x480' }] : [],
           duration: Number(track.duration) || 0, streamUrl: jamendoStream(track.audio) };
       });
-    } finally { clearTimeout(timeout); }
+    } finally { clearTimeout(timeout); request.signal.removeEventListener('abort', cancel); }
   }
 
   async function loadTrending() {
@@ -1003,7 +1012,7 @@
     const state = catalog.search;
     const cacheKey = value.toLocaleLowerCase();
     const cached = searchCache.get(cacheKey);
-    Object.assign(state, { tracks: cached || [], loading: !cached, error: false, partial: false });
+    Object.assign(state, { tracks: cached || [], loading: !cached, error: false, partial: false, sourceNotice: '' });
     renderCatalog();
     el('provider-results').hidden = false;
     el('provider-status').textContent = embed ? '' : 'SoundCloud: поиск в приложении пока не подключён.';
@@ -1020,6 +1029,8 @@
         state.tracks = tracks;
         state.error = failed === results.length;
         state.partial = failed > 0 && failed < results.length;
+        const jamendoError = results[1].status === 'rejected' ? results[1].reason : null;
+        state.sourceNotice = jamendoError ? (jamendoError.code === 11 ? 'Jamendo отклонил тестовый ключ. Показаны доступные результаты Audius.' : 'Jamendo недоступен. Показаны доступные результаты Audius.') : '';
         if (!failed) {
           searchCache.delete(cacheKey);
           searchCache.set(cacheKey, tracks);
@@ -1190,7 +1201,7 @@
       message = empty[view];
     }
 
-    if (!message && state?.partial) message = 'Один из источников временно недоступен. Показаны доступные результаты.';
+    if (state?.partial) message = state.sourceNotice || 'Один из источников временно недоступен. Показаны доступные результаты.';
     el('catalog-status').textContent = message;
     el('catalog-message').hidden = !message;
     el('catalog-message').dataset.error = String(Boolean(state?.error));
