@@ -578,6 +578,18 @@ body {
 @media (max-width:350px) { .hero { padding:20px 16px; min-height:185px; } .hero h2 { font-size:30px; } .view { font-size:11px; } }
 @media (prefers-reduced-motion:reduce) { .shell * { transition:none!important; } }
 
+
+/* Telegram import helper */
+.telegram-help { border:1px solid #80bfff38; border-radius:15px; background:#18283b70; overflow:hidden; }
+.telegram-help summary { display:flex; align-items:center; gap:9px; padding:13px 12px; color:#b9ddff; font-size:13px; font-weight:650; cursor:pointer; list-style:none; }
+.telegram-help summary::-webkit-details-marker { display:none; }
+.telegram-help summary .icon { width:17px; height:17px; color:#80c8ff; }
+.telegram-arrow { margin-left:auto; transition:transform .2s; }
+.telegram-help[open] .telegram-arrow { transform:rotate(180deg); }
+.telegram-guide { display:grid; gap:9px; padding:0 12px 14px; }
+.local-tools .telegram-guide p { text-align:left; color:#d5e5f7; font-size:13px; }
+.telegram-guide a { display:block; padding:11px; border-radius:11px; background:#2388c8; color:white; text-align:center; font-size:13px; font-weight:700; text-decoration:none; }
+
 </style>
 </head>
 <body>
@@ -625,6 +637,15 @@ body {
       <input id="files" type="file" accept=".mp3,.m4a,.wav,audio/mpeg,audio/mp4,audio/x-m4a,audio/wav,audio/x-wav" multiple hidden>
       <button class="accent" id="pick-files" type="button">Выбрать файлы</button>
       <p>MP3, M4A и WAV</p>
+      <details class="telegram-help">
+        <summary><svg class="icon" aria-hidden="true"><use href="#i-note"/></svg> Добавить музыку из Telegram <span class="telegram-arrow">⌄</span></summary>
+        <div class="telegram-guide">
+          <p>1. Открой песню в Telegram и дождись загрузки.</p>
+          <p>2. Нажми «Поделиться» → «Сохранить в Файлы».</p>
+          <p>3. Вернись в VIBE и выбери сохранённые песни. Можно сразу несколько.</p>
+          <a href="https://t.me/" target="_blank" rel="noopener noreferrer">Открыть Telegram ↗</a>
+        </div>
+      </details>
       <p id="file-message" class="notice" role="status" hidden></p>
     </div>
     <div id="playlist-home" class="playlist-tools" hidden>
