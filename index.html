@@ -817,7 +817,7 @@
     return null;
   }
   // Replace this placeholder with the deployed Worker URL; never put API secrets here.
-  const spotifyProxy = '';
+  const spotifyProxy = 'https://vibe-music-api.djeban903.workers.dev';
   async function searchSpotify(value, request) {
     const panel = el('provider-results'), status = el('provider-status'), list = el('provider-list');
     panel.hidden = !spotifyProxy;
