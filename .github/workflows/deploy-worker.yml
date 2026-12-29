@@ -14,3 +14,9 @@ jobs:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: 17b71628118fab0d97f91d2975ec494c
           command: deploy worker.js --name vibe-music-api --compatibility-date 2026-12-29
+          secrets: |
+            SPOTIFY_CLIENT_ID
+            SPOTIFY_CLIENT_SECRET
+        env:
+          SPOTIFY_CLIENT_ID: ${{ secrets.SPOTIFY_CLIENT_ID }}
+          SPOTIFY_CLIENT_SECRET: ${{ secrets.SPOTIFY_CLIENT_SECRET }}
