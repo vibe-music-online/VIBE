@@ -427,4 +427,20 @@ let active=0,last='';
 function sync(){const color=full.style.getPropertyValue('--album-rgb')||'35,92,170';if(color===last)return;last=color;const next=1-active;layers[next].style.setProperty('--glow-rgb',color);layers[next].classList.add('visible');layers[active].classList.remove('visible');active=next;}
 new MutationObserver(sync).observe(full,{attributes:true,attributeFilter:['style']});sync();
 })();
+</script><style id="vibe-live-art">
+/* Playback motion stays independent of artwork replacement and theme fades. */
+#full.full.open #fullArt{scale:.93;transform-origin:center;transition:scale 650ms cubic-bezier(.22,.75,.2,1)!important;will-change:scale}
+#full.full.open.vibe-playing #fullArt{scale:1}
+#full.full.open #fullArt img{animation:vibe-art-in 550ms cubic-bezier(.22,.8,.25,1) both}
+#full.full>.vibe-glow{transform-origin:50% 30%}
+#full.full.vibe-playing>.vibe-glow{animation:vibe-breathe 5s ease-in-out infinite}
+@keyframes vibe-breathe{0%,100%{transform:scale(1)}50%{transform:scale(1.09)}}
+@media(prefers-reduced-motion:reduce){#full.full.open #fullArt{transition:none!important;scale:1!important;will-change:auto}#full.full.vibe-playing>.vibe-glow{animation:none}}
+</style>
+<script>
+(()=>{const a=document.getElementById('audio'),full=document.getElementById('full');if(!a||!full)return;
+function sync(){full.classList.toggle('vibe-playing',!a.paused&&!a.ended&&a.readyState>=2);}
+for(const ev of ['play','playing','pause','ended','waiting','canplay','emptied','error'])a.addEventListener(ev,sync);
+sync();
+})();
 </script></body></html>
