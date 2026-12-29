@@ -57,10 +57,16 @@ export default {async fetch(req,env){
  const body=await req.json();
  if(u.pathname==='/cover-search'){
  if(typeof body.term!=='string'||body.term.length<3||body.term.length>200)return json({error:'Invalid term'},400);
- const url=new URL('https://itunes.apple.com/search');url.search=new URLSearchParams({term:body.term,entity:'song',limit:'12',country:'US'}).toString();
- const upstream=await fetch(url,{headers:{'Accept':'application/json'},signal:AbortSignal.timeout(8000)});
- if(!upstream.ok)return json({error:'Artwork provider unavailable'},502);
- const data=await upstream.json();return json({results:(data.results||[]).map(x=>({trackName:x.trackName,artistName:x.artistName,artworkUrl100:x.artworkUrl100}))});
+ const countries=/[А-Яа-яЁё]/.test(body.term)?['RU','US']:['US','RU'];
+ const found=await Promise.allSettled(countries.map(async country=>{
+ const url=new URL('https://itunes.apple.com/search');url.search=new URLSearchParams({term:body.term,entity:'song',limit:'25',country}).toString();
+ const upstream=await fetch(url,{headers:{Accept:'application/json'},signal:AbortSignal.timeout(8000)});
+ if(!upstream.ok)throw Error('Artwork provider unavailable');
+ const data=await upstream.json();return data.results||[];
+ }));
+ const ok=found.filter(x=>x.status==='fulfilled');if(!ok.length)return json({error:'Artwork provider unavailable'},502);
+ const unique=new Map();for(const result of ok)for(const x of result.value){const key=[x.trackName,x.artistName].join('|');if(!unique.has(key))unique.set(key,{trackName:x.trackName,artistName:x.artistName,artworkUrl100:x.artworkUrl100});}
+ return json({results:[...unique.values()]});
  }
  let url;try{url=new URL(body.url);}catch{return json({error:'Invalid image URL'},400);}
  if(url.protocol!=='https:'||!/(^|\.)mzstatic\.com$/.test(url.hostname)||url.username||url.password)return json({error:'Invalid image host'},400);
