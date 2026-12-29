@@ -234,4 +234,16 @@ range.addEventListener('pointerdown',()=>{dragging=true;});range.addEventListene
 function tick(){if(!a.paused&&!a.ended){draw();raf=requestAnimationFrame(tick);}else raf=0;}a.addEventListener('play',()=>{if(!raf)raf=requestAnimationFrame(tick);});a.addEventListener('pause',()=>{if(raf)cancelAnimationFrame(raf);raf=0;draw();});draw();
 }
 })();
-</script></body></html>
+</script><style>
+/* VIBE — lower player deck, adaptive Telegram fullscreen */
+#full.open{display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto minmax(12px,1fr) auto auto auto auto;align-content:stretch;justify-content:stretch;gap:0;box-sizing:border-box;min-height:100dvh;min-height:var(--tg-viewport-stable-height,100dvh);padding-bottom:calc(30px + var(--vibe-bottom,env(safe-area-inset-bottom,0px)))}
+#full.open #fullArt{grid-row:1;margin:clamp(50px,9vh,85px) auto 0}
+#full.open #vibeEq{grid-row:2;margin:12px auto 0}
+#full.open .nowinfo{grid-row:4;margin:0 0 18px;min-width:0}
+#full.open #audioHome{grid-row:5}
+#full.open #controlsHome{grid-row:6}
+#full.open .controls{margin:18px 0 0}
+#full.open #statusHome{grid-row:7}
+#full.open #statusHome:empty{display:none}
+@media(max-height:700px){#full.open #fullArt{margin-top:45px}#full.open .nowinfo{margin-bottom:10px}#full.open .controls{margin-top:10px}}
+</style></body></html>
