@@ -52,6 +52,21 @@ export default {async fetch(req,env){
  if(a){await env.DB.prepare('INSERT INTO tracks(owner,id,file_id,title,artist,cover_id) VALUES(?,?,?,?,?,?) ON CONFLICT(owner,id) DO UPDATE SET file_id=excluded.file_id,title=excluded.title,artist=excluded.artist,cover_id=COALESCE(excluded.cover_id,tracks.cover_id)').bind(String(m.from.id),String(m.message_id),a.file_id,(a.title||a.file_name||'Аудио').slice(0,200),(a.performer||'').slice(0,200),a.thumbnail?.file_id||null).run();await tg(env.BOT_TOKEN,'sendMessage',{chat_id:m.chat.id,text:a.thumbnail?.file_id?'✓ Сохранено в VIBE с обложкой':'✓ Сохранено в VIBE. Telegram не передал миниатюру. Можно ответить на это аудиосообщение фотографией обложки.'});}
  return json({ok:true});
  }
+ if(['/cover-search','/cover-image'].includes(u.pathname)&&req.method==='POST'){
+ const id=await identity(req.headers.get('X-Telegram-Init-Data')||'',env.BOT_TOKEN);if(id!==env.OWNER_ID)return json({error:'Forbidden'},403);
+ const body=await req.json();
+ if(u.pathname==='/cover-search'){
+ if(typeof body.term!=='string'||body.term.length<3||body.term.length>200)return json({error:'Invalid term'},400);
+ const url=new URL('https://itunes.apple.com/search');url.search=new URLSearchParams({term:body.term,entity:'song',limit:'12',country:'US'}).toString();
+ const upstream=await fetch(url,{headers:{'Accept':'application/json'},signal:AbortSignal.timeout(8000)});
+ if(!upstream.ok)return json({error:'Artwork provider unavailable'},502);
+ const data=await upstream.json();return json({results:(data.results||[]).map(x=>({trackName:x.trackName,artistName:x.artistName,artworkUrl100:x.artworkUrl100}))});
+ }
+ let url;try{url=new URL(body.url);}catch{return json({error:'Invalid image URL'},400);}
+ if(url.protocol!=='https:'||!/(^|\.)mzstatic\.com$/.test(url.hostname)||url.username||url.password)return json({error:'Invalid image host'},400);
+ const upstream=await fetch(url.toString(),{signal:AbortSignal.timeout(8000)});if(!upstream.ok||!upstream.headers.get('content-type')?.startsWith('image/'))return json({error:'Image unavailable'},502);
+ return new Response(upstream.body,{headers:{'Content-Type':upstream.headers.get('content-type'),'Access-Control-Allow-Origin':'*','Cache-Control':'private, max-age=3600'}});
+ }
  if(!['/library','/file','/art','/delete'].includes(u.pathname)||req.method!=='POST')return json({error:'Not found'},404);
  const id=await identity(req.headers.get('X-Telegram-Init-Data')||'',env.BOT_TOKEN);
  if(id!==env.OWNER_ID)return json({error:'Forbidden'},403);
