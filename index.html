@@ -1012,7 +1012,7 @@
     const state = catalog.search;
     const cacheKey = value.toLocaleLowerCase();
     const cached = searchCache.get(cacheKey);
-    Object.assign(state, { tracks: cached || [], loading: !cached, error: false, partial: false, sourceNotice: '' });
+    Object.assign(state, { tracks: cached || [], loading: !cached, error: false, partial: false, sourceNotice: '', sourceSummary: '' });
     renderCatalog();
     el('provider-results').hidden = false;
     el('provider-status').textContent = embed ? '' : 'SoundCloud: поиск в приложении пока не подключён.';
@@ -1029,6 +1029,13 @@
         state.tracks = tracks;
         state.error = failed === results.length;
         state.partial = failed > 0 && failed < results.length;
+        const names = ['Audius', 'Jamendo'];
+        state.sourceSummary = results.map((result, index) => {
+          if (result.status === 'fulfilled') return names[index] + ': ' + result.value.length + ' треков';
+          const reason = result.reason;
+          const detail = Number.isFinite(reason?.code) ? 'API ' + reason.code : reason?.name === 'AbortError' ? 'таймаут или отмена' : reason?.message || 'ошибка сети';
+          return names[index] + ': ' + detail;
+        }).join(' · ');
         const jamendoError = results[1].status === 'rejected' ? results[1].reason : null;
         state.sourceNotice = jamendoError ? (jamendoError.code === 11 ? 'Jamendo отклонил тестовый ключ. Показаны доступные результаты Audius.' : 'Jamendo недоступен. Показаны доступные результаты Audius.') : '';
         if (!failed) {
@@ -1037,8 +1044,8 @@
           if (searchCache.size > 20) searchCache.delete(searchCache.keys().next().value);
         }
       }
-    } catch {
-      if (searchRequest === request) state.error = true;
+    } catch (error) {
+      if (searchRequest === request) { state.error = true; state.sourceSummary = 'Ошибка обработки поиска: ' + (error?.message || 'неизвестно'); }
     } finally {
       if (searchRequest === request) {
         state.loading = false;
@@ -1201,7 +1208,9 @@
       message = empty[view];
     }
 
-    if (state?.partial) message = state.sourceNotice || 'Один из источников временно недоступен. Показаны доступные результаты.';
+    if (view === 'search' && !state?.loading && state?.sourceSummary) {
+      message = [message, state.sourceSummary].filter(Boolean).join(' · ');
+    } else if (state?.partial) message = state.sourceNotice || 'Один из источников временно недоступен. Показаны доступные результаты.';
     el('catalog-status').textContent = message;
     el('catalog-message').hidden = !message;
     el('catalog-message').dataset.error = String(Boolean(state?.error));
