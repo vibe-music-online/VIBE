@@ -37,8 +37,19 @@ export default {async fetch(req,env){
  const update=await req.json();const m=update.message;
  if(m?.chat?.type!=='private'||!m.from||String(m.from.id)!==env.OWNER_ID)return json({ok:true});
  if(m.text==='/start'){await tg(env.BOT_TOKEN,'sendMessage',{chat_id:m.chat.id,text:'VIBE Music: перешли мне аудиофайл из Telegram или открой библиотеку.',reply_markup:{inline_keyboard:[[{text:'🎵 Открыть VIBE',web_app:{url:'https://vibe-music-online.github.io/VIBE/telegram.html'}}]]}});return json({ok:true});}
+ const owner=String(m.from.id);
+ // A photo replied to an audio message lets the owner supply artwork even when
+ // Telegram strips the original thumbnail or the file has no embedded picture.
+ if(m.photo?.length&&m.reply_to_message?.message_id){
+ const trackId=String(m.reply_to_message.message_id);
+ const photo=m.photo[m.photo.length-1];
+ const updated=await env.DB.prepare('UPDATE tracks SET cover_id=? WHERE owner=? AND id=?').bind(photo.file_id,owner,trackId).run();
+ if(updated.meta.changes>0)await tg(env.BOT_TOKEN,'sendMessage',{chat_id:m.chat.id,text:'🖼 Обложка сохранена! Обнови VIBE.'});
+ else await tg(env.BOT_TOKEN,'sendMessage',{chat_id:m.chat.id,text:'Не нашёл эту песню в VIBE. Ответь фотографией на аудиосообщение, которое ты отправил этому боту.'});
+ return json({ok:true});
+ }
  const a=m.audio||(m.document?.mime_type?.startsWith('audio/')?m.document:null);
- if(a){await env.DB.prepare('INSERT OR IGNORE INTO tracks(owner,id,file_id,title,artist,cover_id) VALUES(?,?,?,?,?,?)').bind(String(m.from.id),String(m.message_id),a.file_id,(a.title||a.file_name||'Аудио').slice(0,200),(a.performer||'').slice(0,200),a.thumbnail?.file_id||null).run();await tg(env.BOT_TOKEN,'sendMessage',{chat_id:m.chat.id,text:'✓ Сохранено в VIBE'});}
+ if(a){await env.DB.prepare('INSERT INTO tracks(owner,id,file_id,title,artist,cover_id) VALUES(?,?,?,?,?,?) ON CONFLICT(owner,id) DO UPDATE SET file_id=excluded.file_id,title=excluded.title,artist=excluded.artist,cover_id=COALESCE(excluded.cover_id,tracks.cover_id)').bind(String(m.from.id),String(m.message_id),a.file_id,(a.title||a.file_name||'Аудио').slice(0,200),(a.performer||'').slice(0,200),a.thumbnail?.file_id||null).run();await tg(env.BOT_TOKEN,'sendMessage',{chat_id:m.chat.id,text:a.thumbnail?.file_id?'✓ Сохранено в VIBE с обложкой':'✓ Сохранено в VIBE. Telegram не передал миниатюру. Можно ответить на это аудиосообщение фотографией обложки.'});}
  return json({ok:true});
  }
  if(!['/library','/file','/art','/delete'].includes(u.pathname)||req.method!=='POST')return json({error:'Not found'},404);
