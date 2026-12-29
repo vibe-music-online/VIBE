@@ -503,6 +503,12 @@
   .now-playing * { animation:none!important; transition:none!important; }
 }
 
+/* Stationary artwork: never rotate or animate the fullscreen cover. */
+#now-art .art, #now-art .art img {
+  animation: none !important;
+  transform: none !important;
+  transition: none !important;
+}
 </style>
 </head>
 <body>
