@@ -80,6 +80,13 @@ async function normalizeAudioBlob(blob){
  return mime?blob.slice(0,blob.size,mime):blob;
 }
 function getAudio(id,signal,fresh=false,background=false){const key=String(id),hit=fresh?null:cachedAudio(key);if(hit)return Promise.resolve(hit);const existing=audioPending.get(key);if(!fresh&&existing&&!existing.signal?.aborted&&(existing.signal===signal||existing.background))return existing.promise;const entry={signal,background};entry.promise=(async()=>{const stored=fresh?null:await readDisk(key);if(stored){saveMemory(key,stored);return stored;}const response=await request('/file',{id},signal,fresh);if(!response.ok)throw Error('HTTP '+response.status);const raw=await response.blob();const blob=await normalizeAudioBlob(raw);if(!blob.size)throw Error('Пустой аудиофайл');saveMemory(key,blob);writeDisk(key,blob);return blob;})();audioPending.set(key,entry);entry.promise.finally(()=>{if(audioPending.get(key)===entry)audioPending.delete(key);}).catch(()=>{});return entry.promise;}
+const streamTickets=new Map(),streamPending=new Map();
+async function getStreamTicket(id,signal){
+ const key=String(id),cached=streamTickets.get(key);
+ if(cached&&cached.expires>Date.now()/1000+120)return cached.url;
+ if(streamPending.has(key))return streamPending.get(key);
+ const pending=(async()=>{const rr=await fetch('https://vibe-telegram-test.djeban903.workers.dev/stream-ticket',{method:'POST',headers:{'Content-Type':'application/json','X-Telegram-Init-Data':init},body:JSON.stringify({id:key}),signal,cache:'no-store'});if(!rr.ok)throw Error('HTTP '+rr.status);const data=await rr.json();const u=new URL(data.url);if(u.protocol!=='https:'||u.origin!=='https://vibe-telegram-test.djeban903.workers.dev'||!Number.isFinite(data.expires))throw Error('Invalid stream ticket');streamTickets.set(key,{url:u.href,expires:data.expires});return u.href;})();streamPending.set(key,pending);try{return await pending;}finally{if(streamPending.get(key)===pending)streamPending.delete(key);}
+}
 function warmNext(){
  clearTimeout(prefetchTimer);prefetchTimer=null;
  if(!selected||shuffle||repeat===2||audio.paused||!init||prefetchController)return;
@@ -90,6 +97,7 @@ function warmNext(){
   let j=i+n;if(j>=tracks.length){if(repeat!==1)break;j%=tracks.length;}
   const t=tracks[j];if(t&&String(t.id)!==base&&!candidates.some(x=>String(x.id)===String(t.id)))candidates.push(t);
  }
+ for(const t of candidates.slice(0,2))getStreamTicket(t.id).catch(()=>{});
  const next=candidates.find(t=>!cachedAudio(t.id)&&!audioPending.has(String(t.id)));
  if(!next)return;
  prefetchTimer=setTimeout(()=>{
@@ -327,21 +335,13 @@ async function select(t,remember,autoplay=true,fresh=false){
   // Progressive MSE disabled: use the stable full-file playback path.
   if(ticket!==serial)return;
   const started=performance.now();
-  let blob=null,playPromise=null;
-  // Cached audio starts immediately. For uncached tracks, prepare fallback in parallel.
-  const fallback=getAudio(t.id,controller.signal,fresh);
-  if(cachedAudio(t.id)){
-   blob=await fallback;if(ticket!==serial)return;objectUrl=URL.createObjectURL(blob);audio.src=objectUrl;audio.load();playPromise=audio.play();
-  }else{
-   const stream=fetch('https://vibe-telegram-test.djeban903.workers.dev/stream-ticket',{method:'POST',headers:{'Content-Type':'application/json','X-Telegram-Init-Data':init},body:JSON.stringify({id:String(t.id)}),signal:controller.signal,cache:'no-store'}).then(async rr=>{if(!rr.ok)throw Error('HTTP '+rr.status);const data=await rr.json();const u=new URL(data.url);if(u.protocol!=='https:'||u.origin!=='https://vibe-telegram-test.djeban903.workers.dev')throw Error('Invalid stream URL');return u.href;});
-   const winner=await Promise.race([stream.then(url=>({url})).catch(()=>null),fallback.then(blob=>({blob}),()=>null),new Promise(resolve=>setTimeout(()=>resolve(null),3000))]);
-   if(ticket!==serial)return;
-   if(winner?.url){
-    audio.src=winner.url;audio.load();playPromise=audio.play();
-    try{await playPromise;if(ticket!==serial)return;playbackInfo='HTTPS range stream';}catch(e){if(ticket!==serial||controller.signal.aborted)return;audio.pause();audio.removeAttribute('src');audio.load();playPromise=null;nativeLog('HTTPS fallback '+e.message);}
-   }
-   if(!playPromise){blob=winner?.blob||await fallback;if(ticket!==serial)return;objectUrl=URL.createObjectURL(blob);audio.src=objectUrl;audio.load();playPromise=audio.play();}
-  }
+  // One HTTPS source for every track: never silently switch to Blob.
+  const url=await getStreamTicket(t.id,controller.signal);
+  if(ticket!==serial)return;
+  audio.src=url;audio.load();
+  const playPromise=audio.play();
+  playbackInfo='HTTPS range stream';
+  const blob=cachedAudio(t.id)||null;
   const artBlob=blob;
   if(artBlob)audioProbe(artBlob).then(probe=>{if(ticket===serial)playbackInfo=VIBE_AUDIO_BUILD+' · '+(blob.type||'тип неизвестен')+', '+blob.size+' байт · '+probe.format+' · '+probe.hex;}).catch(()=>{});
   if(artBlob&&!covers.has(t.id))loadTags().then(ok=>{if(ok&&!covers.has(t.id))embedded(artBlob,t.id,ticket);}).catch(()=>{});
