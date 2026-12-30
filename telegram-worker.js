@@ -14,6 +14,40 @@ async function identity(init,token){
  const user=JSON.parse(p.get('user')||'null');if(!Number.isSafeInteger(user?.id))throw Error('auth');return String(user.id);
 }
 async function tg(token,method,payload){const r=await fetch('https://api.telegram.org/bot'+token+'/'+method,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});const d=await r.json();if(!d.ok)throw Error('telegram');return d.result;}
+// Isolate-local cache only; bounded and short-lived because Telegram file URLs expire.
+const streamMetaCache=new Map();
+async function streamMeta(token,id){
+ const key=token+':'+id,now=Date.now();let entry=streamMetaCache.get(key);
+ if(entry&&entry.until>now)return entry.promise;
+ entry={until:now+15*60*1000};
+ entry.promise=tg(token,'getFile',{file_id:id});
+ streamMetaCache.set(key,entry);
+ try{const file=await entry.promise;if(!file.file_path||file.file_path.split('/').includes('..'))throw Error('file');while(streamMetaCache.size>100)streamMetaCache.delete(streamMetaCache.keys().next().value);return file;}
+ catch(e){if(streamMetaCache.get(key)===entry)streamMetaCache.delete(key);throw e;}
+}
+function audioMime(bytes){
+ const t=(a,b)=>String.fromCharCode(...bytes.slice(a,b));
+ if(bytes.length>=12&&t(4,8)==='ftyp')return 'audio/mp4';
+ if(bytes.length>=3&&t(0,3)==='ID3')return 'audio/mpeg';
+ if(bytes.length>=2&&bytes[0]===255&&(bytes[1]&224)===224)return (bytes[1]&246)===240?'audio/aac':'audio/mpeg';
+ if(bytes.length>=4&&t(0,4)==='OggS')return 'audio/ogg';
+ if(bytes.length>=4&&t(0,4)==='fLaC')return 'audio/flac';
+ if(bytes.length>=12&&t(0,4)==='RIFF'&&t(8,12)==='WAVE')return 'audio/wav';
+ if(bytes.length>=4&&bytes[0]===26&&bytes[1]===69&&bytes[2]===223&&bytes[3]===163)return 'audio/webm';
+ return null;
+}
+function mimeFromPath(path){const ext=path.split('?')[0].split('.').pop().toLowerCase();return ({mp3:'audio/mpeg',m4a:'audio/mp4',mp4:'audio/mp4',aac:'audio/aac',ogg:'audio/ogg',oga:'audio/ogg',opus:'audio/ogg',flac:'audio/flac',wav:'audio/wav',webm:'audio/webm'})[ext]||null;}
+async function streamMime(token,file){
+ const byPath=mimeFromPath(file.file_path);if(byPath)return byPath;
+ const key=token+':mime:'+file.file_path,now=Date.now();let entry=streamMetaCache.get(key);if(entry&&entry.until>now)return entry.promise;
+ entry={until:now+15*60*1000};entry.promise=(async()=>{
+  const up=await fetch('https://api.telegram.org/file/bot'+token+'/'+file.file_path,{headers:{Range:'bytes=0-63'}});
+  if(!up.ok||!up.body)throw Error('Audio probe unavailable');
+  const reader=up.body.getReader();const bytes=new Uint8Array(64);let used=0;
+  try{while(used<64){const part=await reader.read();if(part.done)break;const n=Math.min(part.value.length,64-used);bytes.set(part.value.subarray(0,n),used);used+=n;}}finally{await reader.cancel();}
+  const mime=audioMime(bytes.subarray(0,used));if(!mime)throw Error('Unsupported or unknown audio format');return mime;
+ })();streamMetaCache.set(key,entry);try{return await entry.promise;}catch(e){if(streamMetaCache.get(key)===entry)streamMetaCache.delete(key);throw e;}
+}
 let initialized;
 async function setup(db){
  if(!initialized)initialized=db.exec("CREATE TABLE IF NOT EXISTS tracks (owner TEXT NOT NULL, id TEXT NOT NULL, file_id TEXT NOT NULL, title TEXT NOT NULL, artist TEXT NOT NULL, PRIMARY KEY(owner,id));").catch(e=>{initialized=null;throw e;});
@@ -94,11 +128,11 @@ export default {async fetch(req,env){
   if(!Number.isSafeInteger(exp)||exp<=now||exp>now+7200||!/^[a-f0-9]{64}$/.test(sig))return json({error:'Expired or invalid'},403);
   const expected=await hmac(enc.encode(env.WEBHOOK_SECRET),env.OWNER_ID+':'+trackId+':'+exp);if(!equal(Uint8Array.from(sig.match(/../g),x=>parseInt(x,16)),expected))return json({error:'Forbidden'},403);
   const track=await env.DB.prepare('SELECT file_id FROM tracks WHERE owner=? AND id=?').bind(env.OWNER_ID,trackId).first();if(!track)return json({error:'Not found'},404);
-  const file=await tg(env.BOT_TOKEN,'getFile',{file_id:track.file_id});const path=file.file_path;if(!path||path.split('/').includes('..'))throw Error('file');
+  const file=await streamMeta(env.BOT_TOKEN,track.file_id);const path=file.file_path;
   const range=req.headers.get('Range');
   const size=Number(file.file_size);
   if(!Number.isSafeInteger(size)||size<=0)return json({error:'Missing size'},502);
-  const base={'Content-Type':'application/octet-stream','Cache-Control':'no-store','Access-Control-Allow-Origin':'*','Access-Control-Expose-Headers':'Accept-Ranges, Content-Range, Content-Length','Accept-Ranges':'bytes','X-Content-Type-Options':'nosniff'};
+  const base={'Content-Type':await streamMime(env.BOT_TOKEN,file),'Cache-Control':'no-store','Access-Control-Allow-Origin':'*','Access-Control-Expose-Headers':'Accept-Ranges, Content-Range, Content-Length','Accept-Ranges':'bytes','X-Content-Type-Options':'nosniff'};
   if(req.method==='HEAD')return new Response(null,{status:200,headers:{...base,'Content-Length':String(size)}});
   let start=0,end=size-1;
   if(range){
@@ -110,7 +144,7 @@ export default {async fetch(req,env){
   const upstream=await fetch('https://api.telegram.org/file/bot'+env.BOT_TOKEN+'/'+path,{headers:range?{Range:range}:{}});
   if(!upstream.ok)throw Error('file');
   const length=end-start+1;
-  if(!range)return new Response(upstream.body,{status:200,headers:{...base,'Content-Type':upstream.headers.get('Content-Type')||base['Content-Type'],'Content-Length':String(size)}});
+  if(!range)return new Response(upstream.body,{status:200,headers:{...base,'Content-Type':base['Content-Type'],'Content-Length':String(size)}});
   const headers={...base,'Content-Type':upstream.headers.get('Content-Type')||base['Content-Type'],'Content-Length':String(length),'Content-Range':'bytes '+start+'-'+end+'/'+size};
   if(upstream.status===206){
    if(upstream.headers.get('Content-Range')!==headers['Content-Range']){await upstream.body?.cancel();throw Error('Invalid upstream range');}
