@@ -81,11 +81,20 @@ async function normalizeAudioBlob(blob){
 }
 function getAudio(id,signal,fresh=false,background=false){const key=String(id),hit=fresh?null:cachedAudio(key);if(hit)return Promise.resolve(hit);const existing=audioPending.get(key);if(!fresh&&existing&&!existing.signal?.aborted&&(existing.signal===signal||existing.background))return existing.promise;const entry={signal,background};entry.promise=(async()=>{const stored=fresh?null:await readDisk(key);if(stored){saveMemory(key,stored);return stored;}const response=await request('/file',{id},signal,fresh);if(!response.ok)throw Error('HTTP '+response.status);const raw=await response.blob();const blob=await normalizeAudioBlob(raw);if(!blob.size)throw Error('Пустой аудиофайл');saveMemory(key,blob);writeDisk(key,blob);return blob;})();audioPending.set(key,entry);entry.promise.finally(()=>{if(audioPending.get(key)===entry)audioPending.delete(key);}).catch(()=>{});return entry.promise;}
 const streamTickets=new Map(),streamPending=new Map();
+function invalidateStreamTicket(id){const key=String(id);streamTickets.delete(key);streamPending.delete(key);}
 async function getStreamTicket(id,signal){
  const key=String(id),cached=streamTickets.get(key);
- if(cached&&cached.expires>Date.now()/1000+120)return cached.url;
- if(streamPending.has(key))return streamPending.get(key);
- const pending=(async()=>{const rr=await fetch('https://vibe-telegram-test.djeban903.workers.dev/stream-ticket',{method:'POST',headers:{'Content-Type':'application/json','X-Telegram-Init-Data':init},body:JSON.stringify({id:key}),signal,cache:'no-store'});if(!rr.ok)throw Error('HTTP '+rr.status);const data=await rr.json();const u=new URL(data.url);if(u.protocol!=='https:'||u.origin!=='https://vibe-telegram-test.djeban903.workers.dev'||!Number.isFinite(data.expires))throw Error('Invalid stream ticket');streamTickets.set(key,{url:u.href,expires:data.expires});return u.href;})();streamPending.set(key,pending);try{return await pending;}finally{if(streamPending.get(key)===pending)streamPending.delete(key);}
+ if(cached&&cached.expires>Date.now()/1000+120){streamTickets.delete(key);streamTickets.set(key,cached);return cached.url;}
+ let pending=streamPending.get(key);
+ if(!pending){
+  const ctl=new AbortController(),timer=setTimeout(()=>ctl.abort(),12000);
+  const entry={};
+  entry.promise=(async()=>{const rr=await fetch('https://vibe-telegram-test.djeban903.workers.dev/stream-ticket',{method:'POST',headers:{'Content-Type':'application/json','X-Telegram-Init-Data':init},body:JSON.stringify({id:key}),signal:ctl.signal,cache:'no-store'});if(!rr.ok)throw Error('HTTP '+rr.status);const data=await rr.json();const u=new URL(data.url);if(u.protocol!=='https:'||u.origin!=='https://vibe-telegram-test.djeban903.workers.dev'||!Number.isFinite(data.expires))throw Error('Invalid stream ticket');if(streamPending.get(key)===entry){streamTickets.set(key,{url:u.href,expires:data.expires});while(streamTickets.size>40)streamTickets.delete(streamTickets.keys().next().value);}return u.href;})();
+  streamPending.set(key,entry);entry.promise.finally(()=>{clearTimeout(timer);if(streamPending.get(key)===entry)streamPending.delete(key);}).catch(()=>{});pending=entry;
+ }
+ if(!signal)return pending.promise;
+ if(signal.aborted)throw new DOMException('Aborted','AbortError');
+ return new Promise((resolve,reject)=>{const abort=()=>reject(new DOMException('Aborted','AbortError'));signal.addEventListener('abort',abort,{once:true});pending.promise.then(resolve,reject).finally(()=>signal.removeEventListener('abort',abort));});
 }
 function warmNext(){
  clearTimeout(prefetchTimer);prefetchTimer=null;
@@ -326,7 +335,7 @@ let playbackFailed=false;let playbackInfo='';
 async function select(t,remember,autoplay=true,fresh=false){
  if(!t)return;if(remember&&selected&&selected.id!==t.id){history.push(selected.id);if(history.length>500)history.shift();}
  selected=t;nativeMetadata(t.id,covers.get(t.id)||null);try{localStorage.setItem(lastKey,String(t.id));lastId=String(t.id);}catch(e){}const ticket=++serial;playbackFailed=false;
- if(fresh){audioCache.delete(String(t.id));audioPending.delete(String(t.id));}playbackInfo='';
+ if(fresh){audioCache.delete(String(t.id));audioPending.delete(String(t.id));invalidateStreamTicket(t.id);}playbackInfo='';
  clearTimeout(prefetchTimer);
  controller?.abort();controller=new AbortController();
  audio.pause();audio.removeAttribute('src');audio.load();if(objectUrl){URL.revokeObjectURL(objectUrl);objectUrl=null;}
