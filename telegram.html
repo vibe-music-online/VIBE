@@ -361,6 +361,9 @@ async function select(t,remember,autoplay=true,fresh=false){
   audio.src=url;audio.load();
   const playPromise=audio.play();
   diagnoseStream(url,ticket).catch(()=>{});
+  // Reuse an existing cached file for artwork only; never start a full download.
+  const artBlob=cachedAudio(t.id);
+  if(artBlob&&!covers.has(t.id))loadTags().then(ok=>{if(ok&&!covers.has(t.id))return embedded(artBlob,t.id,ticket);}).catch(()=>{});
   await playPromise;
   if(ticket===serial){playerStatus.textContent='';buttons();}
  }catch(e){if(ticket!==serial||e.name==='AbortError')return;playbackFailed=e.name!=='NotAllowedError';playerStatus.textContent='Не удалось воспроизвести ('+e.message+'). '+(playbackInfo?playbackInfo+'. ':'')+'Нажми ▶, чтобы попробовать снова.';buttons();}
