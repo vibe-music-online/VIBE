@@ -359,12 +359,39 @@ function nativeMetadata(id,src){
  if(!src)return;
  fetch(src).then(r=>r.blob()).then(b=>{if(ticket!==nativeArtTicket||!selected||String(selected.id)!==String(id)||!b.type.startsWith('image/'))return;try{navigator.mediaSession.metadata=new MediaMetadata({title,artist,album:'VIBE',artwork:[{src,type:b.type}]});}catch(e){}}).catch(()=>{});
 }
-function nativePosition(force=false){if(!('mediaSession' in navigator)||!navigator.mediaSession.setPositionState)return;const now=Date.now();if(!force&&now-nativeLastPosition<1000)return;const d=audio.duration,p=audio.currentTime;if(!Number.isFinite(d)||d<=0||!Number.isFinite(p))return;nativeLastPosition=now;try{navigator.mediaSession.setPositionState({duration:d,playbackRate:audio.playbackRate||1,position:Math.max(0,Math.min(d,p))});}catch(e){}}
+// Keep lock-screen timeline and controls synchronized with the actual audio element.
+let nativePendingSeek=null;
+function nativePosition(force=false){
+ if(!('mediaSession' in navigator)||!navigator.mediaSession.setPositionState)return;
+ const now=Date.now();if(!force&&now-nativeLastPosition<1000)return;
+ const d=audio.duration,p=audio.currentTime;
+ if(!Number.isFinite(d)||d<=0||!Number.isFinite(p))return;
+ try{navigator.mediaSession.setPositionState({duration:d,playbackRate:audio.playbackRate||1,position:Math.max(0,Math.min(d,p))});nativeLastPosition=now;}catch(e){}
+}
+function nativeSeek(value){
+ if(!Number.isFinite(value)||!Number.isFinite(audio.duration)||audio.duration<=0)return;
+ const target=Math.max(0,Math.min(audio.duration,value));
+ try{audio.currentTime=target;nativePendingSeek=null;nativePosition(true);}catch(e){nativePendingSeek=target;}
+}
+function nativeStep(direction){
+ if(!tracks.length)return;
+ nativePendingSeek=null;
+ step(direction);
+ nativeLastPosition=0;
+}
 if('mediaSession' in navigator){
- const handlers={previoustrack:()=>step(-1),nexttrack:()=>step(1),play:()=>{if(selected)audio.play().catch(()=>{});},pause:()=>audio.pause(),seekbackward:d=>{audio.currentTime=Math.max(0,audio.currentTime-(d.seekOffset||10));},seekforward:d=>{if(Number.isFinite(audio.duration))audio.currentTime=Math.min(audio.duration,audio.currentTime+(d.seekOffset||10));},seekto:d=>{if(Number.isFinite(d.seekTime)){audio.currentTime=d.seekTime;nativePosition(true);}}};
+ const handlers={
+ previoustrack:()=>nativeStep(-1),
+ nexttrack:()=>nativeStep(1),
+ play:()=>{if(selected)audio.play().catch(()=>{});},
+ pause:()=>audio.pause(),
+ seekbackward:d=>nativeSeek(audio.currentTime-(d.seekOffset||10)),
+ seekforward:d=>nativeSeek(audio.currentTime+(d.seekOffset||10)),
+ seekto:d=>{if(Number.isFinite(d.seekTime))nativeSeek(d.seekTime);}
+ };
  for(const [name,fn] of Object.entries(handlers))try{navigator.mediaSession.setActionHandler(name,fn);}catch(e){}
  for(const ev of ['play','pause'])audio.addEventListener(ev,()=>{try{navigator.mediaSession.playbackState=audio.paused?'paused':'playing';}catch(e){}nativePosition(true);});
- for(const ev of ['loadedmetadata','durationchange','seeked'])audio.addEventListener(ev,()=>nativePosition(true));
+ for(const ev of ['loadedmetadata','durationchange','canplay','seeked','ratechange'])audio.addEventListener(ev,()=>{if(nativePendingSeek!==null&&Number.isFinite(audio.duration))nativeSeek(nativePendingSeek);nativePosition(true);});
  audio.addEventListener('timeupdate',()=>nativePosition());
 }
 buttons();load();clearTimeout(startupWatch);
