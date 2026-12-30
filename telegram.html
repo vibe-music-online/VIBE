@@ -469,7 +469,7 @@ if('mediaSession' in navigator){
  for(const ev of ['play','playing','pause','ratechange','seeking'])audio.addEventListener(ev,()=>{try{navigator.mediaSession.playbackState=audio.paused?'paused':'playing';}catch(e){nativeLog('playbackState '+e);}nativePosition(true);});
  for(const ev of ['loadedmetadata','durationchange','canplay','progress','canplaythrough'])audio.addEventListener(ev,()=>{nativeApplySeek();nativePosition(true);});
  audio.addEventListener('seeked',()=>{nativeLog('seeked '+audio.currentTime.toFixed(1));if(nativePendingSeek&&nativePendingSeek.track===serial&&Math.abs(audio.currentTime-Math.min(audio.duration,nativePendingSeek.value))<0.5)nativeFinishSeek('seeked');else if(nativePendingSeek){nativeLog('seeked away from target '+nativePendingSeek.value);}else nativePosition(true);});
- audio.addEventListener('timeupdate',()=>{if(nativePendingSeek?.track===serial&&!audio.seeking&&Math.abs(audio.currentTime-nativePendingSeek.value)<0.5)nativeFinishSeek('timeupdate confirmed');else nativePosition();});document.addEventListener('visibilitychange',()=>{nativeLog('visibility '+document.visibilityState);nativePosition(true);});
+ audio.addEventListener('timeupdate',()=>{if(nativePendingSeek?.track===serial&&!audio.seeking&&Math.abs(audio.currentTime-nativePendingSeek.value)<0.5)nativeFinishSeek('timeupdate confirmed');else nativePosition();});document.addEventListener('visibilitychange',()=>{nativeLog('visibility '+document.visibilityState+' position='+audio.currentTime+' duration='+audio.duration+' paused='+audio.paused);});
  nativePosition(true);
 }
 buttons();load();clearTimeout(startupWatch);
