@@ -334,7 +334,7 @@ async function select(t,remember,autoplay=true,fresh=false){
    blob=await fallback;if(ticket!==serial)return;objectUrl=URL.createObjectURL(blob);audio.src=objectUrl;audio.load();playPromise=audio.play();
   }else{
    const stream=fetch('https://vibe-telegram-test.djeban903.workers.dev/stream-ticket',{method:'POST',headers:{'Content-Type':'application/json','X-Telegram-Init-Data':init},body:JSON.stringify({id:String(t.id)}),signal:controller.signal,cache:'no-store'}).then(async rr=>{if(!rr.ok)throw Error('HTTP '+rr.status);const data=await rr.json();const u=new URL(data.url);if(u.protocol!=='https:'||u.origin!=='https://vibe-telegram-test.djeban903.workers.dev')throw Error('Invalid stream URL');return u.href;});
-   const winner=await Promise.race([stream.then(url=>({url})).catch(()=>null),fallback.then(blob=>({blob})),new Promise(resolve=>setTimeout(()=>resolve(null),3000))]);
+   const winner=await Promise.race([stream.then(url=>({url})).catch(()=>null),fallback.then(blob=>({blob}),()=>null),new Promise(resolve=>setTimeout(()=>resolve(null),3000))]);
    if(ticket!==serial)return;
    if(winner?.url){
     audio.src=winner.url;audio.load();playPromise=audio.play();
