@@ -370,11 +370,13 @@
     border: 0;
     background: #160f22;
     overscroll-behavior-y: contain;
+    touch-action: none;
     transform: translateY(var(--drag-y));
     transition: transform .25s cubic-bezier(.2,.75,.25,1);
   }
   .now-playing[open] { animation: reveal-player .28s cubic-bezier(.2,.75,.25,1); }
   .now-playing[data-dragging] { transition: none; }
+  .now-playing button, .now-playing input, .now-playing a { touch-action: manipulation; }
   .now-playing[data-closing] { animation: none; transform: translateY(100%); }
   @keyframes reveal-player { from { transform: translateY(100%); } to { transform: translateY(0); } }
   body:has(.now-playing[open]) { overflow: hidden; }
@@ -768,7 +770,16 @@ body {
   </form>
   <div id="playlist-choices"></div>
 </dialog>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
 <script>
+  // Telegram must not consume downward swipes while the player is open.
+  const telegramApp = window.Telegram?.WebApp;
+  function syncTelegramSwipe(playerOpen) {
+    try {
+      if (playerOpen && typeof telegramApp?.disableVerticalSwipes === "function") telegramApp.disableVerticalSwipes();
+      else if (!playerOpen && typeof telegramApp?.enableVerticalSwipes === "function") telegramApp.enableVerticalSwipes();
+    } catch (error) { console.warn("Telegram swipe setup failed", error); }
+  }
 (() => {
   'use strict';
 
@@ -1650,6 +1661,11 @@ body {
     nowPlaying.removeAttribute('data-closing');
     resetPlayerGesture();
   });
+  nowPlaying.addEventListener('open', () => syncTelegramSwipe(true));
+  nowPlaying.addEventListener('close', () => syncTelegramSwipe(false));
+  // Dialog open is not consistently emitted in older WebViews: observe the open attribute too.
+  new MutationObserver(() => syncTelegramSwipe(nowPlaying.open)).observe(nowPlaying, { attributes: true, attributeFilter: ['open'] });
+  if (nowPlaying.open) syncTelegramSwipe(true);
   setupPlayerSwipe();
   setupMiniPlayerSwipe();
 
