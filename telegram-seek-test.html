@@ -321,6 +321,14 @@ async function artwork(t){if(!t.has_cover||covers.has(t.id)||coverPending.has(t.
  else if(!automatic||repeat===1)select(tracks[(n+tracks.length)%tracks.length],true);
 }
 let playbackFailed=false;let playbackInfo='';
+// User-initiated export of a fresh signed stream URL for Safari.
+const safariBox=document.createElement('div');
+safariBox.style.cssText='position:fixed;left:12px;right:12px;top:calc(env(safe-area-inset-top,0px) + 60px);z-index:2147483645;background:#162238;padding:12px;border-radius:12px;color:white';
+const safariBtn=document.createElement('button');safariBtn.textContent='Подготовить ссылку для Safari';
+const safariLink=document.createElement('a');safariLink.textContent='Открыть свежий поток';safariLink.target='_blank';safariLink.rel='noopener';safariLink.style.cssText='display:none;color:#9cf;padding:12px';
+safariBox.append(safariBtn,safariLink);document.body.append(safariBox);
+safariBtn.onclick=async()=>{if(!selected){safariBtn.textContent='Сначала выбери трек';return;}safariBtn.disabled=true;try{const r=await request('/stream-ticket',{id:String(selected.id)});if(!r.ok)throw Error('HTTP '+r.status);const d=await r.json();const u=new URL(d.url,location.href);if(u.protocol!=='https:')throw Error('Не HTTPS');safariLink.href=u.href;safariLink.style.display='block';safariBtn.textContent='Готово — нажми ссылку ниже';}catch(e){safariBtn.textContent='Ошибка: '+e.message;}finally{safariBtn.disabled=false;}};
+
 async function select(t,remember,autoplay=true,fresh=false){
  if(!t)return;if(httpRestore){httpRestore=null;httpTest.onclick=runHttpTest;httpTest.textContent='HTTP Player TEST — запустить';}if(remember&&selected&&selected.id!==t.id){history.push(selected.id);if(history.length>500)history.shift();}
  selected=t;try{localStorage.setItem(lastKey,String(t.id));lastId=String(t.id);}catch(e){}const ticket=++serial;playbackFailed=false;
