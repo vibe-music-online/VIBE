@@ -366,14 +366,14 @@ function nativePosition(force=false){
  const now=Date.now();if(!force&&now-nativeLastPosition<1000)return;
  const d=audio.duration,p=audio.currentTime;
  if(!Number.isFinite(d)||d<=0||!Number.isFinite(p))return;
- try{navigator.mediaSession.setPositionState({duration:d,playbackRate:audio.paused?0:(audio.playbackRate||1),position:Math.max(0,Math.min(d,p))});nativeLastPosition=now;}catch(e){}
+ try{navigator.mediaSession.setPositionState({duration:d,playbackRate:audio.playbackRate>0?audio.playbackRate:1,position:Math.max(0,Math.min(d,p))});nativeLastPosition=now;}catch(e){console.warn('[VIBE] MediaSession position rejected',e);}
 }
 function nativeApplySeek(){
  if(!nativePendingSeek||nativePendingSeek.track!==serial||!Number.isFinite(audio.duration)||audio.duration<=0)return;
  const req=nativePendingSeek,target=Math.max(0,Math.min(audio.duration,req.value));
  const ranges=audio.seekable;let available=false;
  for(let i=0;i<ranges.length;i++)if(target>=ranges.start(i)-0.1&&target<=ranges.end(i)+0.1){available=true;break;}
- if(!available)return;
+ if(!available){const src=audio.currentSrc||audio.src||'';if(!src.startsWith('blob:')||audio.readyState<1)return;}
  if(nativeSeekInFlight===req.id)return;
  try{nativeSeekInFlight=req.id;audio.currentTime=target;if(Math.abs(audio.currentTime-target)<0.1&&!audio.seeking){nativePendingSeek=null;nativeSeekInFlight=null;nativePosition(true);}}catch(e){nativeSeekInFlight=null;}
 }
@@ -392,13 +392,14 @@ if('mediaSession' in navigator){
  play:()=>{if(selected)audio.play().catch(()=>{});},pause:()=>audio.pause(),
  seekbackward:d=>nativeSeek(audio.currentTime-(d.seekOffset||10)),
  seekforward:d=>nativeSeek(audio.currentTime+(d.seekOffset||10)),
- seekto:d=>nativeSeek(d.seekTime)
+ seekto:d=>{if(Number.isFinite(d.seekTime))nativeSeek(d.seekTime);console.debug('[VIBE] seekto',d.seekTime,audio.currentTime);}
  };
- for(const [name,fn] of Object.entries(handlers))try{navigator.mediaSession.setActionHandler(name,fn);}catch(e){}
+ for(const [name,fn] of Object.entries(handlers))try{navigator.mediaSession.setActionHandler(name,fn);}catch(e){console.warn('[VIBE] MediaSession action unavailable',name,e);}
  for(const ev of ['play','pause'])audio.addEventListener(ev,()=>{try{navigator.mediaSession.playbackState=audio.paused?'paused':'playing';}catch(e){}nativePosition(true);});
  for(const ev of ['loadedmetadata','durationchange','canplay','progress','canplaythrough'])audio.addEventListener(ev,()=>{nativeApplySeek();nativePosition(true);});
  audio.addEventListener('seeked',()=>{if(nativePendingSeek&&Math.abs(audio.currentTime-Math.min(audio.duration,nativePendingSeek.value))<0.25){nativePendingSeek=null;nativeSeekInFlight=null;}else{nativeSeekInFlight=null;nativeApplySeek();}nativePosition(true);});
  audio.addEventListener('timeupdate',()=>nativePosition());
+ nativePosition(true);
 }
 buttons();load();clearTimeout(startupWatch);
 })();
