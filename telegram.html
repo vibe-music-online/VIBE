@@ -589,4 +589,12 @@ function end(e){if(!g)return;const d=g.d,locked=g.lock;g=null;if(!locked){reset(
 a.addEventListener('touchstart',start,{passive:true});a.addEventListener('touchmove',move,{passive:false});a.addEventListener('touchend',end,{passive:false});a.addEventListener('touchcancel',reset,{passive:true});a.addEventListener('dragstart',e=>e.preventDefault());
 native();tg?.onEvent?.('activated',native);tg?.onEvent?.('fullscreenChanged',native);
 })();
-</script></body></html>
+</script><style id="vibe-mini-controls-fix">
+body:not(.vibe-full-active) .player{isolation:isolate}
+body:not(.vibe-full-active) .player .now{z-index:1!important;pointer-events:none}
+body:not(.vibe-full-active) .player #openFull{pointer-events:auto!important;width:calc(100% - 112px)}
+body:not(.vibe-full-active) .player .quick{z-index:20!important;pointer-events:auto!important;right:6px;top:50%;transform:translateY(-50%)}
+body:not(.vibe-full-active) .player .quick button{pointer-events:auto!important;position:relative;min-width:36px;min-height:44px;touch-action:manipulation}
+body:not(.vibe-full-active) .player .quick button svg{pointer-events:none}
+#vibe-swipe-state{display:none!important}
+</style></body></html>
