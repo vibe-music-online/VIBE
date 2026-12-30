@@ -323,7 +323,7 @@ async function artwork(t){if(!t.has_cover||covers.has(t.id)||coverPending.has(t.
 let playbackFailed=false;let playbackInfo='';
 async function select(t,remember,autoplay=true,fresh=false){
  if(!t)return;if(httpRestore){httpRestore=null;httpTest.onclick=runHttpTest;httpTest.textContent='HTTP Player TEST — запустить';}if(remember&&selected&&selected.id!==t.id){history.push(selected.id);if(history.length>500)history.shift();}
- selected=t;nativeMetadata(t.id,covers.get(t.id)||null);try{localStorage.setItem(lastKey,String(t.id));lastId=String(t.id);}catch(e){}const ticket=++serial;playbackFailed=false;
+ selected=t;try{localStorage.setItem(lastKey,String(t.id));lastId=String(t.id);}catch(e){}const ticket=++serial;playbackFailed=false;
  if(fresh){audioCache.delete(String(t.id));audioPending.delete(String(t.id));}playbackInfo='';
  clearTimeout(prefetchTimer);
  controller?.abort();controller=new AbortController();
@@ -340,7 +340,7 @@ async function select(t,remember,autoplay=true,fresh=false){
    const data=await response.json();
    if(!data.url)throw Error('Нет HTTPS ссылки');
    if(ticket!==serial)return;
-   audio.src=data.url;audio.load();
+   audio.src=data.url;nativeMetadata(t.id,covers.get(t.id)||null);audio.load();
    await audio.play();
    if(ticket!==serial)return;
    playbackInfo='HTTPS direct · '+Math.round(performance.now()-started)+' мс';
@@ -386,9 +386,9 @@ let nativeArtTicket=0;
 function nativeMetadata(id,src){
  if(!('mediaSession' in navigator)||typeof MediaMetadata==='undefined'||!selected||String(selected.id)!==String(id))return;
  const t=selected, ticket=++nativeArtTicket, title=t.title||'Без названия',artist=t.artist||'Telegram';
- try{navigator.mediaSession.metadata=new MediaMetadata({title,artist,album:'VIBE'});if(typeof bindMinimalSeek==='function'&&!audio.paused){bindMinimalSeek();nativePosition();nativeLog('handlers restored after metadata');}}catch(e){nativeLog('metadata error '+e.message);return;}
+ try{navigator.mediaSession.metadata=new MediaMetadata({title,artist,album:'VIBE'});nativeLog('metadata set');}catch(e){nativeLog('metadata error '+e.message);return;}
  if(!src)return;
- fetch(src).then(r=>r.blob()).then(b=>{if(ticket!==nativeArtTicket||!selected||String(selected.id)!==String(id)||!b.type.startsWith('image/'))return;try{navigator.mediaSession.metadata=new MediaMetadata({title,artist,album:'VIBE',artwork:[{src,type:b.type}]});if(!audio.paused){bindMinimalSeek();nativePosition();nativeLog('handlers restored after artwork');}}catch(e){nativeLog('art metadata error '+e.message);}}).catch(()=>{});
+ fetch(src).then(r=>r.blob()).then(b=>{if(ticket!==nativeArtTicket||!selected||String(selected.id)!==String(id)||!b.type.startsWith('image/'))return;try{navigator.mediaSession.metadata=new MediaMetadata({title,artist,album:'VIBE',artwork:[{src,type:b.type}]});nativeLog('artwork set');}catch(e){nativeLog('art metadata error '+e.message);}}).catch(()=>{});
 }
 // Verified standalone Minimal Seek lifecycle.
 function nativePosition(){
@@ -405,8 +405,8 @@ function bindMinimalSeek(){
  nativeLog('track controls active; ±10 disabled');
 }
 audio.addEventListener('playing',bindMinimalSeek);
-for(const ev of ['loadedmetadata','durationchange','play','pause','seeking','seeked','ended','error'])audio.addEventListener(ev,()=>{nativeLog(ev+' '+audio.currentTime.toFixed(2));try{navigator.mediaSession.playbackState=audio.paused?'paused':'playing';}catch(e){}nativePosition();});
-audio.addEventListener('timeupdate',()=>{if(Math.floor(audio.currentTime)%5===0)nativePosition();});
+for(const ev of ['loadedmetadata','durationchange','play','pause','seeking','seeked','ended','error'])audio.addEventListener(ev,()=>{nativeLog(ev+' '+audio.currentTime.toFixed(2));if(ev==='play'||ev==='pause'||ev==='ended')try{navigator.mediaSession.playbackState=audio.paused?'paused':'playing';}catch(e){}nativePosition();});
+audio.addEventListener('timeupdate',()=>{if(!audio.paused)nativePosition();});
 document.addEventListener('visibilitychange',()=>nativeLog('visibility '+document.visibilityState));
 buttons();load();clearTimeout(startupWatch);
 })();
