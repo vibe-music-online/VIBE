@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>VIBE · Safari тест</title>
+<style>body{background:#10121a;color:white;font:18px system-ui;max-width:560px;margin:40px auto;padding:24px}button{background:#2075d5;color:white;border:0;border-radius:20px;padding:18px;width:100%;font-size:20px}audio{width:100%;margin:24px 0}pre{white-space:pre-wrap;font-size:13px}</style></head>
+<body><h1>VIBE · Safari тест</h1><p>Алиса — Родина</p><button id="play">▶ Слушать</button><audio id="audio" controls preload="metadata" playsinline src="https://vibe-telegram-test.djeban903.workers.dev/stream/73"></audio><pre id="status">Нажми «Слушать»</pre>
+<script>
+const a=document.querySelector('audio'),s=document.querySelector('#status'),b=document.querySelector('#play');
+function report(e){s.textContent=e+'\n'+a.currentTime.toFixed(1)+' / '+a.duration+'\n'+(a.error?.message||'')}
+function pos(){if(Number.isFinite(a.duration)&&navigator.mediaSession?.setPositionState){try{navigator.mediaSession.setPositionState({duration:a.duration,playbackRate:a.playbackRate,position:a.currentTime})}catch(e){report(e.message)}}}
+if('mediaSession' in navigator){
+navigator.mediaSession.metadata=new MediaMetadata({title:'Родина',artist:'Алиса'});
+for(const [action,fn] of Object.entries({play:()=>a.play(),pause:()=>a.pause(),seekto:d=>{a.currentTime=d.seekTime;pos()}})){try{navigator.mediaSession.setActionHandler(action,fn)}catch(e){}}
+}
+b.onclick=()=>a.play().catch(e=>report(e.message));
+for(const e of ['loadedmetadata','playing','pause','seeking','seeked','error'])a.addEventListener(e,()=>{report(e);pos();if('mediaSession'in navigator)navigator.mediaSession.playbackState=a.paused?'paused':'playing'});
+a.addEventListener('timeupdate',pos);
+</script></body></html>
