@@ -457,8 +457,8 @@ if('mediaSession' in navigator){
  // Match the previously tested minimal player: register native controls only after playing.
  function bindNativeControls(){
   for(const name of ['play','pause','seekbackward','seekforward','previoustrack','nexttrack','seekto']){
-   const fn=nativeDebug.mode==='browser'&&['seekto','seekforward','seekbackward'].includes(name)?null:handlers[name];
-   try{navigator.mediaSession.setActionHandler(name,fn);nativeDebug.actions[name]=nativeDebug.mode==='browser'&&['seekto','seekforward','seekbackward'].includes(name)?'browser':'registered';}
+   const fn=name==='seekto'?handlers[name]:(nativeDebug.mode==='browser'&&['seekforward','seekbackward'].includes(name)?null:handlers[name]);
+   try{navigator.mediaSession.setActionHandler(name,fn);nativeDebug.actions[name]=fn?'registered':'browser';}
    catch(e){nativeDebug.actions[name]=String(e);nativeLog(name+' failed '+e);}
   }
   nativeLog('controls bound after playing; mode='+nativeDebug.mode);
