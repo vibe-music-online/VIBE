@@ -37,7 +37,7 @@ async function removeTrack(t){if(!confirm('Удалить «'+t.title+'» из �
 const audioCache=new Map(),audioPending=new Map();let prefetchTimer=null,prefetchController=null;
 function trimAudio(){while(audioCache.size>5)audioCache.delete(audioCache.keys().next().value);}
 function cachedAudio(id){const key=String(id),v=audioCache.get(key);if(v){audioCache.delete(key);audioCache.set(key,v);}return v;}
-const VIBE_AUDIO_BUILD='audio-debug-2';
+const VIBE_AUDIO_BUILD='stream-1';
 async function audioProbe(blob){
  const b=new Uint8Array(await blob.slice(0,512).arrayBuffer());
  const tag=(i,v)=>i>=0&&i+v.length<=b.length&&[...v].every((c,j)=>b[i+j]===c.charCodeAt(0));
@@ -76,6 +76,39 @@ async function normalizeAudioBlob(blob){
 function getAudio(id,signal,fresh=false){const key=String(id),hit=fresh?null:cachedAudio(key);if(hit)return Promise.resolve(hit);const existing=audioPending.get(key);if(!fresh&&existing&&!existing.signal?.aborted)return existing.promise;const entry={signal};entry.promise=(async()=>{const response=await request('/file',{id},signal,fresh);const raw=await response.blob();const blob=await normalizeAudioBlob(raw);if(!blob.size)throw Error('Пустой аудиофайл');if(blob.size<=20*1024*1024){audioCache.set(key,blob);trimAudio();}return blob;})();audioPending.set(key,entry);entry.promise.finally(()=>{if(audioPending.get(key)===entry)audioPending.delete(key);}).catch(()=>{});return entry.promise;}
 function warmNext(){clearTimeout(prefetchTimer);if(!selected||shuffle||repeat===2||audio.paused||!init||prefetchController)return;const i=tracks.findIndex(t=>t.id===selected.id);if(i<0)return;const next=[tracks[i+1],tracks[i+2],...(repeat===1?[tracks[0],tracks[1]]:[])].filter((t,n,a)=>t&&t.id!==selected.id&&a.findIndex(x=>x?.id===t.id)===n).slice(0,2).find(t=>!cachedAudio(t.id)&&!audioPending.has(String(t.id)));if(!next)return;prefetchTimer=setTimeout(()=>{if(audio.paused||!tracks.some(t=>t.id===next.id)||prefetchController)return;const ctl=new AbortController();prefetchController=ctl;let ok=false;getAudio(next.id,ctl.signal).then(()=>{ok=true;}).catch(()=>{}).finally(()=>{if(prefetchController===ctl)prefetchController=null;if(ok&&!audio.paused)warmNext();});},100);}
 audio.addEventListener('play',warmNext);audio.addEventListener('pause',()=>clearTimeout(prefetchTimer));window.addEventListener('pagehide',()=>{clearTimeout(prefetchTimer);prefetchController?.abort();});
+async function streamAudio(id,signal,ticket){
+ const MS=window.ManagedMediaSource||window.MediaSource;
+ if(!MS||!MS.isTypeSupported?.('audio/mpeg')||cachedAudio(id))return false;
+ const response=await request('/file',{id},signal);
+ if(!response.body?.getReader)return false;
+ const reader=response.body.getReader();
+ let started=false,ms=null,sb=null;
+ const wait=(target,ok,fail)=>new Promise((resolve,reject)=>{
+  const clean=()=>{target.removeEventListener(ok,yes);target.removeEventListener(fail,no);signal.removeEventListener('abort',abort);};
+  const yes=()=>{clean();resolve();},no=()=>{clean();reject(Error('Поток недоступен'));},abort=()=>{clean();reject(new DOMException('Aborted','AbortError'));};
+  target.addEventListener(ok,yes,{once:true});target.addEventListener(fail,no,{once:true});signal.addEventListener('abort',abort,{once:true});if(signal.aborted)abort();
+ });
+ const append=async bytes=>{for(let i=0;i<bytes.length;i+=262144){const done=wait(sb,'updateend','error');sb.appendBuffer(bytes.subarray(i,i+262144));await done;}};
+ try{
+  const first=await reader.read();if(first.done||!first.value?.length)return false;
+  const probe=await normalizeAudioBlob(new Blob([first.value]));
+  if(probe.type!=='audio/mpeg')return false;
+  ms=new MS();const url=URL.createObjectURL(ms);
+  if(ticket!==serial){URL.revokeObjectURL(url);return false;}
+  objectUrl=url;audio.src=url;audio.load();
+  if(ms.readyState!=='open')await wait(ms,'sourceopen','sourceclose');
+  if(ticket!==serial)return false;
+  sb=ms.addSourceBuffer('audio/mpeg');await append(first.value);
+  const play=audio.play();play.catch(()=>{});await play;
+  if(ticket!==serial)return false;
+  started=true;playbackInfo='Поток MP3 · воспроизведение до полной загрузки';
+  playerStatus.textContent='';buttons();
+  while(true){const part=await reader.read();if(part.done)break;if(part.value?.length)await append(part.value);}
+  if(ms.readyState==='open'&&!sb.updating)ms.endOfStream();
+  return true;
+ }catch(e){if(signal.aborted||ticket!==serial)throw e;if(started){if(ms?.readyState==='open')try{ms.endOfStream('network');}catch(_){}throw e;}audio.pause();audio.removeAttribute('src');audio.load();if(objectUrl){URL.revokeObjectURL(objectUrl);objectUrl=null;}return false;
+ }finally{if(!started||signal.aborted||ticket!==serial)reader.cancel().catch(()=>{});}
+}
 async function request(path,data,signal,fresh=false){
  const r=await fetch(api+path,{cache:fresh?'no-store':'default',method:'POST',headers:{'Content-Type':'application/json','X-Telegram-Init-Data':init},body:JSON.stringify(data),signal});
  if(!r.ok)throw Error('HTTP '+r.status);return r;
@@ -258,6 +291,8 @@ async function select(t,remember,autoplay=true,fresh=false){
  audio.pause();audio.removeAttribute('src');audio.load();if(objectUrl){URL.revokeObjectURL(objectUrl);objectUrl=null;}
  if(!covers.has(t.id)){paint(el('miniArt'),null);paint(el('fullArt'),null);}if(coverUrl){URL.revokeObjectURL(coverUrl);coverUrl=null;}current.textContent=t.title||'Без названия';artist.textContent=t.artist||'Telegram';el('fullTitle').textContent=current.textContent;el('fullArtist').textContent=artist.textContent;setCover(t.id,covers.get(t.id)||null);if(!covers.has(t.id))retryArt(t);playerStatus.textContent=autoplay?(cachedAudio(t.id)?'':'Загружаем трек…'):'';buttons();if(!autoplay)return;
  try{
+  if(!fresh&&await streamAudio(t.id,controller.signal,ticket))return;
+  if(ticket!==serial)return;
   const blob=await getAudio(t.id,controller.signal,fresh);if(ticket!==serial)return;
   objectUrl=URL.createObjectURL(blob);audio.src=objectUrl;audio.load();
   const playPromise=audio.play();
