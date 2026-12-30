@@ -398,8 +398,7 @@ function nativePosition(force=false){
  const now=Date.now();if(!force&&now-nativeLastPosition<1000)return;
  const d=audio.duration,p=audio.currentTime;
  if(!Number.isFinite(d)||d<=0||!Number.isFinite(p))return;
- // Do not publish the old playback position while an iOS scrub is pending.
- if(audio.seeking||(nativePendingSeek&&nativePendingSeek.track===serial))return;
+ // Keep native duration and position available even while WebKit is seeking.
  try{navigator.mediaSession.setPositionState({duration:d,playbackRate:audio.playbackRate>0?audio.playbackRate:1,position:Math.max(0,Math.min(d,p))});nativeLastPosition=now;}catch(e){nativeLog('position error '+e);}
 }
 let nativeSeekTimer=null;
@@ -456,7 +455,7 @@ if('mediaSession' in navigator){
  seekforward:null,
  seekto:d=>{nativeLog('seekto event time='+d.seekTime+' fast='+d.fastSeek+' current='+audio.currentTime+' ready='+audio.readyState+' ranges='+audio.seekable.length);if(Number.isFinite(d.seekTime))nativeSeek(d.seekTime);console.debug('[VIBE] seekto',d.seekTime,audio.currentTime);}
  };
- audio.addEventListener('playing',()=>{for(const name of ['seekbackward','seekforward','previoustrack','nexttrack','seekto'])try{navigator.mediaSession.setActionHandler(name,handlers[name]);}catch(e){nativeLog(name+' rebind failed '+e);}});
+ audio.addEventListener('playing',()=>{for(const name of ['seekbackward','seekforward','previoustrack','nexttrack','seekto'])try{const fn=nativeDebug.mode==='browser'&&['seekto','seekforward','seekbackward'].includes(name)?null:handlers[name];navigator.mediaSession.setActionHandler(name,fn);nativeDebug.actions[name]=nativeDebug.mode==='browser'&&['seekto','seekforward','seekbackward'].includes(name)?'browser':'registered';}catch(e){nativeLog(name+' rebind failed '+e);}});
  nativeDebug.handlers=handlers;for(const [name,fn] of Object.entries(handlers))try{navigator.mediaSession.setActionHandler(name,fn);nativeDebug.actions[name]='registered';}catch(e){nativeDebug.actions[name]=String(e);nativeLog(name+' failed '+e);}
  for(const ev of ['play','playing','pause','ratechange','seeking'])audio.addEventListener(ev,()=>{try{navigator.mediaSession.playbackState=audio.paused?'paused':'playing';}catch(e){}nativePosition(true);});
  for(const ev of ['loadedmetadata','durationchange','canplay','progress','canplaythrough'])audio.addEventListener(ev,()=>{nativeApplySeek();nativePosition(true);});
