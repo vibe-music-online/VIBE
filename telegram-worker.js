@@ -1,7 +1,7 @@
 // VIBE Telegram private library. Separate Worker; requires DB, BOT_TOKEN,
 // WEBHOOK_SECRET and OWNER_ID (Telegram numeric user ID). No public file URLs.
 const enc = new TextEncoder();
-const json = (data,status=200) => Response.json(data,{status,headers:{'Cache-Control':'no-store','Access-Control-Allow-Origin':'*','Access-Control-Allow-Headers':'Content-Type, X-Telegram-Init-Data, X-Setup-Secret','Access-Control-Allow-Methods':'POST, OPTIONS'}});
+const json = (data,status=200) => Response.json(data,{status,headers:{'Cache-Control':'no-store','Access-Control-Allow-Origin':'*','Access-Control-Allow-Headers':'Content-Type, X-Telegram-Init-Data, X-Setup-Secret, Range','Access-Control-Allow-Methods':'POST, OPTIONS','Access-Control-Expose-Headers':'Accept-Ranges, Content-Range, Content-Length'}});
 async function hmac(key,data){const k=await crypto.subtle.importKey('raw',key,{name:'HMAC',hash:'SHA-256'},false,['sign']);return new Uint8Array(await crypto.subtle.sign('HMAC',k,enc.encode(data)));}
 function equal(a,b){if(a.length!==b.length)return false;let d=0;for(let i=0;i<a.length;i++)d|=a[i]^b[i];return d===0;}
 async function identity(init,token){
@@ -23,7 +23,7 @@ async function setup(db){
 }
 export default {async fetch(req,env){
  const u=new URL(req.url);
- if(req.method==='OPTIONS')return new Response(null,{status:204,headers:{'Access-Control-Allow-Origin':'*','Access-Control-Allow-Headers':'Content-Type, X-Telegram-Init-Data, X-Setup-Secret','Access-Control-Allow-Methods':'POST, OPTIONS'}});
+ if(req.method==='OPTIONS')return new Response(null,{status:204,headers:{'Access-Control-Allow-Origin':'*','Access-Control-Allow-Headers':'Content-Type, X-Telegram-Init-Data, X-Setup-Secret, Range','Access-Control-Allow-Methods':'POST, OPTIONS','Access-Control-Expose-Headers':'Accept-Ranges, Content-Range, Content-Length'}});
  if(u.pathname==='/health')return json({service:'VIBE Telegram',configured:!!(env.BOT_TOKEN&&env.DB&&env.WEBHOOK_SECRET&&env.OWNER_ID),artworkBuild:'005'});
  if(!env.BOT_TOKEN||!env.DB||!env.WEBHOOK_SECRET||!/^\d+$/.test(env.OWNER_ID||''))return json({error:'Not configured'},503);
  try{
@@ -94,8 +94,12 @@ export default {async fetch(req,env){
  if(!track||(u.pathname==='/art'&&!track.cover_id))return json({error:'Not found'},404);
  const file=await tg(env.BOT_TOKEN,'getFile',{file_id:u.pathname==='/art'?track.cover_id:track.file_id});
  const path=file.file_path;if(!path||path.split('/').includes('..'))throw Error('file');
- const upstream=await fetch('https://api.telegram.org/file/bot'+env.BOT_TOKEN+'/'+path);
- if(!upstream.ok)throw Error('file');
- return new Response(upstream.body,{headers:{'Content-Type':u.pathname==='/art'?'image/jpeg':(upstream.headers.get('Content-Type')||'application/octet-stream'),'Cache-Control':'no-store','Access-Control-Allow-Origin':'*','X-Content-Type-Options':'nosniff'}});
+ const range=u.pathname==='/file'?req.headers.get('Range'):null;
+ if(range&&!/^bytes=\d+-\d*$/.test(range))return json({error:'Invalid range'},416);
+ const upstream=await fetch('https://api.telegram.org/file/bot'+env.BOT_TOKEN+'/'+path,{headers:range?{Range:range}:{}});
+ if(!upstream.ok&&upstream.status!==416)throw Error('file');
+ const headers={'Content-Type':u.pathname==='/art'?'image/jpeg':(upstream.headers.get('Content-Type')||'application/octet-stream'),'Cache-Control':'no-store','Access-Control-Allow-Origin':'*','Access-Control-Expose-Headers':'Accept-Ranges, Content-Range, Content-Length','X-Content-Type-Options':'nosniff'};
+ for(const key of ['Accept-Ranges','Content-Range','Content-Length']){const v=upstream.headers.get(key);if(v)headers[key]=v;}
+ return new Response(upstream.body,{status:upstream.status,headers});
  }catch(e){if(e.message==='auth')return json({error:'Unauthorized'},401);return json({error:'Service error'},500);}
 }};
