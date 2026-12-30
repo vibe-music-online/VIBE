@@ -145,7 +145,7 @@ export default {async fetch(req,env){
   if(!upstream.ok)throw Error('file');
   const length=end-start+1;
   if(!range)return new Response(upstream.body,{status:200,headers:{...base,'Content-Type':base['Content-Type'],'Content-Length':String(size)}});
-  const headers={...base,'Content-Type':upstream.headers.get('Content-Type')||base['Content-Type'],'Content-Length':String(length),'Content-Range':'bytes '+start+'-'+end+'/'+size};
+  const headers={...base,'Content-Type':base['Content-Type'],'Content-Length':String(length),'Content-Range':'bytes '+start+'-'+end+'/'+size};
   if(upstream.status===206){
    if(upstream.headers.get('Content-Range')!==headers['Content-Range']){await upstream.body?.cancel();throw Error('Invalid upstream range');}
    return new Response(upstream.body,{status:206,headers});
