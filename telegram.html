@@ -96,6 +96,28 @@ async function getStreamTicket(id,signal){
  if(signal.aborted)throw new DOMException('Aborted','AbortError');
  return new Promise((resolve,reject)=>{const abort=()=>reject(new DOMException('Aborted','AbortError'));signal.addEventListener('abort',abort,{once:true});pending.promise.then(resolve,reject).finally(()=>signal.removeEventListener('abort',abort));});
 }
+// Read only a small diagnostic range, never the complete track.
+async function diagnoseStream(url,ticket){
+ const ctl=new AbortController(),timer=setTimeout(()=>ctl.abort(),5000);
+ let reader;
+ try{
+  const response=await fetch(url,{headers:{Range:'bytes=0-63'},cache:'no-store',signal:ctl.signal});
+  if(ticket!==serial)return;
+  const type=response.headers.get('Content-Type')||'неизвестно';
+  const range=response.headers.get('Content-Range')||'нет';
+  let hex='н/д';
+  if(response.body?.getReader){
+   reader=response.body.getReader();
+   const part=await reader.read();
+   if(part.value)hex=Array.from(part.value.subarray(0,12),x=>x.toString(16).padStart(2,'0')).join(' ');
+  }
+  if(ticket!==serial)return;
+  playbackInfo='HTTPS · HTTP '+response.status+' · '+type+' · Range '+range+' · '+hex;
+  nativeLog(playbackInfo);
+  if(audio.error)playerStatus.textContent='Ошибка воспроизведения (код '+audio.error.code+'). '+playbackInfo+' Нажми ▶ для повтора.';
+ }catch(e){if(ticket===serial&&e.name!=='AbortError')nativeLog('Диагностика HTTPS: '+e.message);}
+ finally{clearTimeout(timer);ctl.abort();if(reader)reader.cancel().catch(()=>{});}
+}
 function warmNext(){
  clearTimeout(prefetchTimer);prefetchTimer=null;
  if(!selected||shuffle||repeat===2||audio.paused||!init||prefetchController)return;
@@ -107,18 +129,7 @@ function warmNext(){
   const t=tracks[j];if(t&&String(t.id)!==base&&!candidates.some(x=>String(x.id)===String(t.id)))candidates.push(t);
  }
  for(const t of candidates.slice(0,2))getStreamTicket(t.id).catch(()=>{});
- const next=candidates.find(t=>!cachedAudio(t.id)&&!audioPending.has(String(t.id)));
- if(!next)return;
- prefetchTimer=setTimeout(()=>{
-  prefetchTimer=null;
-  if(audio.paused||String(selected?.id)!==base||prefetchController||cachedAudio(next.id))return;
-  const ctl=new AbortController();prefetchController=ctl;
-  let ok=false;
-  getAudio(next.id,ctl.signal,false,true).then(()=>{ok=!!cachedAudio(next.id);}).catch(()=>{}).finally(()=>{
-   if(prefetchController===ctl)prefetchController=null;
-   if(!audio.paused)warmNext();
-  });
- },150);
+
 }
 audio.addEventListener('play',warmNext);audio.addEventListener('pause',()=>clearTimeout(prefetchTimer));window.addEventListener('pagehide',()=>{clearTimeout(prefetchTimer);prefetchController?.abort();});
 async function streamAudio(id,signal,ticket){
@@ -343,17 +354,16 @@ async function select(t,remember,autoplay=true,fresh=false){
  try{
   // Progressive MSE disabled: use the stable full-file playback path.
   if(ticket!==serial)return;
-  const started=performance.now();
-  // One HTTPS source for every track: never silently switch to Blob.
+  // Use only the HTTPS playback source; diagnostics never replace audio.src.
   const url=await getStreamTicket(t.id,controller.signal);
   if(ticket!==serial)return;
+  playbackInfo='HTTPS · проверяем поток…';
   audio.src=url;audio.load();
   const playPromise=audio.play();
-  playbackInfo='HTTPS range stream';
-  const blob=cachedAudio(t.id)||null;
-  const artBlob=blob;
-  if(artBlob)audioProbe(artBlob).then(probe=>{if(ticket===serial)playbackInfo=VIBE_AUDIO_BUILD+' · '+(blob.type||'тип неизвестен')+', '+blob.size+' байт · '+probe.format+' · '+probe.hex;}).catch(()=>{});
-  if(artBlob&&!covers.has(t.id))loadTags().then(ok=>{if(ok&&!covers.has(t.id))embedded(artBlob,t.id,ticket);}).catch(()=>{});
+  diagnoseStream(url,ticket).catch(()=>{});
+  // Reuse an existing cached file for artwork only; never start a full download.
+  const artBlob=cachedAudio(t.id);
+  if(artBlob&&!covers.has(t.id))loadTags().then(ok=>{if(ok&&!covers.has(t.id))return embedded(artBlob,t.id,ticket);}).catch(()=>{});
   await playPromise;
   if(ticket===serial){playerStatus.textContent='';buttons();}
  }catch(e){if(ticket!==serial||e.name==='AbortError')return;playbackFailed=e.name!=='NotAllowedError';playerStatus.textContent='Не удалось воспроизвести ('+e.message+'). '+(playbackInfo?playbackInfo+'. ':'')+'Нажми ▶, чтобы попробовать снова.';buttons();}
