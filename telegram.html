@@ -96,7 +96,7 @@ async function load(){
   tracks=data.tracks;
   // Start one likely first track immediately, independently of selection cancellation.
   const first=tracks.find(t=>String(t.id)===lastId)||tracks[0];
-  if(first&&!cachedAudio(first.id))getAudio(first.id).catch(()=>{});
+  if(first&&!cachedAudio(first.id))getAudio(first.id).then(()=>{if(!selected||String(selected.id)===String(first.id)){const i=tracks.findIndex(t=>String(t.id)===String(first.id));const next=tracks[i+1];if(next&&!cachedAudio(next.id)&&!audioPending.has(String(next.id)))getAudio(next.id).catch(()=>{});}}).catch(()=>{});
   render();
   status.textContent=tracks.length?'Треков: '+tracks.length:'Медиатека пуста. Отправь песню боту.';
   if(!selected&&lastId){const t=tracks.find(x=>String(x.id)===lastId);if(t)select(t,false,false);}
@@ -259,8 +259,11 @@ async function select(t,remember,autoplay=true,fresh=false){
  if(!covers.has(t.id)){paint(el('miniArt'),null);paint(el('fullArt'),null);}if(coverUrl){URL.revokeObjectURL(coverUrl);coverUrl=null;}current.textContent=t.title||'Без названия';artist.textContent=t.artist||'Telegram';el('fullTitle').textContent=current.textContent;el('fullArtist').textContent=artist.textContent;setCover(t.id,covers.get(t.id)||null);if(!covers.has(t.id))retryArt(t);playerStatus.textContent=autoplay?(cachedAudio(t.id)?'':'Загружаем трек…'):'';buttons();if(!autoplay)return;
  try{
   const blob=await getAudio(t.id,controller.signal,fresh);if(ticket!==serial)return;
-  const probe=await audioProbe(blob);if(ticket!==serial)return;playbackInfo=VIBE_AUDIO_BUILD+' · '+(blob.type||'тип неизвестен')+', '+blob.size+' байт · '+probe.format+' · '+probe.hex;
-  objectUrl=URL.createObjectURL(blob);if(!covers.has(t.id))loadTags().then(ok=>{if(ok&&!covers.has(t.id))embedded(blob,t.id,ticket);});audio.src=objectUrl;audio.load();await audio.play();
+  objectUrl=URL.createObjectURL(blob);audio.src=objectUrl;audio.load();
+  const playPromise=audio.play();
+  audioProbe(blob).then(probe=>{if(ticket===serial)playbackInfo=VIBE_AUDIO_BUILD+' · '+(blob.type||'тип неизвестен')+', '+blob.size+' байт · '+probe.format+' · '+probe.hex;}).catch(()=>{});
+  if(!covers.has(t.id))loadTags().then(ok=>{if(ok&&!covers.has(t.id))embedded(blob,t.id,ticket);}).catch(()=>{});
+  await playPromise;
   if(ticket===serial){playerStatus.textContent='';buttons();}
  }catch(e){if(ticket!==serial||e.name==='AbortError')return;playbackFailed=e.name!=='NotAllowedError';playerStatus.textContent='Не удалось воспроизвести ('+e.message+'). '+(playbackInfo?playbackInfo+'. ':'')+'Нажми ▶, чтобы попробовать снова.';buttons();}
 }
