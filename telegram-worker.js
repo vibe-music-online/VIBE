@@ -27,7 +27,7 @@ async function streamMeta(token,id){
 }
 function audioMime(bytes){
  const t=(a,b)=>String.fromCharCode(...bytes.slice(a,b));
- if(bytes.length>=12&&t(4,8)==='ftyp')return 'audio/mp4';
+ if(bytes.length>=8&&t(4,8)==='ftyp')return 'audio/mp4';
  if(bytes.length>=3&&t(0,3)==='ID3')return 'audio/mpeg';
  if(bytes.length>=2&&bytes[0]===255&&(bytes[1]&224)===224)return (bytes[1]&246)===240?'audio/aac':'audio/mpeg';
  if(bytes.length>=4&&t(0,4)==='OggS')return 'audio/ogg';
