@@ -1255,10 +1255,11 @@ body {
     const canStep = queue.some((track) => track.key !== current?.key && canPlay(track));
     for (const button of stepButtons) button.disabled = !canStep;
     audio.loop = repeat === 'one' || (repeat === 'all' && !canStep);
-    if (sessionCanStep !== canStep) {
-      sessionCanStep = canStep;
-      setSessionAction('previoustrack', canStep ? () => step(-1) : null);
-      setSessionAction('nexttrack', canStep ? () => step(1) : null);
+    // Keep native handlers installed even while the local queue is rebuilding.
+    if (!sessionCanStep) {
+      sessionCanStep = true;
+      setSessionAction('previoustrack', () => step(-1));
+      setSessionAction('nexttrack', () => step(1));
     }
   }
 
@@ -1361,7 +1362,9 @@ body {
   }
 
   function step(direction, automatic = false) {
-    const playable = queue.filter((track) => track.key === current?.key || canPlay(track));
+    const source = queue.some((track) => track.key === current?.key) ? queue : queueSource;
+    const playable = source.filter((track) => track.key === current?.key || canPlay(track));
+    if (current && !playable.some((track) => track.key === current.key)) playable.unshift(current);
     const index = playable.findIndex((track) => track.key === current?.key);
     const next = index + direction;
     if (index < 0 || playable.length < 2 || (automatic && repeat === 'off' && next >= playable.length)) return;
