@@ -571,4 +571,22 @@ html body #full.full.open #closeFull{
  color:#fff!important;line-height:1!important;
  z-index:10001!important;pointer-events:auto!important;
 }
-<style>body:not(.vibe-full-active) .player{visibility:visible!important;display:block!important;opacity:1!important;z-index:9!important;pointer-events:auto!important}body.vibe-full-active .player{visibility:hidden!important;pointer-events:none!important}</style></body></html>
+</style><style id="vibe-swipe-sheet-v1">
+html body #full.full.open{will-change:transform;transition:none;touch-action:pan-y}
+html body #full.full.open #fullArt,html body #full.full.open #closeFull{touch-action:none!important;user-select:none;-webkit-user-select:none}
+html body #full.vibe-sheet-settle{transition:transform 300ms cubic-bezier(.22,.75,.2,1)!important}
+</style><script>
+(()=>{const f=document.getElementById('full'),art=document.getElementById('fullArt'),close=document.getElementById('closeFull'),tg=window.Telegram?.WebApp;
+let gesture=null,timer=null;
+function telegram(){try{tg?.disableVerticalSwipes?.();tg?.expand?.();}catch(e){}}
+function reset(){clearTimeout(timer);f.classList.remove('vibe-sheet-settle');f.style.removeProperty('transform');gesture=null;}
+function settle(hide){clearTimeout(timer);gesture=null;f.classList.add('vibe-sheet-settle');f.style.transform=hide?'translate3d(0,100%,0)':'translate3d(0,0,0)';timer=setTimeout(()=>{if(hide&&f.classList.contains('open'))close.click();reset();},320);}
+new MutationObserver(()=>{if(f.classList.contains('open'))telegram();else reset();}).observe(f,{attributes:true,attributeFilter:['class']});
+telegram();tg?.onEvent?.('activated',telegram);
+function start(e){if(!f.classList.contains('open')||e.touches.length!==1)return;clearTimeout(timer);f.classList.remove('vibe-sheet-settle');f.style.removeProperty('transform');const t=e.touches[0];gesture={x:t.clientX,y:t.clientY,last:t.clientY,time:Date.now(),distance:0,locked:false,id:t.identifier};}
+function move(e){if(!gesture)return;const t=Array.from(e.touches).find(t=>t.identifier===gesture.id);if(!t)return;const dx=t.clientX-gesture.x,dy=t.clientY-gesture.y;if(!gesture.locked){if(dy<8||Math.abs(dx)>Math.abs(dy))return;gesture.locked=true;}if(e.cancelable)e.preventDefault();e.stopPropagation();gesture.distance=Math.max(0,dy);gesture.last=t.clientY;f.style.transform='translate3d(0,'+gesture.distance+'px,0)';}
+function end(e){if(!gesture)return;const g=gesture;if(g.locked){if(e.cancelable)e.preventDefault();e.stopPropagation();const elapsed=Math.max(1,Date.now()-g.time),velocity=g.distance/elapsed;settle(g.distance>Math.min(140,innerHeight*.22)||(g.distance>55&&velocity>.65));}else reset();}
+function cancel(){if(gesture?.locked)settle(false);else reset();}
+for(const node of [art,close]){node.addEventListener('touchstart',start,{capture:true,passive:true});node.addEventListener('touchmove',move,{capture:true,passive:false});node.addEventListener('touchend',end,{capture:true,passive:false});node.addEventListener('touchcancel',cancel,{capture:true,passive:true});}
+})();
+</script><style>body:not(.vibe-full-active) .player{visibility:visible!important;display:block!important;opacity:1!important;z-index:9!important;pointer-events:auto!important}body.vibe-full-active .player{visibility:hidden!important;pointer-events:none!important}</style></body></html>
