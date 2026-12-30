@@ -1,0 +1,52 @@
+name: VIBE Telegram test worker
+on:
+  workflow_dispatch:
+    inputs:
+      deploy:
+        description: Deploy isolated test worker
+        type: boolean
+        default: false
+permissions:
+  contents: read
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: http-player-test
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --check telegram-worker.js
+      - run: npm install --no-save wrangler@4
+      - name: Validate Cloudflare and Telegram credentials
+        if: inputs.deploy
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ '17b71628118fab0d97f91d2975ec494c' }}
+          BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
+          WEBHOOK_SECRET: ${{ secrets.TELEGRAM_WEBHOOK_SECRET }}
+          OWNER_ID: ${{ secrets.TELEGRAM_OWNER_ID }}
+        run: |
+          for key in CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID BOT_TOKEN WEBHOOK_SECRET OWNER_ID; do
+            test -n "${!key}" || { echo "::error::Missing secret $key"; exit 1; }
+          done
+      - name: Build isolated configuration
+        env:
+          DATABASE_ID: fb5ecc90-57b5-4416-8ea1-3b0b5a0e38bf
+        run: |
+          node -e 'const fs=require("fs"); const id=process.env.DATABASE_ID; if(!/^[a-f0-9-]{36}$/i.test(id)) throw Error("Invalid D1 UUID"); fs.writeFileSync("wrangler.telegram.json",JSON.stringify({name:"vibe-telegram-test",main:"telegram-worker.js",compatibility_date:"2026-12-29",workers_dev:true,d1_databases:[{binding:"DB",database_name:"vibe-music-db",database_id:id}]}))'
+      - name: Wrangler dry run
+        run: npx wrangler deploy --config wrangler.telegram.json --dry-run --outdir /tmp/vibe-worker
+      - name: Deploy test worker and bind secrets
+        if: inputs.deploy
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ '17b71628118fab0d97f91d2975ec494c' }}
+          BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
+          WEBHOOK_SECRET: ${{ secrets.TELEGRAM_WEBHOOK_SECRET }}
+          OWNER_ID: ${{ secrets.TELEGRAM_OWNER_ID }}
+        run: |
+          node -e 'const {execFileSync}=require("node:child_process");const s={BOT_TOKEN:process.env.BOT_TOKEN,WEBHOOK_SECRET:process.env.WEBHOOK_SECRET,OWNER_ID:process.env.OWNER_ID};execFileSync("./node_modules/.bin/wrangler",["secret","bulk","--config","wrangler.telegram.json"],{input:JSON.stringify(s),stdio:["pipe","inherit","inherit"]})'
+          npx wrangler deploy --config wrangler.telegram.json
