@@ -37,7 +37,7 @@ async function removeTrack(t){if(!confirm('Удалить «'+t.title+'» из �
 const audioCache=new Map(),audioPending=new Map();let prefetchTimer=null,prefetchController=null;
 function trimAudio(){while(audioCache.size>5)audioCache.delete(audioCache.keys().next().value);}
 function cachedAudio(id){const key=String(id),v=audioCache.get(key);if(v){audioCache.delete(key);audioCache.set(key,v);}return v;}
-const VIBE_AUDIO_BUILD='stream-1';
+const VIBE_AUDIO_BUILD='audio-stable-3';
 async function audioProbe(blob){
  const b=new Uint8Array(await blob.slice(0,512).arrayBuffer());
  const tag=(i,v)=>i>=0&&i+v.length<=b.length&&[...v].every((c,j)=>b[i+j]===c.charCodeAt(0));
@@ -287,11 +287,12 @@ async function select(t,remember,autoplay=true,fresh=false){
  if(!t)return;if(remember&&selected&&selected.id!==t.id){history.push(selected.id);if(history.length>500)history.shift();}
  selected=t;try{localStorage.setItem(lastKey,String(t.id));lastId=String(t.id);}catch(e){}const ticket=++serial;playbackFailed=false;
  if(fresh){audioCache.delete(String(t.id));audioPending.delete(String(t.id));}playbackInfo='';
+ clearTimeout(prefetchTimer);prefetchController?.abort();prefetchController=null;
  controller?.abort();controller=new AbortController();
  audio.pause();audio.removeAttribute('src');audio.load();if(objectUrl){URL.revokeObjectURL(objectUrl);objectUrl=null;}
  if(!covers.has(t.id)){paint(el('miniArt'),null);paint(el('fullArt'),null);}if(coverUrl){URL.revokeObjectURL(coverUrl);coverUrl=null;}current.textContent=t.title||'Без названия';artist.textContent=t.artist||'Telegram';el('fullTitle').textContent=current.textContent;el('fullArtist').textContent=artist.textContent;setCover(t.id,covers.get(t.id)||null);if(!covers.has(t.id))retryArt(t);playerStatus.textContent=autoplay?(cachedAudio(t.id)?'':'Загружаем трек…'):'';buttons();if(!autoplay)return;
  try{
-  if(!fresh&&await streamAudio(t.id,controller.signal,ticket))return;
+  // Progressive MSE disabled: use the stable full-file playback path.
   if(ticket!==serial)return;
   const blob=await getAudio(t.id,controller.signal,fresh);if(ticket!==serial)return;
   objectUrl=URL.createObjectURL(blob);audio.src=objectUrl;audio.load();
@@ -307,10 +308,11 @@ const icons={shuffle:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
 el('shuffle').onclick=()=>{shuffle=!shuffle;history=[];buttons();warmNext();};
 el('repeat').onclick=()=>{repeat=(repeat+1)%3;buttons();warmNext();};
 el('play').onclick=async()=>{
+ const clickTicket=serial;
  if(!selected){if(tracks.length)select(tracks[0],true);return;}
  if(playbackFailed||audio.error){select(selected,false,true,true);return;}
  if(!audio.src){select(selected,false);return;}
- try{if(audio.paused)await audio.play();else audio.pause();playerStatus.textContent='';}catch(e){playbackFailed=e.name!=='NotAllowedError';playerStatus.textContent='Не удалось начать воспроизведение ('+e.message+'). Нажми ▶ ещё раз.';}buttons();
+ try{if(audio.paused)await audio.play();else audio.pause();playerStatus.textContent='';}catch(e){if(clickTicket!==serial)return;if(e.name==='AbortError'&&audio.src&&!audio.error)return;playbackFailed=e.name!=='NotAllowedError';playerStatus.textContent='Не удалось начать воспроизведение ('+e.message+'). Нажми ▶ ещё раз.';}if(clickTicket===serial)buttons();
 };
 audio.addEventListener('play',buttons);audio.addEventListener('pause',buttons);
 audio.addEventListener('ended',()=>{if(repeat===2&&selected)select(selected,false);else step(1,true);});
