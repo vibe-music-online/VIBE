@@ -398,7 +398,7 @@ function nativePosition(){
  try{navigator.mediaSession.setPositionState({duration:audio.duration,playbackRate:audio.playbackRate,position:Math.max(0,Math.min(audio.duration,audio.currentTime))});}catch(e){nativeLog('position error '+e.message);}
 }
 function nativeCopyHandler(n,f){try{navigator.mediaSession.setActionHandler(n,f);nativeDebug.actions[n]=f?'registered':'disabled';nativeLog(n+' '+nativeDebug.actions[n]);}catch(e){nativeDebug.actions[n]=String(e);nativeLog(n+' unsupported '+e.message);}}
-function nativeCopySeek(t){if(!Number.isFinite(t))return;nativeLog('SEEK command '+t.toFixed(2));try{audio.currentTime=Math.max(0,Math.min(audio.duration,t));}catch(e){nativeLog('SEEK error '+e.message);}}
+function nativeCopySeek(t){if(!Number.isFinite(t))return;nativeLog('SEEK command '+t.toFixed(2));try{audio.currentTime=Math.max(0,Math.min(audio.duration,t));nativePosition();nativeLog('after seek '+audio.currentTime+' / '+audio.duration);}catch(e){nativeLog('SEEK error '+e.message);}}
 function nativeCopyBind(){if(!('mediaSession' in navigator))return;nativeCopyHandler('play',()=>audio.play().catch(e=>nativeLog(e.message)));nativeCopyHandler('pause',()=>audio.pause());nativeCopyHandler('seekbackward',null);nativeCopyHandler('seekforward',null);nativeCopyHandler('previoustrack',()=>step(-1));nativeCopyHandler('nexttrack',()=>step(1));nativeCopyHandler('seekto',d=>{nativeLog('seekto received');nativeCopySeek(d.seekTime);});nativeLog('track controls active; ±10 disabled');}
 audio.addEventListener('playing',nativeCopyBind);
 for(const ev of ['loadedmetadata','durationchange','play','pause','seeking','seeked','ended','error'])audio.addEventListener(ev,()=>{nativeLog(ev+' '+audio.currentTime.toFixed(2));if('mediaSession' in navigator)navigator.mediaSession.playbackState=audio.paused?'paused':'playing';nativePosition();});
@@ -728,4 +728,4 @@ body:not(.vibe-full-active) .player .quick{z-index:20!important;pointer-events:a
 body:not(.vibe-full-active) .player .quick button{pointer-events:auto!important;position:relative;min-width:36px;min-height:44px;touch-action:manipulation}
 body:not(.vibe-full-active) .player .quick button svg{pointer-events:none}
 #vibe-swipe-state{display:none!important}
-</style><style id="vibe-native-audio-host">#audio{display:block!important;position:fixed!important;left:0!important;bottom:0!important;width:2px!important;height:2px!important;opacity:0!important;pointer-events:none!important;z-index:-1!important;}</style></body></html>
+</style><style id="vibe-native-audio-host">#audio{display:block!important;position:fixed!important;left:12px!important;bottom:12px!important;width:calc(100% - 24px)!important;height:44px!important;opacity:1!important;pointer-events:auto!important;z-index:2147483647!important;}</style></body></html>
