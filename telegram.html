@@ -142,7 +142,9 @@ async function request(path,data,signal,fresh=false){
  if(!r.ok)throw Error('HTTP '+r.status);return r;
 }
 let librarySeq=0,libraryAbort=null;
-async function load(){
+let libraryRetryTimer=null;
+async function load(attempt=0){
+ clearTimeout(libraryRetryTimer);libraryRetryTimer=null;
  const seq=++librarySeq;
  libraryAbort?.abort();const ctrl=new AbortController();libraryAbort=ctrl;
  const timer=setTimeout(()=>ctrl.abort(),15000);
@@ -163,7 +165,9 @@ async function load(){
   if(!selected&&lastId){const t=tracks.find(x=>String(x.id)===lastId);if(t)select(t,false,false);}
  }catch(e){
   if(seq!==librarySeq)return;
-  status.textContent='Не удалось загрузить медиатеку: '+(e.name==='AbortError'?'превышено время ожидания':e.message)+'. Нажми обновление ↻.';
+  const retryable=e.name==='AbortError'||e.name==='TypeError'||/HTTP 5\\d\\d/.test(e.message);
+  if(retryable&&attempt<2){status.textContent='Сервер не ответил. Повторяем ('+(attempt+1)+'/2)…';libraryRetryTimer=setTimeout(()=>{if(seq===librarySeq)load(attempt+1);},1000*(attempt+1));}
+  else status.textContent='Не удалось загрузить медиатеку: '+(e.name==='AbortError'?'превышено время ожидания':e.message)+'. Нажми обновление ↻.';
  }finally{
   clearTimeout(timer);
   if(seq===librarySeq){refresh.disabled=false;libraryAbort=null;}
