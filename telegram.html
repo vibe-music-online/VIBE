@@ -452,19 +452,19 @@ if('mediaSession' in navigator){
  const handlers={
  previoustrack:()=>nativeStep(-1),nexttrack:()=>nativeStep(1),
  play:()=>{if(selected)audio.play().catch(()=>{});},pause:()=>audio.pause(),
- seekbackward:null,
- seekforward:null,
+ seekbackward:d=>nativeSeek(audio.currentTime-(Number.isFinite(d?.seekOffset)?d.seekOffset:10)),
+ seekforward:d=>nativeSeek(audio.currentTime+(Number.isFinite(d?.seekOffset)?d.seekOffset:10)),
  seekto:d=>{nativeLog('seekto event time='+d.seekTime+' fast='+d.fastSeek+' current='+audio.currentTime+' ready='+audio.readyState+' ranges='+audio.seekable.length);if(Number.isFinite(d.seekTime))nativeSeek(d.seekTime);console.debug('[VIBE] seekto',d.seekTime,audio.currentTime);}
  };
  nativeDebug.handlers=handlers;
  // Match the previously tested minimal player: register native controls only after playing.
  function bindNativeControls(){
   for(const name of ['play','pause','seekbackward','seekforward','previoustrack','nexttrack','seekto']){
-   const fn=name==='seekto'?handlers[name]:(nativeDebug.mode==='browser'&&['seekforward','seekbackward'].includes(name)?null:handlers[name]);
+   const fn=handlers[name];
    try{navigator.mediaSession.setActionHandler(name,fn);nativeDebug.actions[name]=fn?'registered':'browser';}
    catch(e){nativeDebug.actions[name]=String(e);nativeLog(name+' failed '+e);}
   }
-  nativeLog('controls bound after playing; mode='+nativeDebug.mode);
+  nativeLog('controls bound; mode='+nativeDebug.mode+'; seek handlers enabled');
  }
  // Register once per page, not on every playing event.
  bindNativeControls();
