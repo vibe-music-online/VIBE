@@ -44,7 +44,7 @@ function saveMemory(key,blob){if(blob.size<=20*1024*1024){audioCache.set(key,blo
 function paintWarm(){const n=document.getElementById('vibeWarm');if(!n||!selected)return;const i=tracks.findIndex(t=>String(t.id)===String(selected.id));let total=0,ready=0;for(let j=i+1;j<Math.min(tracks.length,i+5);j++){total++;if(audioCache.has(String(tracks[j].id)))ready++;}n.textContent=total?'Следующие треки: '+ready+'/'+total+' готовы':'';}
 function trimAudio(){while(audioCache.size>8)audioCache.delete(audioCache.keys().next().value);}
 function cachedAudio(id){const key=String(id),v=audioCache.get(key);if(v){audioCache.delete(key);audioCache.set(key,v);}return v;}
-const VIBE_AUDIO_BUILD='audio-speed-8-disk';
+const VIBE_AUDIO_BUILD='audio-speed-9-silent';
 async function audioProbe(blob){
  const b=new Uint8Array(await blob.slice(0,512).arrayBuffer());
  const tag=(i,v)=>i>=0&&i+v.length<=b.length&&[...v].every((c,j)=>b[i+j]===c.charCodeAt(0));
@@ -333,9 +333,6 @@ async function select(t,remember,autoplay=true,fresh=false){
   if(ticket===serial){playerStatus.textContent='';buttons();}
  }catch(e){if(ticket!==serial||e.name==='AbortError')return;playbackFailed=e.name!=='NotAllowedError';playerStatus.textContent='Не удалось воспроизвести ('+e.message+'). '+(playbackInfo?playbackInfo+'. ':'')+'Нажми ▶, чтобы попробовать снова.';buttons();}
 }
-const toolsRow=document.createElement('div');toolsRow.style.cssText='display:flex;justify-content:center;align-items:center;gap:14px;flex-wrap:wrap;font-size:12px;color:#8abfff';toolsRow.innerHTML='<span id="vibeWarm" aria-live="polite"></span><button id="vibeSleep" type="button" style="border:1px solid #ffffff30;background:transparent;border-radius:20px;padding:6px 12px;color:inherit">☾ Сон</button>';el('statusHome').append(toolsRow);
-let sleepTimer=null,sleepUntil=0;
-el('vibeSleep').onclick=()=>{const v=prompt('Выключить музыку через сколько минут?\n15, 30, 45, 60, 90 или 0 — отменить',sleepUntil?'0':'30');if(v===null)return;const m=Number(v);if(![0,15,30,45,60,90].includes(m)){alert('Выбери 15, 30, 45, 60, 90 или 0.');return;}clearTimeout(sleepTimer);sleepUntil=0;if(m){sleepUntil=Date.now()+m*60000;sleepTimer=setTimeout(()=>{audio.pause();sleepUntil=0;el('vibeSleep').textContent='☾ Сон';},m*60000);el('vibeSleep').textContent='☾ '+m+' мин';}else el('vibeSleep').textContent='☾ Сон';};
 el('refresh').onclick=load;el('refresh').setAttribute('aria-label','Обновить медиатеку');el('refresh').title='Обновить медиатеку';
 const icons={shuffle:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h2c5 0 7 12 12 12h4m-4-4 4 4-4 4M3 18h2c5 0 7-12 12-12h4m-4-4 4 4-4 4"/></svg>',prev:'<svg viewBox="0 0 24 24" fill="currentColor"><path d="M5 5h2v14H5zM19 5v14L8 12z"/></svg>',next:'<svg viewBox="0 0 24 24" fill="currentColor"><path d="M17 5h2v14h-2zM5 5l11 7-11 7z"/></svg>',repeat:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M17 2l4 4-4 4M21 6H7a4 4 0 0 0-4 4v2m4 10-4-4 4-4m-4 4h14a4 4 0 0 0 4-4v-2"/></svg>'};for(const [id,icon] of Object.entries(icons))el(id).innerHTML=icon;const style=document.createElement('style');style.textContent='.ctrl svg{width:24px;height:24px;display:block;margin:auto}';document.head.append(style);el('prev').onclick=()=>step(-1);el('next').onclick=()=>step(1);
 el('shuffle').onclick=()=>{shuffle=!shuffle;history=[];buttons();warmNext();};
