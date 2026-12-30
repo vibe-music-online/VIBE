@@ -395,7 +395,7 @@ function nativeMetadata(id,src){
 let nativePendingSeek=null,nativeSeekInFlight=null,nativeSeekSerial=0;
 function nativePosition(force=false){
  if(!('mediaSession' in navigator)||!navigator.mediaSession.setPositionState)return;
- const now=Date.now();const bucket=Math.floor(audio.currentTime/5);if(!force&&(bucket===nativeLastBucket||bucket%1!==0))return;
+ const now=Date.now();const bucket=Math.floor(audio.currentTime/5);if(!force&&bucket===nativeLastBucket)return;
  const d=audio.duration,p=audio.currentTime;
  if(!Number.isFinite(d)||d<=0||!Number.isFinite(p))return;
  // Keep native duration and position available even while WebKit is seeking.
