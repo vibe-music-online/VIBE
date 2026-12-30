@@ -366,20 +366,42 @@ function nativePosition(force=false){
  const now=Date.now();if(!force&&now-nativeLastPosition<1000)return;
  const d=audio.duration,p=audio.currentTime;
  if(!Number.isFinite(d)||d<=0||!Number.isFinite(p))return;
- try{navigator.mediaSession.setPositionState({duration:d,playbackRate:audio.playbackRate>0?audio.playbackRate:1,position:Math.max(0,Math.min(d,p))});nativeLastPosition=now;}catch(e){nativeLog('position error '+e);console.warn('[VIBE] MediaSession position rejected',e);}
+ // Do not publish the old playback position while an iOS scrub is pending.
+ if(nativePendingSeek&&nativePendingSeek.track===serial)return;
+ try{navigator.mediaSession.setPositionState({duration:d,playbackRate:audio.playbackRate>0?audio.playbackRate:1,position:Math.max(0,Math.min(d,p))});nativeLastPosition=now;}catch(e){nativeLog('position error '+e);}
+}
+let nativeSeekTimer=null;
+function nativeFinishSeek(reason){
+ const req=nativePendingSeek;clearTimeout(nativeSeekTimer);nativeSeekTimer=null;nativePendingSeek=null;nativeSeekInFlight=null;
+ nativeLog('seek '+reason+' target='+req?.value+' actual='+audio.currentTime);nativePosition(true);
 }
 function nativeApplySeek(){
- if(!nativePendingSeek||nativePendingSeek.track!==serial||!Number.isFinite(audio.duration)||audio.duration<=0)return;
- const req=nativePendingSeek,target=Math.max(0,Math.min(audio.duration,req.value));nativeLog('apply '+target.toFixed(1)+' ready='+audio.readyState+' ranges='+audio.seekable.length);
- const ranges=audio.seekable;let available=false;
- for(let i=0;i<ranges.length;i++)if(target>=ranges.start(i)-0.1&&target<=ranges.end(i)+0.1){available=true;break;}
- if(!available){const src=audio.currentSrc||audio.src||'';if(!src.startsWith('blob:')||audio.readyState<1)return;}
+ const req=nativePendingSeek;if(!req||req.track!==serial||!Number.isFinite(audio.duration)||audio.duration<=0)return;
+ const target=Math.max(0,Math.min(audio.duration,req.value));
  if(nativeSeekInFlight===req.id)return;
- try{nativeSeekInFlight=req.id;audio.currentTime=target;if(Math.abs(audio.currentTime-target)<0.1&&!audio.seeking){nativePendingSeek=null;nativeSeekInFlight=null;nativePosition(true);}}catch(e){nativeSeekInFlight=null;}
+ try{
+  nativeSeekInFlight=req.id;
+  // Try the native assignment directly; some WebKit versions expose ranges late.
+  audio.currentTime=target;
+  nativeLog('apply target='+target+' actual='+audio.currentTime+' ready='+audio.readyState+' ranges='+audio.seekable.length);
+  if(!audio.seeking&&Math.abs(audio.currentTime-target)<0.25){nativeFinishSeek('immediate');return;}
+ }catch(e){nativeLog('seek assignment error '+e);}
+ clearTimeout(nativeSeekTimer);
+ nativeSeekTimer=setTimeout(()=>{
+  if(nativePendingSeek?.id!==req.id||req.track!==serial)return;
+  if(Math.abs(audio.currentTime-target)<0.25){nativeFinishSeek('confirmed');return;}
+  if((req.retries||0)<1){
+   req.retries=1;nativeSeekInFlight=null;
+   try{if(typeof audio.fastSeek==='function'){nativeSeekInFlight=req.id;audio.fastSeek(target);nativeLog('fastSeek retry '+target);}}catch(e){nativeLog('fastSeek error '+e);}
+   nativeSeekTimer=setTimeout(()=>{if(nativePendingSeek?.id!==req.id)return;if(Math.abs(audio.currentTime-target)<0.5)nativeFinishSeek('retry confirmed');else nativeFinishSeek('unconfirmed after retry');},1800);
+  }else nativeFinishSeek('unconfirmed');
+ },1800);
 }
-function nativeSeek(value){nativeLog('seek command '+value);
+function nativeSeek(value){
  if(!Number.isFinite(value)||!selected)return;
- nativePendingSeek={id:++nativeSeekSerial,value:Math.max(0,value),track:serial};nativeSeekInFlight=null;nativeApplySeek();
+ nativeLog('seek command '+value+' track='+serial);
+ clearTimeout(nativeSeekTimer);nativeSeekTimer=null;
+ nativePendingSeek={id:++nativeSeekSerial,value:Math.max(0,value),track:serial,retries:0};nativeSeekInFlight=null;nativeApplySeek();
 }
 function nativeStep(direction){
  if(!tracks.length)return;
@@ -397,7 +419,7 @@ if('mediaSession' in navigator){
  nativeDebug.handlers=handlers;for(const [name,fn] of Object.entries(handlers))try{navigator.mediaSession.setActionHandler(name,fn);nativeDebug.actions[name]='registered';}catch(e){nativeDebug.actions[name]=String(e);nativeLog(name+' failed '+e);}
  for(const ev of ['play','pause'])audio.addEventListener(ev,()=>{try{navigator.mediaSession.playbackState=audio.paused?'paused':'playing';}catch(e){}nativePosition(true);});
  for(const ev of ['loadedmetadata','durationchange','canplay','progress','canplaythrough'])audio.addEventListener(ev,()=>{nativeApplySeek();nativePosition(true);});
- audio.addEventListener('seeked',()=>{nativeLog('seeked '+audio.currentTime.toFixed(1));if(nativePendingSeek&&Math.abs(audio.currentTime-Math.min(audio.duration,nativePendingSeek.value))<0.25){nativePendingSeek=null;nativeSeekInFlight=null;}else{nativeSeekInFlight=null;nativeApplySeek();}nativePosition(true);});
+ audio.addEventListener('seeked',()=>{nativeLog('seeked '+audio.currentTime.toFixed(1));if(nativePendingSeek&&nativePendingSeek.track===serial&&Math.abs(audio.currentTime-Math.min(audio.duration,nativePendingSeek.value))<0.5)nativeFinishSeek('seeked');else if(!nativePendingSeek)nativePosition(true);});
  audio.addEventListener('timeupdate',()=>nativePosition());document.addEventListener('visibilitychange',()=>{nativeLog('visibility '+document.visibilityState);nativePosition(true);});
  nativePosition(true);
 }
