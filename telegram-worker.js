@@ -96,8 +96,12 @@ export default {async fetch(req,env){
   const track=await env.DB.prepare('SELECT file_id FROM tracks WHERE owner=? AND id=?').bind(env.OWNER_ID,trackId).first();if(!track)return json({error:'Not found'},404);
   const file=await tg(env.BOT_TOKEN,'getFile',{file_id:track.file_id});const path=file.file_path;if(!path||path.split('/').includes('..'))throw Error('file');
   const range=req.headers.get('Range');if(range&&!/^bytes=\d+-\d*$/.test(range))return json({error:'Invalid range'},416);
+  const size=Number(file.file_size);
+  if(!Number.isSafeInteger(size)||size<=0)return json({error:'Missing size'},502);
+  if(req.method==='HEAD')return new Response(null,{status:200,headers:{'Content-Length':String(size),'Accept-Ranges':'bytes','Content-Type':'application/octet-stream'}});
   const upstream=await fetch('https://api.telegram.org/file/bot'+env.BOT_TOKEN+'/'+path,{headers:range?{Range:range}:{}});
   if(!upstream.ok&&upstream.status!==416)throw Error('file');
+  if(range&&upstream.status!==206)return json({error:'Upstream ignored Range'},502);
   const headers={'Content-Type':upstream.headers.get('Content-Type')||'application/octet-stream','Cache-Control':'no-store','Access-Control-Allow-Origin':'*','Access-Control-Expose-Headers':'Accept-Ranges, Content-Range, Content-Length','Accept-Ranges':'bytes','X-Content-Type-Options':'nosniff'};
   for(const key of ['Content-Range','Content-Length']){const v=upstream.headers.get(key);if(v)headers[key]=v;}
   return new Response(req.method==='HEAD'?null:upstream.body,{status:upstream.status,headers});
