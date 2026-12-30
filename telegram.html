@@ -422,11 +422,11 @@ if('mediaSession' in navigator){
  seekforward:d=>nativeSeek(audio.currentTime+(d.seekOffset||10)),
  seekto:d=>{nativeLog('seekto event time='+d.seekTime+' fast='+d.fastSeek+' current='+audio.currentTime+' ready='+audio.readyState+' ranges='+audio.seekable.length);if(Number.isFinite(d.seekTime))nativeSeek(d.seekTime);console.debug('[VIBE] seekto',d.seekTime,audio.currentTime);}
  };
- nativeDebug.handlers=handlers;for(const [name,fn] of Object.entries(handlers))try{navigator.mediaSession.setActionHandler(name,fn);nativeDebug.actions[name]='registered';}catch(e){nativeDebug.actions[name]=String(e);nativeLog(name+' failed '+e);}
+ nativeDebug.handlers=handlers;nativeDebug.mode='browser';for(const [name,fn] of Object.entries(handlers))try{const seek=['seekto','seekforward','seekbackward'].includes(name);navigator.mediaSession.setActionHandler(name,seek?null:fn);nativeDebug.actions[name]=seek?'browser':'registered';}catch(e){nativeDebug.actions[name]=String(e);nativeLog(name+' failed '+e);}
  for(const ev of ['play','playing','pause','ratechange'])audio.addEventListener(ev,()=>{try{navigator.mediaSession.playbackState=audio.paused?'paused':'playing';}catch(e){}nativePosition(true);});
  for(const ev of ['loadedmetadata','durationchange','canplay','progress','canplaythrough'])audio.addEventListener(ev,()=>{nativeApplySeek();nativePosition(true);});
  audio.addEventListener('seeked',()=>{nativeLog('seeked '+audio.currentTime.toFixed(1));if(nativePendingSeek&&nativePendingSeek.track===serial&&Math.abs(audio.currentTime-Math.min(audio.duration,nativePendingSeek.value))<0.5)nativeFinishSeek('seeked');else if(!nativePendingSeek)nativePosition(true);});
- audio.addEventListener('timeupdate',()=>nativePosition());document.addEventListener('visibilitychange',()=>{nativeLog('visibility '+document.visibilityState);nativePosition(true);});
+ audio.addEventListener('seeking',()=>{nativeLastPosition=Date.now();nativeLog('browser seeking '+audio.currentTime);});audio.addEventListener('timeupdate',()=>{if(!audio.seeking)nativePosition();});document.addEventListener('visibilitychange',()=>{nativeLog('visibility '+document.visibilityState);nativePosition(true);});
  nativePosition(true);
 }
 buttons();load();clearTimeout(startupWatch);
