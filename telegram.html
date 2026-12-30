@@ -412,10 +412,11 @@ if('mediaSession' in navigator){
  const handlers={
  previoustrack:()=>nativeStep(-1),nexttrack:()=>nativeStep(1),
  play:()=>{if(selected)audio.play().catch(()=>{});},pause:()=>audio.pause(),
- seekbackward:d=>nativeSeek(audio.currentTime-(d.seekOffset||10)),
- seekforward:d=>nativeSeek(audio.currentTime+(d.seekOffset||10)),
+ seekbackward:null,
+ seekforward:null,
  seekto:d=>{nativeLog('seekto event time='+d.seekTime+' fast='+d.fastSeek+' current='+audio.currentTime+' ready='+audio.readyState+' ranges='+audio.seekable.length);if(Number.isFinite(d.seekTime))nativeSeek(d.seekTime);console.debug('[VIBE] seekto',d.seekTime,audio.currentTime);}
  };
+ audio.addEventListener('playing',()=>{for(const name of ['seekbackward','seekforward','previoustrack','nexttrack','seekto'])try{navigator.mediaSession.setActionHandler(name,handlers[name]);}catch(e){nativeLog(name+' rebind failed '+e);}});
  nativeDebug.handlers=handlers;for(const [name,fn] of Object.entries(handlers))try{navigator.mediaSession.setActionHandler(name,fn);nativeDebug.actions[name]='registered';}catch(e){nativeDebug.actions[name]=String(e);nativeLog(name+' failed '+e);}
  for(const ev of ['play','playing','pause','ratechange'])audio.addEventListener(ev,()=>{try{navigator.mediaSession.playbackState=audio.paused?'paused':'playing';}catch(e){}nativePosition(true);});
  for(const ev of ['loadedmetadata','durationchange','canplay','progress','canplaythrough'])audio.addEventListener(ev,()=>{nativeApplySeek();nativePosition(true);});
