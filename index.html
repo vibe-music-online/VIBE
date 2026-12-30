@@ -1429,50 +1429,129 @@ body {
     }
   }
 
+  let playerCloseTimer = null;
+  let playerGestureFrame = 0;
+
+  function resetPlayerGesture() {
+    cancelAnimationFrame(playerGestureFrame);
+    playerGestureFrame = 0;
+    nowPlaying.removeAttribute('data-dragging');
+    nowPlaying.style.removeProperty('--drag-y');
+  }
+
   function closePlayer() {
     if (!nowPlaying.open || nowPlaying.hasAttribute('data-closing')) return;
     if (matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      resetPlayerGesture();
       nowPlaying.close();
       return;
     }
+    cancelAnimationFrame(playerGestureFrame);
+    playerGestureFrame = 0;
+    // Keep the finger position when switching to the closing transition.
+    const currentY = nowPlaying.getBoundingClientRect().top;
+    nowPlaying.style.setProperty('--drag-y', Math.max(0, currentY) + 'px');
+    nowPlaying.getBoundingClientRect();
+    nowPlaying.removeAttribute('data-dragging');
     nowPlaying.setAttribute('data-closing', '');
-    setTimeout(() => nowPlaying.close(), 260);
+    clearTimeout(playerCloseTimer);
+    const finish = () => {
+      clearTimeout(playerCloseTimer);
+      if (nowPlaying.open) nowPlaying.close();
+    };
+    nowPlaying.addEventListener('transitionend', (event) => {
+      if (event.target === nowPlaying && event.propertyName === 'transform' &&
+          nowPlaying.hasAttribute('data-closing')) finish();
+    }, { once: true });
+    playerCloseTimer = setTimeout(finish, 340);
   }
 
   function setupPlayerSwipe() {
     let start = null;
     let distance = 0;
+    let lastY = 0;
 
     nowPlaying.addEventListener('touchstart', (event) => {
-      if (event.touches.length !== 1 || nowPlaying.scrollTop > 0 ||
-        event.target.closest('button, input') || nowPlaying.hasAttribute('data-closing')) return;
+      if (!nowPlaying.open || event.touches.length !== 1 || nowPlaying.scrollTop > 0 ||
+          event.target.closest('button, input, a, [data-no-swipe]') ||
+          nowPlaying.hasAttribute('data-closing')) return;
       const touch = event.touches[0];
-      start = { x: touch.clientX, y: touch.clientY };
+      start = { x: touch.clientX, y: touch.clientY, time: performance.now(), locked: false };
+      distance = 0;
     }, { passive: true });
 
     nowPlaying.addEventListener('touchmove', (event) => {
       if (!start || event.touches.length !== 1) return;
       const touch = event.touches[0];
-      const vertical = touch.clientY - start.y;
-      if (vertical <= 0 || vertical < Math.abs(touch.clientX - start.x)) return;
+      const dy = touch.clientY - start.y;
+      const dx = Math.abs(touch.clientX - start.x);
+      if (!start.locked) {
+        if (Math.max(Math.abs(dy), dx) < 10) return;
+        if (dy <= 0 || dy < dx * 1.25 || nowPlaying.scrollTop > 0) {
+          start = null;
+          return;
+        }
+        start.locked = true;
+        nowPlaying.setAttribute('data-dragging', '');
+      }
       if (event.cancelable) event.preventDefault();
-      distance = vertical;
-      nowPlaying.setAttribute('data-dragging', '');
-      nowPlaying.style.setProperty('--drag-y', distance + 'px');
+      distance = Math.max(0, dy);
+      lastY = distance;
+      if (!playerGestureFrame) {
+        playerGestureFrame = requestAnimationFrame(() => {
+          playerGestureFrame = 0;
+          nowPlaying.style.setProperty('--drag-y', Math.min(lastY, window.innerHeight) + 'px');
+        });
+      }
     }, { passive: false });
 
     function finishSwipe(eligible) {
-      const dismiss = eligible && distance >= 82;
+      if (!start) return;
+      const elapsed = Math.max(1, performance.now() - start.time);
+      const dismiss = eligible && start.locked &&
+        (distance >= Math.min(120, window.innerHeight * 0.18) ||
+         (distance >= 40 && distance / elapsed > 0.5));
       start = null;
       distance = 0;
-      nowPlaying.removeAttribute('data-dragging');
-      if (dismiss) closePlayer();
-      else nowPlaying.style.removeProperty('--drag-y');
+      if (dismiss) {
+        if (playerGestureFrame) {
+          cancelAnimationFrame(playerGestureFrame);
+          playerGestureFrame = 0;
+          nowPlaying.style.setProperty('--drag-y', Math.min(lastY, window.innerHeight) + 'px');
+        }
+        closePlayer();
+      } else {
+        cancelAnimationFrame(playerGestureFrame);
+        playerGestureFrame = 0;
+        nowPlaying.removeAttribute('data-dragging');
+        nowPlaying.style.removeProperty('--drag-y');
+      }
     }
-    nowPlaying.addEventListener('touchend', () => finishSwipe(true));
+    nowPlaying.addEventListener('touchend', (event) => {
+      if (!event.touches.length) finishSwipe(true);
+    });
     nowPlaying.addEventListener('touchcancel', () => finishSwipe(false));
   }
 
+  function setupMiniPlayerSwipe() {
+    const mini = el('open-player');
+    let start = null;
+    mini.addEventListener('touchstart', (event) => {
+      if (event.touches.length !== 1) return;
+      const t = event.touches[0];
+      start = { x: t.clientX, y: t.clientY };
+    }, { passive: true });
+    mini.addEventListener('touchend', (event) => {
+      if (!start || event.touches.length || !event.changedTouches.length) return;
+      const t = event.changedTouches[0];
+      const dy = start.y - t.clientY;
+      if (dy > 55 && dy > Math.abs(t.clientX - start.x) * 1.25 && !nowPlaying.open) {
+        nowPlaying.showModal();
+      }
+      start = null;
+    }, { passive: true });
+    mini.addEventListener('touchcancel', () => { start = null; });
+  }
 
   // Read embedded ID3 cover art from local MP3, without external libraries.
   async function localCover(file, track) {
@@ -1567,10 +1646,12 @@ body {
     closePlayer();
   });
   nowPlaying.addEventListener('close', () => {
+    clearTimeout(playerCloseTimer);
     nowPlaying.removeAttribute('data-closing');
-    nowPlaying.style.removeProperty('--drag-y');
+    resetPlayerGesture();
   });
   setupPlayerSwipe();
+  setupMiniPlayerSwipe();
 
   for (const heart of playerHearts) {
     heart.addEventListener('click', () => {
