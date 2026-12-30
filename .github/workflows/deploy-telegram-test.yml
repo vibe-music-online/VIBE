@@ -2,7 +2,7 @@ name: VIBE Telegram test worker
 on:
   push:
     branches: [http-player-test]
-    paths: ['.github/workflows/deploy-telegram-test.yml']
+    paths: ['.github/workflows/deploy-telegram-test.yml', 'telegram-worker.js']
   workflow_dispatch:
     inputs:
       deploy:
