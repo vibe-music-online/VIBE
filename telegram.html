@@ -349,7 +349,10 @@ async function select(t,remember,autoplay=true,fresh=false){
  if(fresh){audioCache.delete(String(t.id));audioPending.delete(String(t.id));invalidateStreamTicket(t.id);}playbackInfo='';
  clearTimeout(prefetchTimer);
  controller?.abort();controller=new AbortController();
- audio.pause();audio.removeAttribute('src');audio.load();if(objectUrl){URL.revokeObjectURL(objectUrl);objectUrl=null;}
+ audio.pause();audio.removeAttribute('src');audio.load();
+ clearTimeout(nativeSeekTimer);nativeSeekTimer=null;nativePendingSeek=null;nativeSeekInFlight=null;nativeLastPosition=0;
+ if(navigator.mediaSession?.setPositionState){try{navigator.mediaSession.setPositionState();}catch(e){nativeLog('position reset '+e);}}
+ if(objectUrl){URL.revokeObjectURL(objectUrl);objectUrl=null;}
  if(!covers.has(t.id)){paint(el('miniArt'),null);paint(el('fullArt'),null);}if(coverUrl){URL.revokeObjectURL(coverUrl);coverUrl=null;}current.textContent=t.title||'Без названия';artist.textContent=t.artist||'Telegram';el('fullTitle').textContent=current.textContent;el('fullArtist').textContent=artist.textContent;setCover(t.id,covers.get(t.id)||null);if(!covers.has(t.id))retryArt(t);playerStatus.textContent=autoplay?(cachedAudio(t.id)?'':'Загружаем трек…'):'';buttons();if(!autoplay)return;
  try{
   // Progressive MSE disabled: use the stable full-file playback path.
@@ -463,7 +466,8 @@ if('mediaSession' in navigator){
   }
   nativeLog('controls bound after playing; mode='+nativeDebug.mode);
  }
- audio.addEventListener('playing',bindNativeControls);
+ // Register once per page, not on every playing event.
+ bindNativeControls();
  for(const ev of ['play','playing','pause','ratechange','seeking'])audio.addEventListener(ev,()=>{try{navigator.mediaSession.playbackState=audio.paused?'paused':'playing';}catch(e){nativeLog('playbackState '+e);}nativePosition(true);});
  for(const ev of ['loadedmetadata','durationchange','canplay','progress','canplaythrough'])audio.addEventListener(ev,()=>{nativeApplySeek();nativePosition(true);});
  audio.addEventListener('seeked',()=>{nativeLog('seeked '+audio.currentTime.toFixed(1));if(nativePendingSeek&&nativePendingSeek.track===serial&&Math.abs(audio.currentTime-Math.min(audio.duration,nativePendingSeek.value))<0.5)nativeFinishSeek('seeked');else if(nativePendingSeek){nativeLog('seeked away from target '+nativePendingSeek.value);}else nativePosition(true);});
