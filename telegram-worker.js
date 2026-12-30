@@ -81,6 +81,61 @@ export default {async fetch(req,env){
  const upstream=await fetch(url.toString(),{signal:AbortSignal.timeout(8000)});if(!upstream.ok||!upstream.headers.get('content-type')?.startsWith('image/'))return json({error:'Image unavailable'},502);
  return new Response(upstream.body,{headers:{'Content-Type':upstream.headers.get('content-type'),'Access-Control-Allow-Origin':'*','Cache-Control':'private, max-age=3600'}});
  }
+ // Short-lived, owner- and track-bound capability for native media GET/HEAD.
+ if(u.pathname==='/stream-ticket'&&req.method==='POST'){
+  const owner=await identity(req.headers.get('X-Telegram-Init-Data')||'',env.BOT_TOKEN);if(owner!==env.OWNER_ID)return json({error:'Forbidden'},403);
+  const b=await req.json();if(typeof b.id!=='string'||!/^\d+$/.test(b.id))return json({error:'Invalid ID'},400);
+  const track=await env.DB.prepare('SELECT file_id FROM tracks WHERE owner=? AND id=?').bind(owner,b.id).first();if(!track)return json({error:'Not found'},404);
+  const exp=Math.floor(Date.now()/1000)+7200;const msg=owner+':'+b.id+':'+exp;const sig=[...await hmac(enc.encode(env.WEBHOOK_SECRET),msg)].map(x=>x.toString(16).padStart(2,'0')).join('');
+  return json({url:u.origin+'/stream/'+b.id+'?e='+exp+'&s='+sig,expires:exp});
+ }
+ if(/^\/stream\/\d+$/.test(u.pathname)&&['GET','HEAD'].includes(req.method)){
+  const trackId=u.pathname.split('/')[2],exp=Number(u.searchParams.get('e')),sig=u.searchParams.get('s')||'',now=Math.floor(Date.now()/1000);
+  if(!Number.isSafeInteger(exp)||exp<=now||exp>now+7200||!/^[a-f0-9]{64}$/.test(sig))return json({error:'Expired or invalid'},403);
+  const expected=await hmac(enc.encode(env.WEBHOOK_SECRET),env.OWNER_ID+':'+trackId+':'+exp);if(!equal(Uint8Array.from(sig.match(/../g),x=>parseInt(x,16)),expected))return json({error:'Forbidden'},403);
+  const track=await env.DB.prepare('SELECT file_id FROM tracks WHERE owner=? AND id=?').bind(env.OWNER_ID,trackId).first();if(!track)return json({error:'Not found'},404);
+  const file=await tg(env.BOT_TOKEN,'getFile',{file_id:track.file_id});const path=file.file_path;if(!path||path.split('/').includes('..'))throw Error('file');
+  const range=req.headers.get('Range');
+  const size=Number(file.file_size);
+  if(!Number.isSafeInteger(size)||size<=0)return json({error:'Missing size'},502);
+  const base={'Content-Type':'application/octet-stream','Cache-Control':'no-store','Access-Control-Allow-Origin':'*','Access-Control-Expose-Headers':'Accept-Ranges, Content-Range, Content-Length','Accept-Ranges':'bytes','X-Content-Type-Options':'nosniff'};
+  if(req.method==='HEAD')return new Response(null,{status:200,headers:{...base,'Content-Length':String(size)}});
+  let start=0,end=size-1;
+  if(range){
+   const m=/^bytes=(\d+)-(\d*)$/.exec(range);
+   if(!m)return new Response(null,{status:416,headers:{...base,'Content-Range':'bytes */'+size}});
+   start=Number(m[1]);end=m[2]?Math.min(Number(m[2]),size-1):size-1;
+   if(!Number.isSafeInteger(start)||!Number.isSafeInteger(end)||start>=size||end<start)return new Response(null,{status:416,headers:{...base,'Content-Range':'bytes */'+size}});
+  }
+  const upstream=await fetch('https://api.telegram.org/file/bot'+env.BOT_TOKEN+'/'+path,{headers:range?{Range:range}:{}});
+  if(!upstream.ok)throw Error('file');
+  const length=end-start+1;
+  if(!range)return new Response(upstream.body,{status:200,headers:{...base,'Content-Type':upstream.headers.get('Content-Type')||base['Content-Type'],'Content-Length':String(size)}});
+  const headers={...base,'Content-Type':upstream.headers.get('Content-Type')||base['Content-Type'],'Content-Length':String(length),'Content-Range':'bytes '+start+'-'+end+'/'+size};
+  if(upstream.status===206){
+   if(upstream.headers.get('Content-Range')!==headers['Content-Range']){await upstream.body?.cancel();throw Error('Invalid upstream range');}
+   return new Response(upstream.body,{status:206,headers});
+  }
+  if(upstream.status!==200||!upstream.body)throw Error('Range unavailable');
+  const reader=upstream.body.getReader();let position=0,remaining=length;
+  const body=new ReadableStream({
+   async pull(controller){
+    try{
+     while(remaining>0){
+      const {done,value}=await reader.read();
+      if(done){controller.error(new Error('Truncated upstream'));return;}
+      const from=Math.max(0,start-position),to=Math.min(value.byteLength,start+length-position);
+      position+=value.byteLength;
+      if(to>from){const chunk=value.subarray(from,to);remaining-=chunk.byteLength;controller.enqueue(chunk);}
+      if(remaining===0){controller.close();await reader.cancel();return;}
+      if(to>from)return;
+     }
+    }catch(e){controller.error(e);}
+   },
+   cancel(reason){return reader.cancel(reason);}
+  });
+  return new Response(body,{status:206,headers});
+ }
  if(!['/library','/file','/art','/delete'].includes(u.pathname)||req.method!=='POST')return json({error:'Not found'},404);
  const id=await identity(req.headers.get('X-Telegram-Init-Data')||'',env.BOT_TOKEN);
  if(id!==env.OWNER_ID)return json({error:'Forbidden'},403);
