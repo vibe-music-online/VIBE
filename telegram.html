@@ -400,7 +400,7 @@ function nativePosition(force=false){
  if(!Number.isFinite(d)||d<=0||!Number.isFinite(p))return;
  // Do not publish the old playback position while an iOS scrub is pending.
  if(nativePendingSeek&&nativePendingSeek.track===serial)return;
- try{navigator.mediaSession.setPositionState({duration:d,playbackRate:audio.playbackRate>0?audio.playbackRate:1,position:Math.max(0,Math.min(d,p))});nativeLastPosition=now;}catch(e){nativeLog('position error '+e);}
+ try{navigator.mediaSession.setPositionState({duration:d,playbackRate:audio.playbackRate>0?audio.playbackRate:1,position:Math.max(0,Math.min(d,p))});nativeLastPosition=now;if(nativeDebug.positionTrack!==serial){nativeDebug.positionTrack=serial;nativeLog('position published track='+serial+' duration='+d.toFixed(1)+' rate='+audio.playbackRate);}}catch(e){nativeLog('position error '+e);}
 }
 let nativeSeekTimer=null;
 function nativeFinishSeek(reason){
@@ -466,8 +466,9 @@ if('mediaSession' in navigator){
   }
   nativeLog('controls bound; mode='+nativeDebug.mode+'; seek handlers enabled');
  }
- // Register once per page, not on every playing event.
+ // Rebind when a new track actually starts; WebKit may rebuild Now Playing controls.
  bindNativeControls();
+ audio.addEventListener('playing',()=>{bindNativeControls();nativeLog('playing track='+serial);});
  for(const ev of ['play','playing','pause','ratechange','seeking'])audio.addEventListener(ev,()=>{try{navigator.mediaSession.playbackState=audio.paused?'paused':'playing';}catch(e){nativeLog('playbackState '+e);}nativePosition(true);});
  for(const ev of ['loadedmetadata','durationchange','canplay','progress','canplaythrough'])audio.addEventListener(ev,()=>{nativeApplySeek();nativePosition(true);});
  audio.addEventListener('seeked',()=>{nativeLog('seeked '+audio.currentTime.toFixed(1));if(nativePendingSeek&&nativePendingSeek.track===serial&&Math.abs(audio.currentTime-Math.min(audio.duration,nativePendingSeek.value))<0.5)nativeFinishSeek('seeked');else if(nativePendingSeek){nativeLog('seeked away from target '+nativePendingSeek.value);}else nativePosition(true);});
