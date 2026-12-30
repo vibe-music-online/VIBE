@@ -571,25 +571,4 @@ html body #full.full.open #closeFull{
  color:#fff!important;line-height:1!important;
  z-index:10001!important;pointer-events:auto!important;
 }
-</style><style id="vibe-swipe-sheet-v2">
-html body #full.full.open{touch-action:none!important;overscroll-behavior:contain!important;will-change:transform}
-html body #full.full.open #fullArt,html body #full.full.open #fullArt *{touch-action:none!important;user-select:none!important;-webkit-user-select:none!important;-webkit-touch-callout:none!important;pointer-events:none!important}
-html body #full.vibe-sheet-settle{transition:transform 300ms cubic-bezier(.22,.75,.2,1)!important}
-</style><script>
-(()=>{const f=document.getElementById('full'),art=document.getElementById('fullArt'),close=document.getElementById('closeFull'),tg=window.Telegram?.WebApp;
-let g=null,timer=0;
-function disable(){try{tg?.disableVerticalSwipes?.();tg?.expand?.();}catch(e){}}
-function clear(){clearTimeout(timer);f.classList.remove('vibe-sheet-settle');f.style.removeProperty('transform');g=null;}
-function finish(hide){clearTimeout(timer);g=null;f.classList.add('vibe-sheet-settle');f.style.transform=hide?'translate3d(0,100%,0)':'translate3d(0,0,0)';timer=setTimeout(()=>{if(hide&&f.classList.contains('open'))close.click();clear();},310);}
-function inside(t){const r=art.getBoundingClientRect();return t.clientX>=r.left&&t.clientX<=r.right&&t.clientY>=r.top&&t.clientY<=r.bottom;}
-function start(e){if(!f.classList.contains('open')||e.touches.length!==1||!inside(e.touches[0]))return;clear();const t=e.touches[0];g={id:t.identifier,x:t.clientX,y:t.clientY,d:0,locked:false,time:performance.now()};disable();}
-function move(e){if(!g)return;const t=Array.from(e.touches).find(t=>t.identifier===g.id);if(!t)return;const dy=t.clientY-g.y,dx=t.clientX-g.x;if(!g.locked&&dy>6&&dy>Math.abs(dx))g.locked=true;if(!g.locked)return;e.preventDefault();e.stopImmediatePropagation();g.d=Math.max(0,dy);f.style.transform='translate3d(0,'+g.d+'px,0)';}
-function end(e){if(!g)return;if(!g.locked){clear();return;}e.preventDefault();e.stopImmediatePropagation();const d=g.d,v=d/Math.max(1,performance.now()-g.time);finish(d>Math.min(120,innerHeight*.18)||(d>45&&v>.5));}
-function cancel(){if(g?.locked)finish(false);else clear();}
-document.addEventListener('touchstart',start,{capture:true,passive:true});document.addEventListener('touchmove',move,{capture:true,passive:false});document.addEventListener('touchend',end,{capture:true,passive:false});document.addEventListener('touchcancel',cancel,{capture:true,passive:true});
-art.addEventListener('dragstart',e=>e.preventDefault());
-new MutationObserver(()=>{if(f.classList.contains('open'))disable();else clear();}).observe(f,{attributes:true,attributeFilter:['class']});
-disable();tg?.onEvent?.('activated',disable);
-document.title='VIBE · swipe v2';
-})();
-</script><style>body:not(.vibe-full-active) .player{visibility:visible!important;display:block!important;opacity:1!important;z-index:9!important;pointer-events:auto!important}body.vibe-full-active .player{visibility:hidden!important;pointer-events:none!important}</style></body></html>
+</style><style>body:not(.vibe-full-active) .player{visibility:visible!important;display:block!important;opacity:1!important;z-index:9!important;pointer-events:auto!important}body.vibe-full-active .player{visibility:hidden!important;pointer-events:none!important}</style></body></html>
