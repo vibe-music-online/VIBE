@@ -1431,14 +1431,7 @@ body {
     const { duration, currentTime, playbackRate } = audio;
     try {
       if (Number.isFinite(duration) && duration > 0) {
-        const position = Math.max(0, Math.min(duration, Number.isFinite(currentTime) ? currentTime : 0));
-        const rate = audio.paused || audio.ended ? 0 : (Number.isFinite(playbackRate) && playbackRate > 0 ? playbackRate : 1);
-        try {
-          mediaSession.setPositionState({ duration, position, playbackRate: rate });
-        } catch {
-          // Older WebViews may reject a zero playback rate.
-          mediaSession.setPositionState({ duration, position, playbackRate: playbackRate > 0 ? playbackRate : 1 });
-        }
+        mediaSession.setPositionState({ duration, position: Math.min(duration, currentTime), playbackRate });
       } else {
         mediaSession.setPositionState();
       }
@@ -1713,15 +1706,6 @@ body {
   for (const event of ['loadedmetadata', 'durationchange', 'seeked', 'ratechange']) {
     audio.addEventListener(event, updateMediaPosition);
   }
-  // Refresh system controls when iOS returns the embedded player to the foreground.
-  document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible') {
-      updateTransport();
-      updateMediaPosition();
-    }
-  });
-  audio.addEventListener('seeking', updateMediaPosition);
-
   audio.addEventListener('playing', () => {
     clearTimeout(playbackTimeout);
     playbackFailed = false;
