@@ -383,7 +383,7 @@ audio.addEventListener('play',buttons);audio.addEventListener('pause',buttons);
 audio.addEventListener('ended',()=>{if(repeat===2&&selected)select(selected,false);else step(1,true);});
 audio.addEventListener('error',()=>{if(audio.src&&audio.error){playbackFailed=true;playerStatus.textContent='Ошибка воспроизведения (код '+audio.error.code+'). '+(playbackInfo?playbackInfo+'. ':'')+'Нажми ▶ для повторной загрузки.';}});
 // Native iOS / Telegram lock-screen integration. Feature guarded.
-let nativeArtTicket=0,nativeLastPosition=0;
+let nativeArtTicket=0,nativeLastPosition=0,nativeLastBucket=-1;
 function nativeMetadata(id,src){
  if(!('mediaSession' in navigator)||typeof MediaMetadata==='undefined'||!selected||String(selected.id)!==String(id))return;
  const t=selected, ticket=++nativeArtTicket, title=t.title||'Без названия',artist=t.artist||'Telegram';
@@ -395,11 +395,11 @@ function nativeMetadata(id,src){
 let nativePendingSeek=null,nativeSeekInFlight=null,nativeSeekSerial=0;
 function nativePosition(force=false){
  if(!('mediaSession' in navigator)||!navigator.mediaSession.setPositionState)return;
- const now=Date.now();if(!force&&now-nativeLastPosition<1000)return;
+ const now=Date.now();const bucket=Math.floor(audio.currentTime/5);if(!force&&bucket===nativeLastBucket)return;
  const d=audio.duration,p=audio.currentTime;
  if(!Number.isFinite(d)||d<=0||!Number.isFinite(p))return;
  // Keep native duration and position available even while WebKit is seeking.
- try{navigator.mediaSession.setPositionState({duration:d,playbackRate:audio.playbackRate>0?audio.playbackRate:1,position:Math.max(0,Math.min(d,p))});nativeLastPosition=now;}catch(e){nativeLog('position error '+e);}
+ try{navigator.mediaSession.setPositionState({duration:d,playbackRate:audio.playbackRate>0?audio.playbackRate:1,position:Math.max(0,Math.min(d,p))});nativeLastPosition=now;nativeLastBucket=Math.floor(p/5);}catch(e){nativeLog('position error '+e);}
 }
 let nativeSeekTimer=null;
 function nativeFinishSeek(reason){
@@ -445,7 +445,7 @@ function nativeSeek(value){
 function nativeStep(direction){
  if(!tracks.length)return;
  clearTimeout(nativeSeekTimer);nativeSeekTimer=null;nativePendingSeek=null;nativeSeekInFlight=null;
- step(direction);nativeLastPosition=0;
+ step(direction);nativeLastPosition=0;nativeLastBucket=-1;
 }
 if('mediaSession' in navigator){
  const handlers={
@@ -455,9 +455,18 @@ if('mediaSession' in navigator){
  seekforward:null,
  seekto:d=>{nativeLog('seekto event time='+d.seekTime+' fast='+d.fastSeek+' current='+audio.currentTime+' ready='+audio.readyState+' ranges='+audio.seekable.length);if(Number.isFinite(d.seekTime))nativeSeek(d.seekTime);console.debug('[VIBE] seekto',d.seekTime,audio.currentTime);}
  };
- audio.addEventListener('playing',()=>{for(const name of ['seekbackward','seekforward','previoustrack','nexttrack','seekto'])try{const fn=nativeDebug.mode==='browser'&&['seekto','seekforward','seekbackward'].includes(name)?null:handlers[name];navigator.mediaSession.setActionHandler(name,fn);nativeDebug.actions[name]=nativeDebug.mode==='browser'&&['seekto','seekforward','seekbackward'].includes(name)?'browser':'registered';}catch(e){nativeLog(name+' rebind failed '+e);}});
- nativeDebug.handlers=handlers;for(const [name,fn] of Object.entries(handlers))try{navigator.mediaSession.setActionHandler(name,fn);nativeDebug.actions[name]='registered';}catch(e){nativeDebug.actions[name]=String(e);nativeLog(name+' failed '+e);}
- for(const ev of ['play','playing','pause','ratechange','seeking'])audio.addEventListener(ev,()=>{try{navigator.mediaSession.playbackState=audio.paused?'paused':'playing';}catch(e){}nativePosition(true);});
+ nativeDebug.handlers=handlers;
+ // Match the previously tested minimal player: register native controls only after playing.
+ function bindNativeControls(){
+  for(const name of ['play','pause','seekbackward','seekforward','previoustrack','nexttrack','seekto']){
+   const fn=nativeDebug.mode==='browser'&&['seekto','seekforward','seekbackward'].includes(name)?null:handlers[name];
+   try{navigator.mediaSession.setActionHandler(name,fn);nativeDebug.actions[name]=nativeDebug.mode==='browser'&&['seekto','seekforward','seekbackward'].includes(name)?'browser':'registered';}
+   catch(e){nativeDebug.actions[name]=String(e);nativeLog(name+' failed '+e);}
+  }
+  nativeLog('controls bound after playing; mode='+nativeDebug.mode);
+ }
+ audio.addEventListener('playing',bindNativeControls);
+ for(const ev of ['play','playing','pause','ratechange','seeking'])audio.addEventListener(ev,()=>{try{navigator.mediaSession.playbackState=audio.paused?'paused':'playing';}catch(e){nativeLog('playbackState '+e);}nativePosition(true);});
  for(const ev of ['loadedmetadata','durationchange','canplay','progress','canplaythrough'])audio.addEventListener(ev,()=>{nativeApplySeek();nativePosition(true);});
  audio.addEventListener('seeked',()=>{nativeLog('seeked '+audio.currentTime.toFixed(1));if(nativePendingSeek&&nativePendingSeek.track===serial&&Math.abs(audio.currentTime-Math.min(audio.duration,nativePendingSeek.value))<0.5)nativeFinishSeek('seeked');else if(nativePendingSeek){nativeLog('seeked away from target '+nativePendingSeek.value);}else nativePosition(true);});
  audio.addEventListener('timeupdate',()=>{if(nativePendingSeek?.track===serial&&!audio.seeking&&Math.abs(audio.currentTime-nativePendingSeek.value)<0.5)nativeFinishSeek('timeupdate confirmed');else nativePosition();});document.addEventListener('visibilitychange',()=>{nativeLog('visibility '+document.visibilityState);nativePosition(true);});
