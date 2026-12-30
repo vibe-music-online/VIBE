@@ -261,7 +261,7 @@ document.querySelector('main').insertBefore(diagButton,document.getElementById('
 document.body.append(diagPanel);
 const fullDiag=diagButton.cloneNode(true);fullDiag.textContent='🔍';fullDiag.setAttribute('aria-label','Диагностика обложек');fullDiag.style.cssText='position:absolute;z-index:8;top:calc(65px + env(safe-area-inset-top));right:20px;width:44px;height:44px;display:grid;place-items:center;border:1px solid #65adff88;border-radius:50%;background:#17263d;color:white;font-size:20px';document.getElementById('full').append(fullDiag);
 diagButton.style.display='none';fullDiag.style.cssText='position:fixed;z-index:2147483646;top:calc(env(safe-area-inset-top,0px) + 115px);right:18px;width:auto;min-width:110px;height:44px;display:none;align-items:center;justify-content:center;padding:0 12px;border:1px solid #65adff;border-radius:22px;background:#17263d;color:white;font-size:13px;pointer-events:auto;touch-action:manipulation';fullDiag.textContent='Диагностика';new MutationObserver(()=>{fullDiag.style.display=document.getElementById('full').classList.contains('open')?'flex':'none';}).observe(document.getElementById('full'),{attributes:true,attributeFilter:['class']});el('fullTitle').addEventListener('click',openDiag);function openDiag(e){e?.stopPropagation();diagPanel.hidden=false;diagPanel.style.zIndex='2147483647';showDiag();}diagButton.onclick=openDiag;fullDiag.onclick=openDiag;fullDiag.addEventListener('touchend',e=>{e.preventDefault();openDiag(e);},{passive:false});diagClose.onclick=()=>{diagPanel.hidden=true;};
-function showDiag(lines){if(!lines)lines=selected?(artDebug.get(String(selected.id))||[]):[];const t=selected||tracks[0];diagOut.textContent=['VIBE TEST · HTTPS MINIMAL 004','Песен: '+tracks.length,'Картинок в памяти: '+covers.size,'Библиотека тегов: '+(window.jsmediatags?'загружена':'не загружена'),t?'Трек: '+(t.title||'Без названия'):'Выбери песню',t?'Telegram сообщает о картинке: '+(t.has_cover?'да':'нет'):'',...lines].filter(Boolean).join('\n');}
+function showDiag(lines){if(!lines)lines=selected?(artDebug.get(String(selected.id))||[]):[];const t=selected||tracks[0];diagOut.textContent=['VIBE TEST · HTTPS MINIMAL 005','Песен: '+tracks.length,'Картинок в памяти: '+covers.size,'Библиотека тегов: '+(window.jsmediatags?'загружена':'не загружена'),t?'Трек: '+(t.title||'Без названия'):'Выбери песню',t?'Telegram сообщает о картинке: '+(t.has_cover?'да':'нет'):'',...lines].filter(Boolean).join('\n');}
 diagRun.onclick=async()=>{diagRun.disabled=true;const lines=[];const log=x=>{lines.push(x);showDiag(lines);};try{const t=selected||tracks[0];if(!t){log('Нет треков для проверки');return;}log('Загружаем обработчик тегов…');const ok=await loadTags();log(ok?'Обработчик доступен':'Ошибка загрузки обработчика (CDN/сеть)');log('Проверяем ответ сервера обложек…');try{const response=await request('/art',{id:t.id});const b=await response.blob();log('Сервер обложек: HTTP '+response.status+', '+(b.type||'тип неизвестен')+', '+b.size+' байт');if(b.type.startsWith('image/')&&b.size){const img=new Image(),url=URL.createObjectURL(b);try{const valid=await new Promise(resolve=>{img.onload=()=>resolve(true);img.onerror=()=>resolve(false);img.src=url;});log(valid?'Картинка успешно декодирована':'Браузер не смог открыть картинку');if(valid&&!covers.has(t.id)){const u=rememberCover(t.id,b);setCover(t.id,u);}}finally{URL.revokeObjectURL(url);}}}catch(e){log('Сервер обложек: '+e.message);}log('Проверяем внешний поиск обложек…');try{const term=((t.artist||'')+' - '+(t.title||'')).slice(0,180);const res=await request('/cover-search',{term});const data=await res.json();log('Внешний поиск /cover-search: HTTP '+res.status+', результатов: '+(data.results||[]).length);const first=(data.results||[]).find(x=>x.artworkUrl100);if(first){log('Первая находка: '+first.artistName+' — '+first.trackName);const image=await request('/cover-image',{url:first.artworkUrl100});const b=await image.blob();log('Загрузка внешней картинки: '+b.type+', '+b.size+' байт');}}catch(e){log('Внешний поиск: '+e.message);}log('Проверяем аудиофайл…');const blob=await getAudio(t.id);const probe=await audioProbe(blob);log('Аудио: '+blob.size+' байт, '+(blob.type||'тип неизвестен'));log('Сборка: '+VIBE_AUDIO_BUILD);log('Формат: '+probe.format);log('Первые байты: '+probe.hex);log('Поддержка: '+probe.support);if(!ok)return;log('Читаем встроенные теги…');await new Promise(resolve=>{let done=false;const finish=()=>{if(!done){done=true;resolve();}};const timer=setTimeout(()=>{log('Теги: таймаут 15 секунд');finish();},15000);try{window.jsmediatags.read(blob,{onSuccess:tag=>{clearTimeout(timer);const p=tag?.tags?.picture;log('Теги прочитаны');if(!p?.data?.length){log('Встроенная обложка не найдена');}else{log('Встроенная картинка: '+p.data.length+' байт, '+(p.format||'формат неизвестен'));if(!covers.has(t.id)){const u=rememberCover(t.id,new Blob([new Uint8Array(p.data)],{type:p.format||'image/jpeg'}));setCover(t.id,u);}}finish();},onError:e=>{clearTimeout(timer);log('Ошибка тегов: '+(e?.type||'')+' '+(e?.info||e?.message||'неизвестная'));finish();}});}catch(e){clearTimeout(timer);log('Ошибка чтения: '+e.message);finish();}});}catch(e){log('Ошибка аудио: '+e.message);}finally{diagRun.disabled=false;}};
 const coverQueue=[],coverTried=new Set();let coverWorkers=0;
 // VIBE artwork v2: Telegram/embedded first, then conservative iTunes metadata match.
@@ -382,7 +382,7 @@ audio.addEventListener('play',buttons);audio.addEventListener('pause',buttons);
 audio.addEventListener('ended',()=>{if(repeat===2&&selected)select(selected,false);else step(1,true);});
 audio.addEventListener('error',()=>{if(audio.src&&audio.error){playbackFailed=true;playerStatus.textContent='Ошибка воспроизведения (код '+audio.error.code+'). '+(playbackInfo?playbackInfo+'. ':'')+'Нажми ▶ для повторной загрузки.';}});
 // Native iOS / Telegram lock-screen integration. Feature guarded.
-let nativeArtTicket=0,nativeLastPosition=0;
+let nativeArtTicket=0;
 function nativeMetadata(id,src){
  if(!('mediaSession' in navigator)||typeof MediaMetadata==='undefined'||!selected||String(selected.id)!==String(id))return;
  const t=selected, ticket=++nativeArtTicket, title=t.title||'Без названия',artist=t.artist||'Telegram';
@@ -390,88 +390,24 @@ function nativeMetadata(id,src){
  if(!src)return;
  fetch(src).then(r=>r.blob()).then(b=>{if(ticket!==nativeArtTicket||!selected||String(selected.id)!==String(id)||!b.type.startsWith('image/'))return;try{navigator.mediaSession.metadata=new MediaMetadata({title,artist,album:'VIBE',artwork:[{src,type:b.type}]});}catch(e){}}).catch(()=>{});
 }
-// Lock-screen timeline: retain pending seeks until metadata and a seekable range exist.
-let nativePendingSeek=null,nativeSeekInFlight=null,nativeSeekSerial=0;
-function nativePosition(force=false){
- if(!('mediaSession' in navigator)||!navigator.mediaSession.setPositionState)return;
- if(nativeDebug.mode==='native')return; // Let the HTMLAudioElement own Now Playing position.
- const now=Date.now();if(!force&&now-nativeLastPosition<1000)return;
- const d=audio.duration,p=audio.currentTime;
- if(!Number.isFinite(d)||d<=0||!Number.isFinite(p))return;
- // Do not publish the old playback position while an iOS scrub is pending.
- if(nativePendingSeek&&nativePendingSeek.track===serial)return;
- try{navigator.mediaSession.setPositionState({duration:d,playbackRate:audio.playbackRate>0?audio.playbackRate:1,position:Math.max(0,Math.min(d,p))});nativeLastPosition=now;}catch(e){nativeLog('position error '+e);}
+// Verified standalone Minimal Seek lifecycle.
+function nativePosition(){
+ if(!('mediaSession' in navigator)||typeof navigator.mediaSession.setPositionState!=='function'||!Number.isFinite(audio.duration)||audio.duration<=0)return;
+ try{navigator.mediaSession.setPositionState({duration:audio.duration,playbackRate:audio.playbackRate,position:Math.max(0,Math.min(audio.duration,audio.currentTime))});}catch(e){nativeLog('position error '+e.message);}
 }
-let nativeSeekTimer=null;
-function nativeFinishSeek(reason){
- const req=nativePendingSeek;clearTimeout(nativeSeekTimer);nativeSeekTimer=null;nativePendingSeek=null;nativeSeekInFlight=null;
- nativeLog('seek '+reason+' target='+req?.value+' actual='+audio.currentTime);nativePosition(true);
-}
-function nativeApplySeek(){
- const req=nativePendingSeek;if(!req||req.track!==serial||!Number.isFinite(audio.duration)||audio.duration<=0)return;
- const target=Math.max(0,Math.min(audio.duration,req.value));
- if(nativeSeekInFlight===req.id)return;
- try{
-  nativeSeekInFlight=req.id;
-  // Try the native assignment directly; some WebKit versions expose ranges late.
-  audio.currentTime=target;
-  nativeLog('apply target='+target+' actual='+audio.currentTime+' ready='+audio.readyState+' ranges='+audio.seekable.length);
-  if(!audio.seeking&&Math.abs(audio.currentTime-target)<0.25){nativeFinishSeek('immediate');return;}
- }catch(e){nativeLog('seek assignment error '+e);}
- clearTimeout(nativeSeekTimer);
- nativeSeekTimer=setTimeout(()=>{
-  if(nativePendingSeek?.id!==req.id||req.track!==serial)return;
-  if(Math.abs(audio.currentTime-target)<0.25){nativeFinishSeek('confirmed');return;}
-  if((req.retries||0)<1){
-   req.retries=1;nativeSeekInFlight=null;
-   try{if(typeof audio.fastSeek==='function'){nativeSeekInFlight=req.id;audio.fastSeek(target);nativeLog('fastSeek retry '+target);}}catch(e){nativeLog('fastSeek error '+e);}
-   nativeSeekTimer=setTimeout(()=>{if(nativePendingSeek?.id!==req.id)return;if(Math.abs(audio.currentTime-target)<0.5)nativeFinishSeek('retry confirmed');else nativeFinishSeek('unconfirmed after retry');},1800);
-  }else nativeFinishSeek('unconfirmed');
- },1800);
-}
-function nativeSeek(value){
- if(!Number.isFinite(value)||!selected)return;
- nativeLog('seek command '+value+' track='+serial);
- clearTimeout(nativeSeekTimer);nativeSeekTimer=null;
- nativePendingSeek={id:++nativeSeekSerial,value:Math.max(0,value),track:serial,retries:0};nativeSeekInFlight=null;nativeApplySeek();
-}
-function nativeStep(direction){
- if(!tracks.length)return;
- nativePendingSeek=null;nativeSeekInFlight=null;
- step(direction);nativeLastPosition=0;
-}
-if('mediaSession' in navigator){
- const handlers={
- previoustrack:()=>nativeStep(-1),nexttrack:()=>nativeStep(1),
- play:()=>{if(selected)audio.play().catch(()=>{});},pause:()=>audio.pause(),
- seekbackward:d=>nativeSeek(audio.currentTime-(d.seekOffset||10)),
- seekforward:d=>nativeSeek(audio.currentTime+(d.seekOffset||10)),
- seekto:d=>{nativeLog('seekto event time='+d.seekTime+' fast='+d.fastSeek+' current='+audio.currentTime+' ready='+audio.readyState+' ranges='+audio.seekable.length);if(Number.isFinite(d.seekTime))nativeSeek(d.seekTime);console.debug('[VIBE] seekto',d.seekTime,audio.currentTime);}
- };
- nativeDebug.handlers=handlers;nativeDebug.mode='custom';for(const [name,fn] of Object.entries(handlers))try{navigator.mediaSession.setActionHandler(name,fn);nativeDebug.actions[name]=['seekto','seekforward','seekbackward'].includes(name)?'custom':'registered';}catch(e){nativeDebug.actions[name]=String(e);nativeLog(name+' failed '+e);}
- for(const ev of ['play','playing','pause','ratechange'])audio.addEventListener(ev,()=>{try{navigator.mediaSession.playbackState=audio.paused?'paused':'playing';}catch(e){}nativePosition(true);});
- for(const ev of ['loadedmetadata','durationchange','canplay','progress','canplaythrough'])audio.addEventListener(ev,()=>{nativeApplySeek();nativePosition(true);});
- audio.addEventListener('seeked',()=>{nativeLog('seeked '+audio.currentTime.toFixed(1));if(nativePendingSeek&&nativePendingSeek.track===serial&&Math.abs(audio.currentTime-Math.min(audio.duration,nativePendingSeek.value))<0.5)nativeFinishSeek('seeked');else if(!nativePendingSeek)nativePosition(true);});
- audio.addEventListener('seeking',()=>{nativeLastPosition=Date.now();nativeLog('browser seeking '+audio.currentTime);});audio.addEventListener('timeupdate',()=>{if(!audio.seeking)nativePosition();});document.addEventListener('visibilitychange',()=>{nativeLog('visibility '+document.visibilityState);nativePosition(true);});
- nativePosition(true);
-}
-// Match the standalone minimal test's Media Session handlers.
+function nativeStep(direction){if(tracks.length)step(direction);}
 function bindMinimalSeek(){
  if(!('mediaSession' in navigator))return;
  nativeDebug.mode='minimal-exact';
- const handlers={
-  play:()=>audio.play().catch(e=>nativeLog(e.message)),
-  pause:()=>audio.pause(),
-  seekbackward:null,seekforward:null,
-  previoustrack:()=>nativeStep(-1),nexttrack:()=>nativeStep(1),
-  seekto:d=>{nativeLog('minimal seekto received '+d.seekTime);if(Number.isFinite(d.seekTime))try{audio.currentTime=Math.max(0,Math.min(audio.duration,d.seekTime));}catch(e){nativeLog('seek error '+e.message);}}
- };
- for(const [name,fn] of Object.entries(handlers))try{navigator.mediaSession.setActionHandler(name,fn);nativeDebug.actions[name]=fn?'minimal handler':'disabled (minimal)';}catch(e){nativeDebug.actions[name]=String(e);}
- nativeLog('minimal exact seek controls bound');
+ const handlers={play:()=>audio.play().catch(e=>nativeLog(e.message)),pause:()=>audio.pause(),seekbackward:null,seekforward:null,previoustrack:()=>nativeStep(-1),nexttrack:()=>nativeStep(1),seekto:d=>{nativeLog('seekto received');if(!Number.isFinite(d.seekTime))return;nativeLog('SEEK command '+d.seekTime.toFixed(2));try{audio.currentTime=Math.max(0,Math.min(audio.duration,d.seekTime));}catch(e){nativeLog('SEEK error '+e.message);}}};
+ nativeDebug.handlers=handlers;
+ for(const [name,fn] of Object.entries(handlers))try{navigator.mediaSession.setActionHandler(name,fn);nativeDebug.actions[name]=fn?'registered':'disabled';}catch(e){nativeDebug.actions[name]=String(e);}
+ nativeLog('track controls active; ±10 disabled');
 }
 audio.addEventListener('playing',bindMinimalSeek);
-for(const ev of ['loadedmetadata','durationchange','play','pause','seeking','seeked','ended','error'])audio.addEventListener(ev,()=>{try{navigator.mediaSession.playbackState=audio.paused?'paused':'playing';}catch(e){}nativePosition(true);});
-bindMinimalSeek();
+for(const ev of ['loadedmetadata','durationchange','play','pause','seeking','seeked','ended','error'])audio.addEventListener(ev,()=>{nativeLog(ev+' '+audio.currentTime.toFixed(2));try{navigator.mediaSession.playbackState=audio.paused?'paused':'playing';}catch(e){}nativePosition();});
+audio.addEventListener('timeupdate',()=>{if(Math.floor(audio.currentTime)%5===0)nativePosition();});
+document.addEventListener('visibilitychange',()=>nativeLog('visibility '+document.visibilityState));
 buttons();load();clearTimeout(startupWatch);
 })();
 </script><style>
