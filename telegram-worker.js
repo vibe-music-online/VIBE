@@ -50,6 +50,85 @@ async function streamMime(token,file){
  const mime=audioMime(bytes.subarray(0,used));if(!mime)throw Error('Unsupported or unknown audio format');
  return keep(key,mime);
 }
+// Some M4A files keep their index (moov) at the end, and iPhone then waits seconds before it plays.
+// Such a file is streamed with the index moved in front of the sound; its size stays the same.
+const layouts=new Map();
+async function filePart(token,file,from,to){
+ const up=await fetch('https://api.telegram.org/file/bot'+token+'/'+file.file_path,{headers:{Range:'bytes='+from+'-'+to}});
+ if(up.status!==206||up.headers.get('Content-Range')!=='bytes '+from+'-'+to+'/'+file.file_size){await up.body?.cancel();throw Error('Invalid upstream range');}
+ return up;
+}
+// Sound positions inside the index grow by its size. Returns false if the index is not a plain one.
+function shiftIndex(moov,from,to,by){
+ const v=new DataView(moov.buffer,moov.byteOffset,moov.byteLength);let tables=0;
+ const walk=(at,end)=>{
+  while(at<end){
+   if(at+8>end)return false;
+   const n=v.getUint32(at),type=String.fromCharCode(...moov.subarray(at+4,at+8));if(n<8||at+n>end)return false;
+   if(['cmov','mvex'].includes(type))return false;
+   if(['trak','mdia','minf','stbl'].includes(type)){if(!walk(at+8,at+n))return false;}
+   else if(type==='stco'||type==='co64'){
+    const wide=type==='co64'?8:4;if(n<16)return false;const count=v.getUint32(at+12);if(16+count*wide>n)return false;tables++;
+    for(let i=0;i<count;i++){
+     const o=at+16+i*wide,value=wide===8?Number(v.getBigUint64(o)):v.getUint32(o);
+     if(value<from||value>=to)return false;
+     if(wide===8)v.setBigUint64(o,BigInt(value+by));else v.setUint32(o,value+by);
+    }
+   }
+   at+=n;
+  }
+  return true;
+ };
+ return walk(8,moov.length)&&tables>0;
+}
+// Reads only the box headers. A network failure throws, so one song never mixes both layouts.
+async function readLayout(token,file){
+ const size=Number(file.file_size);let at=0,sound=-1;
+ for(let i=0;i<16&&at+16<=size;i++){
+  const b=new Uint8Array(await(await filePart(token,file,at,at+15)).arrayBuffer()),v=new DataView(b.buffer);
+  let n=v.getUint32(0);const type=String.fromCharCode(...b.subarray(4,8));
+  if(i===0&&type!=='ftyp')return null;
+  if(n===1)n=Number(v.getBigUint64(8));
+  if(n<8||at+n>size)return null;
+  if(type==='moof')return null;
+  if(type==='mdat'&&sound<0)sound=at;
+  if(type==='moov'){
+   if(sound<0||n>1024*1024)return null;
+   const moov=new Uint8Array(await(await filePart(token,file,at,at+n-1)).arrayBuffer());
+   return shiftIndex(moov,sound,at,n)?{sound,at,moov}:null;
+  }
+  at+=n;
+ }
+ return null;
+}
+async function streamLayout(token,file,mime){
+ if(mime!=='audio/mp4')return null;
+ const known=layouts.get(file.file_path);if(known)return known.layout;
+ const layout=await readLayout(token,file);
+ layouts.set(file.file_path,{layout});while(layouts.size>30)layouts.delete(layouts.keys().next().value);
+ return layout;
+}
+// Body for bytes start..end of the rearranged file: beginning, index, sound, and whatever followed the index.
+async function movedBody(token,file,{sound,at,moov},start,end){
+ const n=moov.length,size=Number(file.file_size),parts=[];
+ for(const [from,to,source] of [[0,sound,0],[sound,sound+n,null],[sound+n,at+n,sound],[at+n,size,at+n]]){
+  const a=Math.max(start,from),b=Math.min(end+1,to);if(a>=b)continue;
+  parts.push(source===null?{bytes:moov.subarray(a-from,b-from)}:{from:source+a-from,to:source+b-from-1});
+ }
+ if(parts.length===1)return parts[0].bytes||(await filePart(token,file,parts[0].from,parts[0].to)).body;
+ const first=parts[0].bytes?null:await filePart(token,file,parts[0].from,parts[0].to);
+ const {readable,writable}=new FixedLengthStream(end-start+1);
+ (async()=>{
+  try{
+   for(const part of parts){
+    if(part.bytes){const w=writable.getWriter();await w.write(part.bytes);w.releaseLock();}
+    else await(part===parts[0]?first:await filePart(token,file,part.from,part.to)).body.pipeTo(writable,{preventClose:true});
+   }
+   await writable.close();
+  }catch(e){await writable.abort(e).catch(()=>{});}
+ })();
+ return readable;
+}
 let schemaReady=false;
 // Schema check runs once per isolate, not on every request. Only the result is remembered (see streamMetaCache).
 async function setup(db){
@@ -141,7 +220,7 @@ export default {async fetch(req,env,ctx){
   const b=await req.json();if(typeof b.id!=='string'||!/^\d+$/.test(b.id))return json({error:'Invalid ID'},400);
   const track=await env.DB.prepare('SELECT file_id FROM tracks WHERE owner=? AND id=?').bind(owner,b.id).first();if(!track)return json({error:'Not found'},404);
   // Look the file up in Telegram now, while the player is still preparing to play it.
-  rememberTrack(b.id,track.file_id);ctx?.waitUntil(streamMeta(env.BOT_TOKEN,track.file_id).then(file=>streamMime(env.BOT_TOKEN,file)).catch(()=>{}));
+  rememberTrack(b.id,track.file_id);ctx?.waitUntil(streamMeta(env.BOT_TOKEN,track.file_id).then(async file=>streamLayout(env.BOT_TOKEN,file,await streamMime(env.BOT_TOKEN,file))).catch(()=>{}));
   const exp=Math.floor(Date.now()/1000)+7200;const msg=owner+':'+b.id+':'+exp;const sig=[...await hmac(enc.encode(env.WEBHOOK_SECRET),msg)].map(x=>x.toString(16).padStart(2,'0')).join('');
   return json({url:u.origin+'/stream/'+b.id+'?e='+exp+'&s='+sig,expires:exp});
  }
@@ -164,6 +243,8 @@ export default {async fetch(req,env,ctx){
    start=Number(m[1]);end=m[2]?Math.min(Number(m[2]),size-1):size-1;
    if(!Number.isSafeInteger(start)||!Number.isSafeInteger(end)||start>=size||end<start)return new Response(null,{status:416,headers:{...base,'Content-Range':'bytes */'+size}});
   }
+  const layout=await streamLayout(env.BOT_TOKEN,file,base['Content-Type']);
+  if(layout)return new Response(await movedBody(env.BOT_TOKEN,file,layout,start,end),{status:range?206:200,headers:{...base,'Content-Length':String(end-start+1),...(range?{'Content-Range':'bytes '+start+'-'+end+'/'+size}:{})}});
   const upstream=await fetch('https://api.telegram.org/file/bot'+env.BOT_TOKEN+'/'+path,{headers:range?{Range:range}:{}});
   if(!upstream.ok)throw Error('file');
   const length=end-start+1;
