@@ -60,7 +60,7 @@ function heartEffect(on){
 // On the liked page the song that lost its heart folds away before the list is drawn again.
 function foldRow(row){
  row.inert=true;const menu=row.nextElementSibling;if(menu?.classList.contains('menu'))menu.hidden=true;
- const done=()=>{if(view==='favorites'&&row.isConnected)render();},tall=row.offsetHeight+'px';row.style.overflow='hidden';
+ const done=()=>{if(view!=='favorites'||!row.isConnected)return;if(document.body.classList.contains('paging')){setTimeout(done,200);return;}render();},tall=row.offsetHeight+'px';row.style.overflow='hidden';
  const a=row.animate&&!matchMedia('(prefers-reduced-motion: reduce)').matches&&row.animate([{height:tall,minHeight:tall,opacity:1},{height:tall,minHeight:tall,opacity:.25,offset:.45},{height:'0px',minHeight:'0px',paddingTop:'0px',paddingBottom:'0px',opacity:0}],{duration:440,easing:'ease-in-out',fill:'forwards'});
  if(a)a.finished.then(done,()=>{});else done();
 }
@@ -502,8 +502,12 @@ function closeLiked(){view='all';render();window.scrollTo({top:collectionScroll}
  list.addEventListener('touchstart',e=>{
   if(g?.on)restPage();
   g=!gliding&&e.touches.length===1&&!query.trim()&&(view==='favorites'||/^(pl|ar):/.test(view))?{x:e.touches[0].clientX,y:e.touches[0].clientY,d:0,on:false,t:e.timeStamp}:null;
+  // If the list is drawn again under the finger, the touch goes on at the removed element and never reaches the list.
+  if(!g)return;const n=e.target,lost=f=>ev=>{if(!list.contains(n))f(ev);},stop=new AbortController(),o={passive:false,signal:stop.signal};
+  n.addEventListener('touchmove',lost(move),o);
+  for(const [type,cancel] of [['touchend',false],['touchcancel',true]])n.addEventListener(type,ev=>{stop.abort();if(!list.contains(n))end(ev,cancel);},o);
  },{passive:true});
- list.addEventListener('touchmove',e=>{
+ const move=e=>{
   if(!g)return;if(e.touches.length!==1){if(g.on)restPage();g=null;return;}
   const {clientX,clientY}=e.touches[0],dx=clientX-g.x,dy=clientY-g.y;
   if(!g.on){
@@ -513,7 +517,8 @@ function closeLiked(){view='all';render();window.scrollTo({top:collectionScroll}
   }
   if(e.cancelable)e.preventDefault();
   g.d=Math.max(0,clientX-g.x);movePage(g.d);
- },{passive:false});
+ };
+ list.addEventListener('touchmove',move,{passive:false});
  const end=(e,cancel)=>{
   const it=g;g=null;if(!it?.on)return;
   // Far enough, or a short quick flick.
