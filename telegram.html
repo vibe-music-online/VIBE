@@ -221,7 +221,30 @@ function slideMenu(menu,open){
  const end=()=>{if(!menu.classList.contains('closing'))return;menu.classList.remove('closing');menu.hidden=true;buttons();};
  const a=motion(menu,[box(tall,1),{...box(0,0),...slim}],200);if(a)a.finished.then(end,()=>{});else end();
 }
-function showView(v){const changed=v!==view;view=v;if(v==='home')query=el('searchLibrary').value='';render();if(changed)appear([...list.querySelectorAll('.section-actions,.col-wave,.col-liked,.pl-hero,.pl-row,.pl-new,.sort-bar,.row,.empty')],8);}
+// Sections of the bottom bar move past each other: the old one is a still copy (see keepUnder), the new one is the page itself.
+var tabMove;
+const sectionAt=v=>v==='home'||v.startsWith('ar:')?0:v==='all'||v==='favorites'?1:2;
+function showView(v){
+ const was=view,changed=v!==was;let old=null,spin=[];endTabs();
+ // The page goes back to the left when an inner page returns to its own section.
+ const way=sectionAt(v)>sectionAt(was)?1:-1;
+ if(changed&&!gliding&&!document.body.dataset.still&&page.animate&&!matchMedia('(prefers-reduced-motion: reduce)').matches){
+  const bar=list.querySelector('.liked-bar'),top=-page.getBoundingClientRect().top;keepUnder();old=under;under=null;
+  if(old&&bar)old.copy.querySelector('.liked-bar').style.cssText='top:'+top+'px;left:-15px;right:-15px';
+  if(old)spin=[...page.querySelectorAll('.mw-blob i')].map(n=>n.getAnimations()[0]?.currentTime);
+ }
+ view=v;if(v==='home')query=el('searchLibrary').value='';render();if(!changed)return;
+ if(!old){appear([...list.querySelectorAll('.section-actions,.col-wave,.col-liked,.pl-hero,.pl-row,.pl-new,.sort-bar,.row,.empty')],8);return;}
+ window.scrollTo({top:0,behavior:'instant'});
+ for(const img of old.copy.querySelectorAll('img'))img.decoding='sync';
+ document.body.append(old.hold);document.body.classList.add('tabbing');
+ old.copy.querySelectorAll('.col-row,.shelf-row').forEach((n,i)=>{n.scrollLeft=old.side[i]||0;});
+ old.copy.querySelectorAll('.mw-blob i').forEach((n,i)=>{const a=n.getAnimations()[0];if(a&&spin[i]!=null)a.currentTime=spin[i];});
+ const far=way*innerWidth,opts={duration:360,easing:easeOut,fill:'both'};
+ const mine=tabMove={hold:old.hold,moves:[page.animate([{transform:'translateX('+far+'px)'},{transform:'translateX(0px)'}],opts),old.copy.animate([{transform:'translateX(0px)'},{transform:'translateX('+-far+'px)'}],opts)]};
+ mine.moves[0].finished.then(()=>{if(tabMove===mine)endTabs();},()=>{});
+}
+function endTabs(){if(!tabMove)return;const {hold,moves}=tabMove;tabMove=null;hold.remove();moves.forEach(a=>a.cancel());document.body.classList.remove('tabbing');}
 function openPlaylist(name,art){
  const from=art?.getBoundingClientRect();if(view==='playlists')playlistsScroll=window.scrollY;
  keepUnder();view='pl:'+name;render();window.scrollTo({top:0});
@@ -510,9 +533,12 @@ const bigHeart='<svg viewBox="-10 -3 130 130" aria-hidden="true"><defs><linearGr
 // made when the inner page opens (keepUnder) and brought up to date when it is about to be seen (showUnder).
 const page=document.querySelector('main');let under=null,gliding=false;
 function keepUnder(){
- under=null;if(drawnAs!==drawnKey())return;
+ endTabs();under=null;if(drawnAs!==drawnKey())return;
  const box=page.getBoundingClientRect(),copy=page.cloneNode(true),hold=node('div','page-under');
  [...page.children].forEach((n,i)=>copy.children[i].style.setProperty('display',getComputedStyle(n).display,'important'));
+ // These looks depend on the current section, and the copy has to keep its own.
+ const parts=root=>[root.querySelector('.brand'),root.querySelector('.list-heading'),root.querySelector('.row')],twins=parts(copy);
+ parts(page).forEach((n,i)=>{if(!n)return;const c=getComputedStyle(n);Object.assign(twins[i].style,{marginTop:c.marginTop,marginBottom:c.marginBottom,textAlign:c.textAlign,fontSize:c.fontSize});});
  // Colours of the drawings are looked up by id, and the originals are hidden together with their page.
  for(const svg of copy.querySelectorAll('svg'))if(svg.innerHTML.includes('url('))svg.innerHTML=svg.innerHTML.replace(/ id="|url\((?:&quot;|"|')?#/g,'$&u-');
  copy.style.cssText+=';position:absolute;margin:0;top:'+box.top+'px;left:'+box.left+'px;width:'+box.width+'px';
@@ -1343,9 +1369,13 @@ const brand=document.createElement('header');brand.className='brand';brand.inner
 const heading=document.createElement('h2');heading.className='list-heading';heading.textContent='Все треки';list.before(heading);
 const welcome=document.createElement('section');welcome.className='welcome';welcome.innerHTML='<small>ТВОЯ МУЗЫКА · TELEGRAM</small><h2>Собери свою волну.</h2><p>Перешли песню боту — она появится в твоей библиотеке.</p><button type="button">Открыть бота ↗</button>';welcome.querySelector('button').onclick=()=>window.open('https://t.me/VibeCloudMusicBot','_blank');main.insertBefore(welcome,heading);
 const nav=document.createElement('nav');nav.className='bottom-nav';nav.setAttribute('aria-label','Разделы');nav.innerHTML='<button data-go="home">Главная</button><button data-go="all">Коллекция</button><button data-go="playlists">Плейлисты</button><button data-go="search" aria-label="Поиск"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg></button>';document.body.append(nav);
+// The highlight of the bar slides to the chosen section.
+{const pill=document.createElement('i');pill.className='nav-pill';nav.prepend(pill);const place=()=>{const b=nav.querySelector('button.active');pill.style.opacity=b?'1':'0';if(!b?.offsetWidth)return;pill.style.width=b.offsetWidth+'px';pill.style.height=b.offsetHeight+'px';pill.style.transform='translate('+b.offsetLeft+'px,'+b.offsetTop+'px)';if(!pill.classList.contains('ready'))requestAnimationFrame(()=>requestAnimationFrame(()=>pill.classList.add('ready')));};
+new MutationObserver(place).observe(nav,{subtree:true,attributes:true,attributeFilter:['class']});if(window.ResizeObserver)new ResizeObserver(place).observe(nav);place();}
+
 const heart='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1.1-1.1a5.5 5.5 0 0 0-7.8 7.8L12 21l8.8-8.6a5.5 5.5 0 0 0 0-7.8z"/></svg>',more='<svg viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>';
 let mode='home';function sync(){const active=tabs.querySelector('.chip.active');if(active)mode=active.dataset.view.startsWith('pl:')?'playlists':active.dataset.view;nav.querySelectorAll('button').forEach(b=>b.classList.toggle('active',b.dataset.go===mode));heading.textContent=search.value.trim()?'Результаты':mode==='all'?'Коллекция':mode==='playlists'?(active?.textContent||'Плейлисты'):'';welcome.classList.toggle('show',document.body.dataset.view==='all'&&document.body.dataset.empty==='true'&&!search.value.trim());for(const row of list.querySelectorAll('.row')){const h=row.querySelector('.heart'),m=row.querySelector('.more');if(h){h.innerHTML=heart;h.setAttribute('aria-pressed',String(h.classList.contains('liked')));}if(m)m.innerHTML=more;if(!row.querySelector('.duration')){const d=document.createElement('span');d.className='duration';row.querySelector('.track')?.after(d);}}}
-nav.onclick=e=>{const b=e.target.closest('button');if(!b)return;const go=b.dataset.go;if(go==='search'){if(['home','favorites'].includes(document.body.dataset.view))tabs.querySelector('[data-view="all"]').click();search.focus();return;}const target=tabs.querySelector('[data-view="'+go+'"]');target?.click();window.scrollTo({top:0,behavior:'smooth'});};
+nav.onclick=e=>{const b=e.target.closest('button');if(!b)return;const go=b.dataset.go;if(go==='search'){if(['home','favorites'].includes(document.body.dataset.view)){document.body.dataset.still='1';tabs.querySelector('[data-view="all"]').click();delete document.body.dataset.still;}search.focus();return;}const target=tabs.querySelector('[data-view="'+go+'"]');target?.click();window.scrollTo({top:0,behavior:'smooth'});};
 tabs.addEventListener('click',()=>requestAnimationFrame(sync));search.addEventListener('input',()=>requestAnimationFrame(sync));new MutationObserver(sync).observe(list,{childList:true});sync();})();
 </script><style>
 /* VIBE 1.0 Midnight — full player */
@@ -1740,7 +1770,11 @@ body[data-view="home"].no-song:not(.vibe-full-active) .player:not(:has(#playerSt
 .col-row{display:grid;grid-auto-flow:column;grid-template-rows:repeat(3,auto);grid-auto-columns:calc(100% - 46px);gap:6px 14px;margin:12px -15px 0;padding:0 17px;overflow-x:auto;overscroll-behavior-x:contain;scroll-snap-type:x mandatory;scroll-padding:0 17px;scrollbar-width:none}.col-row::-webkit-scrollbar{display:none}
 .col-song{display:flex;align-items:center;min-width:0;scroll-snap-align:start}.col-play{flex:1;display:flex;align-items:center;gap:13px;min-width:0;padding:6px 0;border:0;background:transparent;text-align:left;color:#f5f5f7}.col-play:active{opacity:.6}.col-play .pl-art{width:56px;border-radius:11px}.col-play strong{font-size:16px;font-weight:600}
 .col-more{flex:none;display:grid;place-items:center;width:44px;height:44px;padding:0;border:0;background:transparent;color:#85858e}.col-more svg{width:22px;height:22px}
-body.paging{overflow-x:hidden}
+/* Both levels are clipped, or a page waiting on the right widens the screen and moves the bottom bar. */
+html:has(body.paging),html:has(body.tabbing),body.paging,body.tabbing{overflow-x:clip}
+.nav-pill{position:absolute;left:0;top:0;border-radius:24px;background:#292b30;pointer-events:none}.nav-pill.ready{transition:transform .36s cubic-bezier(.22,.8,.25,1),width .36s cubic-bezier(.22,.8,.25,1),opacity .2s ease}
+.bottom-nav button{position:relative;transition:color .25s ease}.bottom-nav button.active{background:transparent}
+@media(prefers-reduced-motion:reduce){.nav-pill.ready{transition:none}}
 .heart-fx{position:fixed;z-index:22000;width:0;height:0;pointer-events:none}.heart-fx i{position:absolute;left:0;top:0;will-change:transform,opacity}
 .heart-fx .ring{width:66px;height:66px;border-radius:50%;border:3px solid currentColor}.heart-fx .dot{width:7px;height:7px;border-radius:50%;background:#ff5f8f}.heart-fx .d1{background:#ffd166}.heart-fx .d2{background:#b06bff}.heart-fx .d3{background:#43d9ff}
 .heart-fx .tiny{width:15px;height:15px;color:#ff5f8f}.heart-fx .half{width:25px;height:25px;color:#ff5f8f}.heart-fx svg{display:block;width:100%;height:100%}
