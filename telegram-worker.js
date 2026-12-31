@@ -65,10 +65,17 @@ const trackFiles=new Map();
 function rememberTrack(id,fileId){trackFiles.set(id,{fileId,until:Date.now()+15*60*1000});while(trackFiles.size>200)trackFiles.delete(trackFiles.keys().next().value);}
 export default {async fetch(req,env,ctx){
  const u=new URL(req.url);
- if(req.method==='OPTIONS')return new Response(null,{status:204,headers:{'Access-Control-Allow-Origin':'*','Access-Control-Allow-Headers':'Content-Type, X-Telegram-Init-Data, X-Setup-Secret, Range','Access-Control-Allow-Methods':'POST, OPTIONS','Access-Control-Expose-Headers':'Accept-Ranges, Content-Range, Content-Length'}});
+ if(req.method==='OPTIONS')return new Response(null,{status:204,headers:{'Access-Control-Max-Age':'86400','Access-Control-Allow-Origin':'*','Access-Control-Allow-Headers':'Content-Type, X-Telegram-Init-Data, X-Setup-Secret, Range','Access-Control-Allow-Methods':'POST, OPTIONS','Access-Control-Expose-Headers':'Accept-Ranges, Content-Range, Content-Length'}});
  if(u.pathname==='/health')return json({service:'VIBE Telegram',configured:!!(env.BOT_TOKEN&&env.DB&&env.WEBHOOK_SECRET&&env.OWNER_ID),artworkBuild:'005'});
  if(!env.BOT_TOKEN||!env.DB||!env.WEBHOOK_SECRET||!/^\d+$/.test(env.OWNER_ID||''))return json({error:'Not configured'},503);
  try{
+ // The database is far away, so the list is read first and the schema is checked only if that fails.
+ if(u.pathname==='/library'&&req.method==='POST'){
+ const id=await identity(req.headers.get('X-Telegram-Init-Data')||'',env.BOT_TOKEN);if(id!==env.OWNER_ID)return json({error:'Forbidden'},403);
+ const read=()=>env.DB.prepare('SELECT id,title,artist,cover_id IS NOT NULL AS has_cover FROM tracks WHERE owner=? ORDER BY rowid DESC LIMIT 100').bind(id).all();
+ let result;try{result=await read();}catch(e){await setup(env.DB);result=await read();}
+ return json({tracks:result.results});
+ }
  await setup(env.DB);
  if(u.pathname==='/setup'&&req.method==='POST'){
  if(req.headers.get('X-Setup-Secret')!==env.WEBHOOK_SECRET)return json({error:'Forbidden'},403);
@@ -186,13 +193,9 @@ export default {async fetch(req,env,ctx){
   });
   return new Response(body,{status:206,headers});
  }
- if(!['/library','/file','/art','/delete'].includes(u.pathname)||req.method!=='POST')return json({error:'Not found'},404);
+ if(!['/file','/art','/delete'].includes(u.pathname)||req.method!=='POST')return json({error:'Not found'},404);
  const id=await identity(req.headers.get('X-Telegram-Init-Data')||'',env.BOT_TOKEN);
  if(id!==env.OWNER_ID)return json({error:'Forbidden'},403);
- if(u.pathname==='/library'){
- const result=await env.DB.prepare('SELECT id,title,artist,cover_id IS NOT NULL AS has_cover FROM tracks WHERE owner=? ORDER BY rowid DESC LIMIT 100').bind(id).all();
- return json({tracks:result.results});
- }
  const body=await req.json();if(typeof body.id!=='string'||!/^\d+$/.test(body.id))return json({error:'Invalid ID'},400);
  if(u.pathname==='/delete'){trackFiles.delete(body.id);const result=await env.DB.prepare('DELETE FROM tracks WHERE owner=? AND id=?').bind(id,body.id).run();return json({deleted:result.meta.changes>0});}
  const track=await env.DB.prepare('SELECT file_id,cover_id FROM tracks WHERE owner=? AND id=?').bind(id,body.id).first();

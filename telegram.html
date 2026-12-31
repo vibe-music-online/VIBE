@@ -32,7 +32,7 @@ function filtered(){const q=query.trim().toLocaleLowerCase();return tracks.filte
 function makePlaylist(){const name=prompt('Название плейлиста:')?.trim();if(!name||name.length>60)return;if(Object.hasOwn(saved.playlists,name)){alert('Такой плейлист уже есть');return;}saved.playlists[name]=[];persist();render();}
 function addPlaylist(t){const names=Object.keys(saved.playlists);if(!names.length){makePlaylist();}const choices=Object.keys(saved.playlists);if(!choices.length)return;const answer=prompt('Добавить в плейлист (введи название):\n'+choices.join('\n'));if(answer==null)return;const name=choices.find(x=>x===answer.trim());if(!name){alert('Плейлист не найден');return;}const id=String(t.id);if(!saved.playlists[name].includes(id))saved.playlists[name].push(id);persist();render();}
 function trackInfo(t){alert((t.title||'Без названия')+'\n'+(t.artist||'Telegram')+'\nИсточник: Telegram');}
-async function removeTrack(t){if(!confirm('Удалить «'+t.title+'» из библиотеки VIBE? Сообщение в Telegram останется.'))return;try{const data=await(await request('/delete',{id:String(t.id)})).json();if(!data.deleted)throw Error('HTTP 404');audioCache.delete(String(t.id));if(selected?.id===t.id)prefetchController?.abort();tracks=tracks.filter(x=>x.id!==t.id);saved.favorites=saved.favorites.filter(x=>x!==String(t.id));for(const ids of Object.values(saved.playlists)){const i=ids.indexOf(String(t.id));if(i>=0)ids.splice(i,1);}persist();if(selected?.id===t.id){serial++;controller?.abort();audio.pause();audio.removeAttribute('src');audio.load();if(objectUrl)URL.revokeObjectURL(objectUrl);objectUrl=null;selected=null;current.textContent='Выбери песню';artist.textContent='VIBE · Telegram';el('fullTitle').textContent=current.textContent;el('fullArtist').textContent=artist.textContent;paint(el('miniArt'),null);paint(el('fullArt'),null);}render();status.textContent='Удалено из VIBE.';}catch(e){alert('Песня не удалилась. '+explainError(e,'Попробуй ещё раз.'));}}
+async function removeTrack(t){if(!confirm('Удалить «'+t.title+'» из библиотеки VIBE? Сообщение в Telegram останется.'))return;try{const data=await(await request('/delete',{id:String(t.id)})).json();if(!data.deleted)throw Error('HTTP 404');audioCache.delete(String(t.id));if(selected?.id===t.id)prefetchController?.abort();tracks=tracks.filter(x=>x.id!==t.id);keepTracks();saved.favorites=saved.favorites.filter(x=>x!==String(t.id));for(const ids of Object.values(saved.playlists)){const i=ids.indexOf(String(t.id));if(i>=0)ids.splice(i,1);}persist();if(selected?.id===t.id){serial++;controller?.abort();audio.pause();audio.removeAttribute('src');audio.load();if(objectUrl)URL.revokeObjectURL(objectUrl);objectUrl=null;selected=null;current.textContent='Выбери песню';artist.textContent='VIBE · Telegram';el('fullTitle').textContent=current.textContent;el('fullArtist').textContent=artist.textContent;paint(el('miniArt'),null);paint(el('fullArt'),null);}render();status.textContent='Удалено из VIBE.';}catch(e){alert('Песня не удалилась. '+explainError(e,'Попробуй ещё раз.'));}}
 // Favourites and playlists live on the phone; a copy goes to Telegram CloudStorage.
 // saved.updated = last local change, saved.synced = cloud revision this phone last matched.
 const cloud=init&&tg?.CloudStorage&&(!tg.isVersionAtLeast||tg.isVersionAtLeast('6.9'))?tg.CloudStorage:null;
@@ -200,33 +200,45 @@ function explainError(e,retry){
  if(e.name==='AbortError')return 'Сервер слишком долго не отвечает. '+retry;
  return 'На сервере что-то пошло не так. '+retry;
 }
+// The last list is kept on the phone: it is shown at once and refreshed in the background.
+const tracksKey='vibe-tracks-v1:'+String(tg?.initDataUnsafe?.user?.id||'local');
+function keepTracks(){try{localStorage.setItem(tracksKey,JSON.stringify(tracks));}catch(e){}}
+function showTracks(){
+ render();
+ status.textContent=tracks.length?'Треков: '+tracks.length:'Медиатека пуста. Отправь песню боту.';
+ if(!selected&&lastId){const t=tracks.find(x=>String(x.id)===lastId);if(t)select(t,false,false);}
+}
+function restoreTracks(){
+ if(!init)return;
+ try{const list=JSON.parse(localStorage.getItem(tracksKey)||'null');if(Array.isArray(list)&&list.length&&list.every(t=>t&&t.id!=null)){tracks=list;showTracks();}}catch(e){nativeLog('saved list '+e);}
+}
 let librarySeq=0,libraryAbort=null;
 let libraryRetryTimer=null;
 async function load(attempt=0){
  clearTimeout(libraryRetryTimer);libraryRetryTimer=null;
  const seq=++librarySeq;
  libraryAbort?.abort();const ctrl=new AbortController();libraryAbort=ctrl;
- const timer=setTimeout(()=>ctrl.abort(),15000);
+ const timer=setTimeout(()=>ctrl.abort(),[6000,10000,15000][attempt]);
  const refresh=el('refresh');refresh.disabled=true;
- status.textContent='Загружаем медиатеку…';
+ if(!tracks.length)status.textContent='Загружаем медиатеку…';
  try{
   if(!init){status.textContent='Открой плеер через кнопку бота в Telegram.';return;}
   const response=await request('/library',{},ctrl.signal);
   const data=await response.json();
   if(!Array.isArray(data.tracks))throw Error('Неожиданный ответ сервера');
   if(seq!==librarySeq)return;
-  tracks=data.tracks;
+  // An unchanged list is not drawn again, so covers and open menus stay as they are.
+  const changed=!tracks.length||JSON.stringify(tracks)!==JSON.stringify(data.tracks);
+  if(changed){tracks=data.tracks;if(selected)selected=tracks.find(t=>t.id===selected.id)||selected;keepTracks();}
   // Prepare links for the likely first taps.
   const first=tracks.find(t=>String(t.id)===lastId)||tracks[0];
   for(const t of new Set([first,...tracks.slice(0,3)]))if(t)getStreamTicket(t.id).catch(()=>{});
-  render();
-  status.textContent=tracks.length?'Треков: '+tracks.length:'Медиатека пуста. Отправь песню боту.';
-  if(!selected&&lastId){const t=tracks.find(x=>String(x.id)===lastId);if(t)select(t,false,false);}
+  if(changed)showTracks();else status.textContent='Треков: '+tracks.length;
  }catch(e){
   if(seq!==librarySeq)return;
   const retryable=e.name==='AbortError'||e.name==='TypeError'||/HTTP 5\d\d/.test(e.message);
-  if(retryable&&attempt<2){status.textContent='Сервер не ответил. Повторяем ('+(attempt+1)+'/2)…';libraryRetryTimer=setTimeout(()=>{if(seq===librarySeq)load(attempt+1);},1000*(attempt+1));}
-  else status.textContent='Медиатека не загрузилась. '+explainError(e,'Нажми ↻, чтобы попробовать снова.');
+  if(retryable&&attempt<2){if(!tracks.length)status.textContent='Сервер не ответил. Повторяем ('+(attempt+1)+'/2)…';libraryRetryTimer=setTimeout(()=>{if(seq===librarySeq)load(attempt+1);},1000*(attempt+1));}
+  else status.textContent=(tracks.length?'Показан сохранённый список. ':'Медиатека не загрузилась. ')+explainError(e,'Нажми ↻, чтобы попробовать снова.');
  }finally{
   clearTimeout(timer);
   if(seq===librarySeq){refresh.disabled=false;libraryAbort=null;}
@@ -434,7 +446,7 @@ async function select(t,remember,autoplay=true,fresh=false){
   if(ticket===serial){playerStatus.textContent='';buttons();}
  }catch(e){if(ticket!==serial||e.name==='AbortError')return;playbackFailed=e.name!=='NotAllowedError';playerStatus.textContent=explainError(e,'Нажми ▶, чтобы попробовать снова.');buttons();}
 }
-el('refresh').onclick=load;el('refresh').setAttribute('aria-label','Обновить медиатеку');el('refresh').title='Обновить медиатеку';
+el('refresh').onclick=()=>load();el('refresh').setAttribute('aria-label','Обновить медиатеку');el('refresh').title='Обновить медиатеку';
 const icons={shuffle:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h2c5 0 7 12 12 12h4m-4-4 4 4-4 4M3 18h2c5 0 7-12 12-12h4m-4-4 4 4-4 4"/></svg>',prev:'<svg viewBox="0 0 24 24" fill="currentColor"><path d="M5 5h2v14H5zM19 5v14L8 12z"/></svg>',next:'<svg viewBox="0 0 24 24" fill="currentColor"><path d="M17 5h2v14h-2zM5 5l11 7-11 7z"/></svg>',repeat:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M17 2l4 4-4 4M21 6H7a4 4 0 0 0-4 4v2m4 10-4-4 4-4m-4 4h14a4 4 0 0 0 4-4v-2"/></svg>'};for(const [id,icon] of Object.entries(icons))el(id).innerHTML=icon;const style=document.createElement('style');style.textContent='.ctrl svg{width:24px;height:24px;display:block;margin:auto}';document.head.append(style);el('prev').onclick=()=>step(-1);el('next').onclick=()=>step(1);
 el('shuffle').onclick=()=>{shuffle=!shuffle;history=[];buttons();warmNext();};
 el('repeat').onclick=()=>{repeat=(repeat+1)%3;buttons();warmNext();};
@@ -545,7 +557,7 @@ if('mediaSession' in navigator){
  audio.addEventListener('timeupdate',()=>{if(nativePendingSeek?.track===serial&&!audio.seeking&&Math.abs(audio.currentTime-nativePendingSeek.value)<0.5)nativeFinishSeek('timeupdate confirmed');else nativePosition();});document.addEventListener('visibilitychange',()=>{nativeLog('visibility '+document.visibilityState+' position='+audio.currentTime+' duration='+audio.duration+' paused='+audio.paused);});
  nativePosition(true);
 }
-buttons();load();syncCloud();clearTimeout(startupWatch);
+buttons();restoreTracks();load();syncCloud();clearTimeout(startupWatch);
 })();
 </script><style>
 /* VIBE compact library */
