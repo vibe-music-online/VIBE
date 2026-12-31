@@ -1,32 +1,142 @@
-<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>VIBE Minimal Seek</title><script src="https://telegram.org/js/telegram-web-app.js"></script><style>body{background:#100d18;color:white;font:17px system-ui;padding:20px}button{background:#382654;color:white;border:1px solid #a87ddb;border-radius:12px;padding:12px;margin:4px}audio{width:100%}pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px}#tracks{max-height:40vh;overflow:auto}</style><h1>VIBE Minimal Seek</h1><p>Один audio · HTTPS · один Media Session</p><button id="load">Загрузить мои треки</button><div id="tracks"></div><h2 id="title">Выбери трек</h2><audio id="audio" controls playsinline preload="metadata"></audio><button id="prev">⏮</button><button id="play">▶ / ⏸</button><button id="next">⏭</button><p id="state"></p><pre id="log"></pre><script>
-(()=>{'use strict';const tg=window.Telegram?.WebApp;tg?.ready();tg?.expand();const api='https://vibe-telegram-test.djeban903.workers.dev',init=tg?.initData||'';const $=id=>document.getElementById(id),a=$('audio');let tracks=[],index=-1,serial=0,logs=[];
-const KEY='vibe-seek-journal',RUN=Math.random().toString(36).slice(2,6),note=document.createElement('p'),copy=document.createElement('button');let saveFailed=false,old=0;
-copy.textContent='Копировать журнал';$('log').before(note,copy);note.textContent='Журнал сохраняется';
-function storageError(op,e){const m=RUN+' localStorage '+op+' error: '+e.name+' '+e.message;note.textContent=m;logs.push(m);}
-try{const v=JSON.parse(localStorage.getItem(KEY)||'[]');if(Array.isArray(v))logs=v;old=logs.length;}catch(e){storageError('read',e);}
-function log(m){logs.push(RUN+' '+new Date().toLocaleTimeString()+' '+m+' | '+document.visibilityState+' t='+a.currentTime.toFixed(1)+' d='+a.duration.toFixed(1)+' rs='+a.readyState+' sk='+a.seekable.length);logs=logs.slice(-400);try{localStorage.setItem(KEY,JSON.stringify(logs));}catch(e){if(!saveFailed){saveFailed=true;storageError('write',e);}}$('log').textContent=logs.join('\n');}
-copy.onclick=async()=>{try{await navigator.clipboard.writeText(logs.join('\n'));copy.textContent='Скопировано';}catch(e){const r=document.createRange();r.selectNodeContents($('log'));getSelection().removeAllRanges();getSelection().addRange(r);copy.textContent='Выделено — нажми «Скопировать»';}};
-log('RUN START fix-1 command refresh, прошлых записей: '+old);
-function state(){const r=[];for(let i=0;i<a.seekable.length;i++)r.push(a.seekable.start(i).toFixed(1)+'–'+a.seekable.end(i).toFixed(1));$('state').textContent='HTTPS | '+a.currentTime.toFixed(1)+' / '+(Number.isFinite(a.duration)?a.duration.toFixed(1):'—')+' | ready '+a.readyState+' | seekable '+r.join(', ');}
-async function request(path,data){const r=await fetch(api+path,{method:'POST',headers:{'Content-Type':'application/json','X-Telegram-Init-Data':init},body:JSON.stringify(data),cache:'no-store'});if(!r.ok)throw Error('HTTP '+r.status);return r.json();}
-let lastPositionSnapshot=null,lastPositionLog=0;
-function positionSnapshot(){if(!lastPositionSnapshot)return 'none';const p=lastPositionSnapshot;return 'age='+((Date.now()-p.at)/1000).toFixed(1)+'s duration='+p.duration.toFixed(2)+' position='+p.position.toFixed(2)+' rate='+p.rate+' state='+p.state;}
-function position(force=false,reason='tick'){if(!force&&lastPositionSnapshot&&Date.now()-lastPositionSnapshot.at<1000)return;if(!('mediaSession' in navigator)||typeof navigator.mediaSession.setPositionState!=='function'||!Number.isFinite(a.duration)||a.duration<=0)return;try{const data={duration:a.duration,playbackRate:a.playbackRate,position:Math.max(0,Math.min(a.duration,a.currentTime))};navigator.mediaSession.setPositionState(data);const now=Date.now();lastPositionSnapshot={at:now,duration:data.duration,position:data.position,rate:data.playbackRate,state:navigator.mediaSession.playbackState};if(force||now-lastPositionLog>=5000){lastPositionLog=now;log('POSITION published reason='+reason+' '+positionSnapshot());}}catch(e){log('position error '+e.message);}}
-function handler(n,f){try{navigator.mediaSession.setActionHandler(n,f);log(n+' registered');}catch(e){log(n+' unsupported '+e.message);}}
-function seek(t){if(!Number.isFinite(t))return;log('SEEK command '+t.toFixed(2));try{a.currentTime=Math.max(0,Math.min(a.duration,t));state();
-const target=Math.max(0,Math.min(a.duration,t));setTimeout(()=>log('SEEK result target='+target.toFixed(1)+' actual='+a.currentTime.toFixed(1)),1000);
-}catch(e){log('SEEK error '+e.message);}}
-function bindMediaControls(){if(!('mediaSession' in navigator))return;handler('play',()=>a.play().catch(e=>log(e.message)));handler('pause',()=>a.pause());handler('seekbackward',null);handler('seekforward',null);handler('previoustrack',()=>move(-1));handler('nexttrack',()=>move(1));handler('seekto',d=>{log('seekto received target='+d.seekTime+' fast='+d.fastSeek+' | last '+positionSnapshot());seek(d.seekTime);});log('track controls active; ±10 disabled');}bindMediaControls();let bindCount=0;a.addEventListener('playing',()=>{log('BIND on playing #'+(++bindCount)+' | last '+positionSnapshot()+' paused='+a.paused+' rate='+a.playbackRate);position(true,'playing');scheduleCommandRefresh();});
-async function select(i){if(!tracks[i])return;const n=++serial,t=tracks[i];index=i;$('title').textContent=t.title||'Без названия';a.pause();a.removeAttribute('src');a.load();try{const d=await request('/stream-ticket',{id:String(t.id)});if(n!==serial)return;if(!d.url||new URL(d.url).protocol!=='https:')throw Error('Нет HTTPS ссылки');a.src=d.url;if('mediaSession' in navigator)navigator.mediaSession.metadata=new MediaMetadata({title:t.title||'Без названия',artist:t.artist||'Telegram',album:'VIBE Minimal Seek'});a.load();log('HTTPS attached; press play');}catch(e){log(e.message);}}
-function move(d){if(index<0||!tracks.length)return;select((index+d+tracks.length)%tracks.length).then(()=>a.play().catch(e=>log(e.message)));}
-$('prev').onclick=()=>move(-1);$('next').onclick=()=>move(1);$('play').onclick=()=>a.paused?a.play().catch(e=>log(e.message)):a.pause();$('load').onclick=async()=>{if(!init){log('Открой через Telegram');return;}try{const d=await request('/library',{});tracks=d.tracks||[];$('tracks').replaceChildren();tracks.forEach((t,i)=>{const b=document.createElement('button');b.textContent=(t.title||'Без названия')+' — '+(t.artist||'Telegram');b.onclick=()=>select(i);$('tracks').append(b);});log('tracks '+tracks.length);}catch(e){log(e.message);}};
-for(const e of ['loadedmetadata','durationchange','play','pause','seeking','seeked','ended','error'])a.addEventListener(e,()=>{log(e+' '+a.currentTime.toFixed(2));if('mediaSession' in navigator)navigator.mediaSession.playbackState=a.paused?'paused':'playing';position(['loadedmetadata','pause','seeked'].includes(e),e);state();if(e==='ended')move(1);});a.addEventListener('timeupdate',()=>{state();position(false,'tick');});document.addEventListener('visibilitychange',()=>{log('visibility '+document.visibilityState+' | last POSITION '+positionSnapshot());position(true,document.visibilityState);});log('MediaSession '+('mediaSession' in navigator)+' | Telegram '+!!init+' | platform='+navigator.platform+' | handlers bind once at start');
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>VIBE Seek Lab</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+body{background:#100d18;color:#fff;font:17px system-ui;padding:20px;margin:0}
+h1{font-size:24px;margin:0 0 4px}
+button{font:inherit;background:#382654;color:#fff;border:1px solid #a87ddb;border-radius:12px;padding:12px;margin:4px 0;width:100%}
+#modes{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+#modes button{margin:0;text-align:left}
+#modes button.on{background:#7a45c9}
+#modes small{display:block;opacity:.85}
+audio{width:100%;margin:10px 0}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px}
+</style>
+</head>
+<body>
+<h1>VIBE: тест перемотки</h1>
+<p id="where"></p>
+<div id="modes"></div>
+<p id="title">Загружаем трек…</p>
+<audio id="audio" controls playsinline preload="metadata"></audio>
+<button id="play">▶ / ❚❚</button>
+<button id="next">Другой трек</button>
+<button id="safari">Открыть этот тест в Safari</button>
+<button id="copy">Копировать результат</button>
+<button id="clear">Очистить результаты</button>
+<pre id="log"></pre>
+<script>
+(()=>{'use strict';
+// Compares how iOS treats four Media Session setups. The choice is applied after a
+// page reload, so no handler or position state leaks from one variant to another.
+const MODES={
+ A:{label:'без Media Session',actions:[],position:false,metadata:false},
+ B:{label:'только seekto',actions:['play','pause','seekto'],position:false,metadata:true},
+ C:{label:'всё, без позиции',actions:['play','pause','previoustrack','nexttrack','seekto'],position:false,metadata:true},
+ D:{label:'всё + позиция',actions:['play','pause','previoustrack','nexttrack','seekto'],position:true,metadata:true}
+};
+const API='https://vibe-telegram-test.djeban903.workers.dev';
+const $=id=>document.getElementById(id),a=$('audio'),ms=navigator.mediaSession;
+const tg=window.Telegram?.WebApp,init=tg?.initData||'';
+tg?.ready();tg?.expand();
 
-// FIX-1: WebKit (bug 326021) may keep the lock-screen seek command disabled if the set of
-// commands was sent to iOS before seeking support was known. Changing the set forces a rebuild.
-// 'stop' is toggled only for that; play/pause/track/seek handlers are never touched.
-let stopBound=false,refreshTimers=[];
-function refreshCommands(reason){if(!('mediaSession' in navigator)||a.paused||!Number.isFinite(a.duration))return;stopBound=!stopBound;log('COMMAND REFRESH '+reason);handler('stop',stopBound?()=>a.pause():null);}
-function scheduleCommandRefresh(){refreshTimers.forEach(clearTimeout);refreshTimers=[700,2500].map(ms=>setTimeout(()=>refreshCommands('playing+'+ms),ms));}
-document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')refreshCommands('hidden');});
-})();</script></html>
+function read(key,fallback){try{return JSON.parse(localStorage.getItem(key))??fallback;}catch(e){return fallback;}}
+function write(key,value){try{localStorage.setItem(key,JSON.stringify(value));}catch(e){}}
+
+// Safari has no Telegram session: the signed stream link arrives in the URL hash,
+// which browsers never send to the page's server.
+const shared=init?null:new URLSearchParams(location.hash.slice(1));
+const where=init?'Telegram':'браузер';
+const saved=read('vibe-lab-mode',null),fromLink=shared?.get('mode');
+const mode=MODES[saved]?saved:(MODES[fromLink]?fromLink:'A'),setup=MODES[mode];
+let results=read('vibe-lab-results',{}),logs=read('vibe-lab-log',[]);
+let tracks=[],index=0,serial=0,streamUrl='';
+
+function log(message){
+ logs.push(new Date().toLocaleTimeString()+' '+mode+' '+message+' | '+document.visibilityState+' t='+a.currentTime.toFixed(1)+(a.paused?' пауза':' играет'));
+ logs=logs.slice(-150);write('vibe-lab-log',logs);$('log').textContent=logs.join('\n');
+}
+function result(){results[mode]??={locks:0,seeks:0};return results[mode];}
+function count(field){result()[field]++;write('vibe-lab-results',results);renderModes();}
+function summary(m){const r=results[m];return !r?'не проверен':r.seeks?'✅ перемоток: '+r.seeks:'❌ блокировок: '+r.locks+', перемоток: 0';}
+function renderModes(){
+ $('modes').replaceChildren(...Object.entries(MODES).map(([m,v])=>{
+  const b=document.createElement('button'),s=document.createElement('small');
+  b.textContent=m+': '+v.label;s.textContent=summary(m);b.append(s);b.className=m===mode?'on':'';
+  b.onclick=()=>{write('vibe-lab-mode',m);location.reload();};return b;
+ }));
+}
+function publishPosition(){
+ if(!setup.position||!ms?.setPositionState||!Number.isFinite(a.duration)||a.duration<=0)return;
+ try{ms.setPositionState({duration:a.duration,playbackRate:a.playbackRate,position:Math.min(a.duration,a.currentTime)});}catch(e){log('позиция: '+e.message);}
+}
+const handlers={
+ play:()=>{log('команда play');a.play().catch(e=>log(e.message));},
+ pause:()=>{log('команда pause');a.pause();},
+ previoustrack:()=>{log('команда назад');move(-1);},
+ nexttrack:()=>{log('команда вперёд');move(1);},
+ seekto:d=>{log('КОМАНДА SEEKTO '+Number(d.seekTime).toFixed(1));if(Number.isFinite(d.seekTime)&&Number.isFinite(a.duration))a.currentTime=Math.max(0,Math.min(a.duration,d.seekTime));}
+};
+if(ms)for(const name of setup.actions){try{ms.setActionHandler(name,handlers[name]);}catch(e){log(name+': '+e.message);}}
+
+function attach(url,title,artist){
+ streamUrl=url;$('title').textContent=title;a.src=url;a.load();
+ if(setup.metadata&&ms&&typeof MediaMetadata!=='undefined')ms.metadata=new MediaMetadata({title,artist,album:'VIBE '+mode});
+ document.title='VIBE '+mode;
+}
+async function request(path,data){
+ const r=await fetch(API+path,{method:'POST',headers:{'Content-Type':'application/json','X-Telegram-Init-Data':init},body:JSON.stringify(data),cache:'no-store'});
+ if(!r.ok)throw Error('HTTP '+r.status);return r.json();
+}
+async function select(i){
+ const n=++serial,t=tracks[i];if(!t)return false;index=i;a.pause();$('title').textContent='Загружаем трек…';
+ const d=await request('/stream-ticket',{id:String(t.id)});if(n!==serial)return false;
+ if(new URL(d.url).origin!==API)throw Error('Неверная ссылка');
+ attach(d.url,t.title||'Без названия',t.artist||'Telegram');return true;
+}
+function fail(e){$('title').textContent='Ошибка: '+e.message;log('ошибка '+e.message);}
+function move(step){if(!tracks.length)return;select((index+step+tracks.length)%tracks.length).then(ok=>ok&&a.play()).catch(fail);}
+
+let wasHiddenPlaying=false;
+document.addEventListener('visibilitychange',()=>{
+ log('экран '+document.visibilityState);
+ if(document.visibilityState==='hidden'&&!a.paused&&!wasHiddenPlaying){wasHiddenPlaying=true;count('locks');}
+ if(document.visibilityState==='visible')wasHiddenPlaying=false;
+});
+// Any seek while the page is hidden can only come from iOS, with or without a handler.
+a.addEventListener('seeking',()=>{log('ПЕРЕМОТКА');if(document.visibilityState==='hidden'&&a.currentTime>0.5)count('seeks');});
+for(const e of ['loadedmetadata','playing','pause','ended'])a.addEventListener(e,()=>{log(e);if(ms&&setup.metadata)ms.playbackState=a.paused?'paused':'playing';publishPosition();});
+a.addEventListener('seeked',()=>{log('seeked');publishPosition();});
+a.addEventListener('error',()=>{if(a.error)fail(Error('воспроизведение, код '+a.error.code));});
+let lastTick=0;a.addEventListener('timeupdate',()=>{if(Date.now()-lastTick>=1000){lastTick=Date.now();publishPosition();}});
+
+$('where').textContent='Открыто: '+where+' · вариант '+mode;
+$('play').onclick=()=>a.paused?a.play().catch(fail):a.pause();
+$('next').onclick=()=>move(1);
+$('next').hidden=$('safari').hidden=!init;
+$('safari').onclick=()=>{
+ if(!streamUrl)return;
+ const url=new URL(location.pathname,location.origin);
+ url.hash=new URLSearchParams({src:streamUrl,title:$('title').textContent,mode}).toString();a.pause();tg.openLink(url.href);
+};
+$('copy').onclick=async()=>{
+ const text='LAB-1 '+where+'\n'+navigator.userAgent+'\n'+Object.keys(MODES).map(m=>m+' ('+MODES[m].label+'): '+summary(m)).join('\n')+'\n\n'+logs.join('\n');
+ try{await navigator.clipboard.writeText(text);$('copy').textContent='Скопировано';}
+ catch(e){$('log').textContent=text;const r=document.createRange();r.selectNodeContents($('log'));getSelection().removeAllRanges();getSelection().addRange(r);$('copy').textContent='Выделено, нажми «Скопировать»';}
+};
+$('clear').onclick=()=>{results={};logs=[];write('vibe-lab-results',results);write('vibe-lab-log',logs);renderModes();$('log').textContent='';};
+
+renderModes();log('СТАРТ LAB-1 '+where);
+if(init)request('/library',{}).then(d=>{tracks=d.tracks||[];if(!tracks.length)throw Error('библиотека пуста');return select(0);}).catch(fail);
+else{
+ let src='';try{const u=new URL(shared.get('src'));if(u.origin===API&&u.pathname.startsWith('/stream/'))src=u.href;}catch(e){}
+ if(src)attach(src,shared.get('title')||'VIBE','VIBE');else $('title').textContent='Открой тест через бота в Telegram.';
+}
+})();
+</script>
+</body>
+</html>
