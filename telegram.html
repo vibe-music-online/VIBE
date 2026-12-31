@@ -452,8 +452,9 @@ if('mediaSession' in navigator){
  const handlers={
  previoustrack:()=>nativeStep(-1),nexttrack:()=>nativeStep(1),
  play:()=>{if(selected)audio.play().catch(()=>{});},pause:()=>audio.pause(),
- seekbackward:d=>nativeSeek(audio.currentTime-(Number.isFinite(d?.seekOffset)?d.seekOffset:10)),
- seekforward:d=>nativeSeek(audio.currentTime+(Number.isFinite(d?.seekOffset)?d.seekOffset:10)),
+ // No ±10 s handlers: iOS would show them in place of the previous/next track buttons.
+ seekbackward:null,
+ seekforward:null,
  seekto:d=>{nativeLog('seekto event time='+d.seekTime+' fast='+d.fastSeek+' current='+audio.currentTime+' ready='+audio.readyState+' ranges='+audio.seekable.length);if(Number.isFinite(d.seekTime))nativeSeek(d.seekTime);console.debug('[VIBE] seekto',d.seekTime,audio.currentTime);}
  };
  nativeDebug.handlers=handlers;
