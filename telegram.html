@@ -350,7 +350,7 @@ function drawSection(){
  put('▶\uFE0E Слушать',null,()=>playSection(false)).disabled=!songs.length;put('Перемешать',plIcons.mix,()=>playSection(true)).disabled=!songs.length;
  if(view.startsWith('ar:')){
   const hero=node('section','pl-hero'),back=node('button','pl-back');back.type='button';back.innerHTML=plIcons.back;back.setAttribute('aria-label','На главную');back.onclick=closeArtist;
-  hero.append(back,artistArt(name),node('h2','',name),node('small','',[songsWord(songs.length),soundText(artistTime(name))].filter(Boolean).join(' · ')),bar);list.append(hero);return;
+  hero.append(back,artistArt(name),node('h2','',name),node('small','',songsWord(songs.length)+' · '+soundText(artistTime(name))),bar);list.append(hero);return;
  }
  put('Добавить песни',plIcons.plus,()=>pickSongs(name));put('Изменить плейлист',plIcons.edit,()=>editPlaylist(name));
  const hero=node('section','pl-hero'),back=node('button','pl-back'),about=playlistInfo(name).about;back.type='button';back.innerHTML=plIcons.back;back.setAttribute('aria-label','Все плейлисты');back.onclick=closePlaylist;
@@ -377,12 +377,11 @@ for(const ev of ['pause','ended'])audio.addEventListener(ev,()=>{if(!audio.seeki
 for(const ev of ['seeking','seeked','emptied'])audio.addEventListener(ev,()=>{soundId=null;});
 audio.addEventListener('emptied',saveSound);
 addEventListener('pagehide',saveSound);document.addEventListener('visibilitychange',()=>{if(document.hidden)saveSound();});
-function soundText(seconds){const m=Math.floor(seconds/60),h=Math.floor(m/60);return m<1?'':h<1?m+' мин':h+' ч'+(m%60&&h<100?' '+m%60+' мин':'');}
-function timesWord(n){const a=n%10,b=n%100;return n+' '+(a>1&&a<5&&(b<12||b>14)?'раза':'раз');}
+function soundText(seconds){const m=Math.floor(seconds/60),h=Math.floor(m/60);return h<1?m+' мин':h+' ч'+(m%60&&h<100?' '+m%60+' мин':'');}
 function artistTime(name){return viewTracks('ar:'+name,tracks).reduce((n,t)=>n+(heard.time[t.id]||0),0);}
-// Time under favourite artists. It was not counted at first, so until a minute is collected the number of plays is shown.
+// Time under favourite artists: always minutes and hours, also at zero.
 function showSound(){
- for(const [k,b] of shelves.artists?.nodes||[]){const a=b.artist,line=b.querySelector('small'),text=soundText(artistTime(a.name))||timesWord(topArtists().find(x=>x.key===k)?.plays||a.plays);if(line.textContent!==text)line.textContent=text;b.setAttribute('aria-label','Исполнитель '+a.name+', слушали '+text);}
+ for(const b of shelves.artists?.nodes.values()||[]){const a=b.artist,line=b.querySelector('small'),text=soundText(artistTime(a.name));if(line.textContent!==text)line.textContent=text;b.setAttribute('aria-label','Исполнитель '+a.name+', слушали '+text);}
 }
 // A song counts as heard after 10 seconds (or half of a very short one); jumps along the song do not count.
 let heardSerial=0,heardDone=0,heardTime=0,heardAt=0;
