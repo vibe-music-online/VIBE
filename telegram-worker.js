@@ -49,13 +49,19 @@ async function streamMime(token,file){
  })();streamMetaCache.set(key,entry);try{return await entry.promise;}catch(e){if(streamMetaCache.get(key)===entry)streamMetaCache.delete(key);throw e;}
 }
 let initialized;
+// Schema check runs once per isolate, not on every request.
 async function setup(db){
- if(!initialized)initialized=db.exec("CREATE TABLE IF NOT EXISTS tracks (owner TEXT NOT NULL, id TEXT NOT NULL, file_id TEXT NOT NULL, title TEXT NOT NULL, artist TEXT NOT NULL, PRIMARY KEY(owner,id));").catch(e=>{initialized=null;throw e;});
+ if(!initialized)initialized=(async()=>{
+  await db.exec("CREATE TABLE IF NOT EXISTS tracks (owner TEXT NOT NULL, id TEXT NOT NULL, file_id TEXT NOT NULL, title TEXT NOT NULL, artist TEXT NOT NULL, PRIMARY KEY(owner,id));");
+  const hasCover=async()=>(await db.prepare('PRAGMA table_info(tracks)').all()).results.some(c=>c.name==='cover_id');
+  if(!await hasCover()){try{await db.exec('ALTER TABLE tracks ADD COLUMN cover_id TEXT');}catch(e){if(!await hasCover())throw e;}}
+ })().catch(e=>{initialized=null;throw e;});
  await initialized;
- const cols=await db.prepare('PRAGMA table_info(tracks)').all();
- if(!cols.results.some(c=>c.name==='cover_id')){try{await db.exec('ALTER TABLE tracks ADD COLUMN cover_id TEXT');}catch(e){const check=await db.prepare('PRAGMA table_info(tracks)').all();if(!check.results.some(c=>c.name==='cover_id'))throw e;}}
 }
-export default {async fetch(req,env){
+// Remember which Telegram file a track uses, so playback skips a database read per range.
+const trackFiles=new Map();
+function rememberTrack(id,fileId){trackFiles.set(id,{fileId,until:Date.now()+15*60*1000});while(trackFiles.size>200)trackFiles.delete(trackFiles.keys().next().value);}
+export default {async fetch(req,env,ctx){
  const u=new URL(req.url);
  if(req.method==='OPTIONS')return new Response(null,{status:204,headers:{'Access-Control-Allow-Origin':'*','Access-Control-Allow-Headers':'Content-Type, X-Telegram-Init-Data, X-Setup-Secret, Range','Access-Control-Allow-Methods':'POST, OPTIONS','Access-Control-Expose-Headers':'Accept-Ranges, Content-Range, Content-Length'}});
  if(u.pathname==='/health')return json({service:'VIBE Telegram',configured:!!(env.BOT_TOKEN&&env.DB&&env.WEBHOOK_SECRET&&env.OWNER_ID),artworkBuild:'005'});
@@ -120,6 +126,8 @@ export default {async fetch(req,env){
   const owner=await identity(req.headers.get('X-Telegram-Init-Data')||'',env.BOT_TOKEN);if(owner!==env.OWNER_ID)return json({error:'Forbidden'},403);
   const b=await req.json();if(typeof b.id!=='string'||!/^\d+$/.test(b.id))return json({error:'Invalid ID'},400);
   const track=await env.DB.prepare('SELECT file_id FROM tracks WHERE owner=? AND id=?').bind(owner,b.id).first();if(!track)return json({error:'Not found'},404);
+  // Look the file up in Telegram now, while the player is still preparing to play it.
+  rememberTrack(b.id,track.file_id);ctx?.waitUntil(streamMeta(env.BOT_TOKEN,track.file_id).then(file=>streamMime(env.BOT_TOKEN,file)).catch(()=>{}));
   const exp=Math.floor(Date.now()/1000)+7200;const msg=owner+':'+b.id+':'+exp;const sig=[...await hmac(enc.encode(env.WEBHOOK_SECRET),msg)].map(x=>x.toString(16).padStart(2,'0')).join('');
   return json({url:u.origin+'/stream/'+b.id+'?e='+exp+'&s='+sig,expires:exp});
  }
@@ -127,8 +135,9 @@ export default {async fetch(req,env){
   const trackId=u.pathname.split('/')[2],exp=Number(u.searchParams.get('e')),sig=u.searchParams.get('s')||'',now=Math.floor(Date.now()/1000);
   if(!Number.isSafeInteger(exp)||exp<=now||exp>now+7200||!/^[a-f0-9]{64}$/.test(sig))return json({error:'Expired or invalid'},403);
   const expected=await hmac(enc.encode(env.WEBHOOK_SECRET),env.OWNER_ID+':'+trackId+':'+exp);if(!equal(Uint8Array.from(sig.match(/../g),x=>parseInt(x,16)),expected))return json({error:'Forbidden'},403);
-  const track=await env.DB.prepare('SELECT file_id FROM tracks WHERE owner=? AND id=?').bind(env.OWNER_ID,trackId).first();if(!track)return json({error:'Not found'},404);
-  const file=await streamMeta(env.BOT_TOKEN,track.file_id);const path=file.file_path;
+  let fileId=trackFiles.get(trackId);fileId=fileId&&fileId.until>Date.now()?fileId.fileId:null;
+  if(!fileId){const track=await env.DB.prepare('SELECT file_id FROM tracks WHERE owner=? AND id=?').bind(env.OWNER_ID,trackId).first();if(!track)return json({error:'Not found'},404);fileId=track.file_id;rememberTrack(trackId,fileId);}
+  const file=await streamMeta(env.BOT_TOKEN,fileId);const path=file.file_path;
   const range=req.headers.get('Range');
   const size=Number(file.file_size);
   if(!Number.isSafeInteger(size)||size<=0)return json({error:'Missing size'},502);
@@ -178,7 +187,7 @@ export default {async fetch(req,env){
  return json({tracks:result.results});
  }
  const body=await req.json();if(typeof body.id!=='string'||!/^\d+$/.test(body.id))return json({error:'Invalid ID'},400);
- if(u.pathname==='/delete'){const result=await env.DB.prepare('DELETE FROM tracks WHERE owner=? AND id=?').bind(id,body.id).run();return json({deleted:result.meta.changes>0});}
+ if(u.pathname==='/delete'){trackFiles.delete(body.id);const result=await env.DB.prepare('DELETE FROM tracks WHERE owner=? AND id=?').bind(id,body.id).run();return json({deleted:result.meta.changes>0});}
  const track=await env.DB.prepare('SELECT file_id,cover_id FROM tracks WHERE owner=? AND id=?').bind(id,body.id).first();
  if(!track||(u.pathname==='/art'&&!track.cover_id))return json({error:'Not found'},404);
  const file=await tg(env.BOT_TOKEN,'getFile',{file_id:u.pathname==='/art'?track.cover_id:track.file_id});
