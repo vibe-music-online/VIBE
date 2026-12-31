@@ -96,28 +96,6 @@ async function getStreamTicket(id,signal){
  if(signal.aborted)throw new DOMException('Aborted','AbortError');
  return new Promise((resolve,reject)=>{const abort=()=>reject(new DOMException('Aborted','AbortError'));signal.addEventListener('abort',abort,{once:true});pending.promise.then(resolve,reject).finally(()=>signal.removeEventListener('abort',abort));});
 }
-// Read only a small diagnostic range, never the complete track.
-async function diagnoseStream(url,ticket){
- const ctl=new AbortController(),timer=setTimeout(()=>ctl.abort(),5000);
- let reader;
- try{
-  const response=await fetch(url,{headers:{Range:'bytes=0-63'},cache:'no-store',signal:ctl.signal});
-  if(ticket!==serial)return;
-  const type=response.headers.get('Content-Type')||'неизвестно';
-  const range=response.headers.get('Content-Range')||'нет';
-  let hex='н/д';
-  if(response.body?.getReader){
-   reader=response.body.getReader();
-   const part=await reader.read();
-   if(part.value)hex=Array.from(part.value.subarray(0,12),x=>x.toString(16).padStart(2,'0')).join(' ');
-  }
-  if(ticket!==serial)return;
-  playbackInfo='HTTPS · HTTP '+response.status+' · '+type+' · Range '+range+' · '+hex;
-  nativeLog(playbackInfo);
-  if(audio.error)playerStatus.textContent='Ошибка воспроизведения (код '+audio.error.code+'). '+playbackInfo+' Нажми ▶ для повтора.';
- }catch(e){if(ticket===serial&&e.name!=='AbortError')nativeLog('Диагностика HTTPS: '+e.message);}
- finally{clearTimeout(timer);ctl.abort();if(reader)reader.cancel().catch(()=>{});}
-}
 function warmNext(){
  clearTimeout(prefetchTimer);prefetchTimer=null;
  if(!selected||shuffle||repeat===2||audio.paused||!init||prefetchController)return;
@@ -132,39 +110,6 @@ function warmNext(){
 
 }
 audio.addEventListener('play',warmNext);audio.addEventListener('pause',()=>clearTimeout(prefetchTimer));window.addEventListener('pagehide',()=>{clearTimeout(prefetchTimer);prefetchController?.abort();});
-async function streamAudio(id,signal,ticket){
- const MS=window.ManagedMediaSource||window.MediaSource;
- if(!MS||!MS.isTypeSupported?.('audio/mpeg')||cachedAudio(id))return false;
- const response=await request('/file',{id},signal);
- if(!response.body?.getReader)return false;
- const reader=response.body.getReader();
- let started=false,ms=null,sb=null;
- const wait=(target,ok,fail)=>new Promise((resolve,reject)=>{
-  const clean=()=>{target.removeEventListener(ok,yes);target.removeEventListener(fail,no);signal.removeEventListener('abort',abort);};
-  const yes=()=>{clean();resolve();},no=()=>{clean();reject(Error('Поток недоступен'));},abort=()=>{clean();reject(new DOMException('Aborted','AbortError'));};
-  target.addEventListener(ok,yes,{once:true});target.addEventListener(fail,no,{once:true});signal.addEventListener('abort',abort,{once:true});if(signal.aborted)abort();
- });
- const append=async bytes=>{for(let i=0;i<bytes.length;i+=262144){const done=wait(sb,'updateend','error');sb.appendBuffer(bytes.subarray(i,i+262144));await done;}};
- try{
-  const first=await reader.read();if(first.done||!first.value?.length)return false;
-  const probe=await normalizeAudioBlob(new Blob([first.value]));
-  if(probe.type!=='audio/mpeg')return false;
-  ms=new MS();const url=URL.createObjectURL(ms);
-  if(ticket!==serial){URL.revokeObjectURL(url);return false;}
-  objectUrl=url;audio.src=url;audio.load();
-  if(ms.readyState!=='open')await wait(ms,'sourceopen','sourceclose');
-  if(ticket!==serial)return false;
-  sb=ms.addSourceBuffer('audio/mpeg');await append(first.value);
-  const play=audio.play();play.catch(()=>{});await play;
-  if(ticket!==serial)return false;
-  started=true;playbackInfo='Поток MP3 · воспроизведение до полной загрузки';
-  playerStatus.textContent='';buttons();
-  while(true){const part=await reader.read();if(part.done)break;if(part.value?.length)await append(part.value);}
-  if(ms.readyState==='open'&&!sb.updating)ms.endOfStream();
-  return true;
- }catch(e){if(signal.aborted||ticket!==serial)throw e;if(started){if(ms?.readyState==='open')try{ms.endOfStream('network');}catch(_){}throw e;}audio.pause();audio.removeAttribute('src');audio.load();if(objectUrl){URL.revokeObjectURL(objectUrl);objectUrl=null;}return false;
- }finally{if(!started||signal.aborted||ticket!==serial)reader.cancel().catch(()=>{});}
-}
 async function request(path,data,signal,fresh=false){
  const r=await fetch(api+path,{cache:fresh?'no-store':'default',method:'POST',headers:{'Content-Type':'application/json','X-Telegram-Init-Data':init},body:JSON.stringify(data),signal});
  if(!r.ok)throw Error('HTTP '+r.status);return r;
@@ -270,21 +215,6 @@ function paint(node,src,id=selected?.id||'vibe'){if(node.id==='fullArt'){vibePai
 function setCover(id,src){nativeMetadata(id,src);if(selected?.id===id){paint(el('miniArt'),src,id);paint(el('fullArt'),src,id);if(src)theme(id,src);else{++toneToken;el('full').style.setProperty('--album-rgb',fallbackTone(id).join(','));}}for(const b of list.querySelectorAll('.track'))if(b.dataset.id===String(id))paint(b.querySelector('.art'),src,id);}function rememberCover(id,blob){if(covers.has(id))return covers.get(id);const url=URL.createObjectURL(blob);covers.set(id,url);while(covers.size>32){const oldest=covers.keys().next().value;if(oldest===id)break;const old=covers.get(oldest);covers.delete(oldest);if(selected?.id!==oldest)URL.revokeObjectURL(old);}return url;}function embedded(blob,id,ticket){if(!window.jsmediatags||covers.has(id))return Promise.resolve(false);return new Promise(resolve=>{let done=false;const finish=v=>{if(!done){done=true;resolve(v);}};const timer=setTimeout(()=>finish(false),12000);try{window.jsmediatags.read(blob,{onSuccess:tag=>{try{const p=tag.tags.picture;if(done||!p?.data?.length){clearTimeout(timer);finish(false);return;}if(!covers.has(id)){const url=rememberCover(id,new Blob([new Uint8Array(p.data)],{type:p.format||'image/jpeg'}));setCover(id,url);}clearTimeout(timer);finish(true);}catch(e){clearTimeout(timer);finish(false);}},onError:()=>{clearTimeout(timer);finish(false);}});}catch(e){clearTimeout(timer);finish(false);}});}
 let tagLoader=null;
 function loadTags(){if(window.jsmediatags)return Promise.resolve(true);if(tagLoader)return tagLoader;tagLoader=new Promise(resolve=>{const urls=['https://unpkg.com/jsmediatags@3.9.7/dist/jsmediatags.min.js','https://cdnjs.cloudflare.com/ajax/libs/jsmediatags/3.9.7/jsmediatags.min.js'];let i=0;function next(){if(window.jsmediatags){resolve(true);return;}if(i===urls.length){resolve(false);return;}const script=document.createElement('script');script.src=urls[i++];script.onload=next;script.onerror=next;document.head.append(script);}next();});return tagLoader;}
-const diagButton=document.createElement('button'),diagPanel=document.createElement('section'),diagOut=document.createElement('pre');
-diagButton.type='button';diagButton.textContent='🔍 Диагностика обложек';diagButton.className='track';
-diagPanel.hidden=true;diagPanel.style.cssText='padding:14px;border:1px solid #ffffff25;border-radius:16px;margin:12px 0;background:#191329';
-diagOut.style.cssText='white-space:pre-wrap;overflow-wrap:anywhere;font:13px system-ui;line-height:1.55';
-const diagRun=document.createElement('button');diagRun.type='button';diagRun.textContent='Проверить выбранный трек';diagRun.className='track';
-diagButton.style.cssText='display:flex;position:relative;z-index:6;background:#24344b;color:#fff;justify-content:center;min-height:44px;font-size:14px;margin:12px 0';
-diagPanel.style.cssText='position:fixed;z-index:20;left:16px;right:16px;top:24%;max-height:65dvh;overflow:auto;padding:16px;border:1px solid #65adff;border-radius:16px;background:#101827;color:#fff;box-shadow:0 12px 60px #000';
-const diagClose=document.createElement('button');diagClose.type='button';diagClose.textContent='✕ Закрыть диагностику';diagClose.className='track';diagClose.style.cssText='color:#fff;margin-top:12px';
-const nativeDiag=document.createElement('button');nativeDiag.type='button';nativeDiag.className='track';nativeDiag.textContent='Проверить экран блокировки';nativeDiag.onclick=()=>{const a=el('audio');const ranges=[];for(let i=0;i<a.seekable.length;i++)ranges.push(a.seekable.start(i).toFixed(1)+'–'+a.seekable.end(i).toFixed(1));showDiag(['Режим: '+nativeDebug.mode,'Действия: '+JSON.stringify(nativeDebug.actions),'Время: '+a.currentTime.toFixed(1)+' / '+a.duration,'Готовность: '+a.readyState+'; seeking: '+a.seeking,'Доступная перемотка: '+(ranges.join(', ')||'нет'),...nativeDebug.events.slice(-20)]);};const rangeDiag=document.createElement('button');rangeDiag.type='button';rangeDiag.className='track';rangeDiag.textContent='Проверить HTTP Range (тест)';rangeDiag.onclick=async()=>{if(!selected){showDiag(['Выбери трек']);return;}rangeDiag.disabled=true;const lines=['HTTP Range: '+selected.title];try{for(const range of ['bytes=0-1','bytes=100-101']){const res=await fetch(api+'/file',{method:'POST',headers:{'Content-Type':'application/json','X-Telegram-Init-Data':init,'Range':range},body:JSON.stringify({id:selected.id}),cache:'no-store'});const blob=await res.blob();lines.push(range+' → HTTP '+res.status+'; Content-Range: '+(res.headers.get('Content-Range')||'не виден')+'; Accept-Ranges: '+(res.headers.get('Accept-Ranges')||'не виден')+'; bytes: '+blob.size);showDiag(lines);}}catch(e){lines.push('Ошибка: '+e.message);showDiag(lines);}finally{rangeDiag.disabled=false;}};const nativeMode=document.createElement('button');nativeMode.type='button';nativeMode.className='track';nativeMode.textContent='Переключить режим перемотки (тест)';nativeMode.onclick=()=>{if(!('mediaSession' in navigator))return;nativeDebug.mode=nativeDebug.mode==='custom'?'browser':'custom';for(const name of ['seekto','seekforward','seekbackward']){try{navigator.mediaSession.setActionHandler(name,nativeDebug.mode==='browser'?null:nativeDebug.handlers[name]);nativeDebug.actions[name]=nativeDebug.mode;}catch(e){nativeDebug.actions[name]=String(e);}}nativeLog('Режим перемотки: '+nativeDebug.mode);nativeDiag.click();};diagPanel.append(diagOut,diagRun,nativeDiag,nativeMode,rangeDiag,diagClose);
-document.querySelector('main').insertBefore(diagButton,document.getElementById('status'));
-document.body.append(diagPanel);
-const fullDiag=diagButton.cloneNode(true);fullDiag.textContent='🔍';fullDiag.setAttribute('aria-label','Диагностика обложек');fullDiag.style.cssText='position:absolute;z-index:8;top:calc(65px + env(safe-area-inset-top));right:20px;width:44px;height:44px;display:grid;place-items:center;border:1px solid #65adff88;border-radius:50%;background:#17263d;color:white;font-size:20px';document.getElementById('full').append(fullDiag);
-diagButton.style.display='none';fullDiag.style.cssText='position:fixed;z-index:2147483646;top:calc(env(safe-area-inset-top,0px) + 115px);right:18px;width:auto;min-width:110px;height:44px;display:none;align-items:center;justify-content:center;padding:0 12px;border:1px solid #65adff;border-radius:22px;background:#17263d;color:white;font-size:13px;pointer-events:auto;touch-action:manipulation';fullDiag.textContent='Диагностика';new MutationObserver(()=>{fullDiag.style.display=document.getElementById('full').classList.contains('open')?'flex':'none';}).observe(document.getElementById('full'),{attributes:true,attributeFilter:['class']});el('fullTitle').addEventListener('click',openDiag);function openDiag(e){e?.stopPropagation();diagPanel.hidden=false;diagPanel.style.zIndex='2147483647';showDiag();}diagButton.onclick=openDiag;fullDiag.onclick=openDiag;fullDiag.addEventListener('touchend',e=>{e.preventDefault();openDiag(e);},{passive:false});diagClose.onclick=()=>{diagPanel.hidden=true;};
-function showDiag(lines){if(!lines)lines=selected?(artDebug.get(String(selected.id))||[]):[];const t=selected||tracks[0];diagOut.textContent=['VIBE · диагностика обложек v5 · сборка 005','Песен: '+tracks.length,'Картинок в памяти: '+covers.size,'Библиотека тегов: '+(window.jsmediatags?'загружена':'не загружена'),t?'Трек: '+(t.title||'Без названия'):'Выбери песню',t?'Telegram сообщает о картинке: '+(t.has_cover?'да':'нет'):'',...lines].filter(Boolean).join('\n');}
-diagRun.onclick=async()=>{diagRun.disabled=true;const lines=[];const log=x=>{lines.push(x);showDiag(lines);};try{const t=selected||tracks[0];if(!t){log('Нет треков для проверки');return;}log('Загружаем обработчик тегов…');const ok=await loadTags();log(ok?'Обработчик доступен':'Ошибка загрузки обработчика (CDN/сеть)');log('Проверяем ответ сервера обложек…');try{const response=await request('/art',{id:t.id});const b=await response.blob();log('Сервер обложек: HTTP '+response.status+', '+(b.type||'тип неизвестен')+', '+b.size+' байт');if(b.type.startsWith('image/')&&b.size){const img=new Image(),url=URL.createObjectURL(b);try{const valid=await new Promise(resolve=>{img.onload=()=>resolve(true);img.onerror=()=>resolve(false);img.src=url;});log(valid?'Картинка успешно декодирована':'Браузер не смог открыть картинку');if(valid&&!covers.has(t.id)){const u=rememberCover(t.id,b);setCover(t.id,u);}}finally{URL.revokeObjectURL(url);}}}catch(e){log('Сервер обложек: '+e.message);}log('Проверяем внешний поиск обложек…');try{const term=((t.artist||'')+' - '+(t.title||'')).slice(0,180);const res=await request('/cover-search',{term});const data=await res.json();log('Внешний поиск /cover-search: HTTP '+res.status+', результатов: '+(data.results||[]).length);const first=(data.results||[]).find(x=>x.artworkUrl100);if(first){log('Первая находка: '+first.artistName+' — '+first.trackName);const image=await request('/cover-image',{url:first.artworkUrl100});const b=await image.blob();log('Загрузка внешней картинки: '+b.type+', '+b.size+' байт');}}catch(e){log('Внешний поиск: '+e.message);}log('Проверяем аудиофайл…');const blob=await getAudio(t.id);const probe=await audioProbe(blob);log('Аудио: '+blob.size+' байт, '+(blob.type||'тип неизвестен'));log('Сборка: '+VIBE_AUDIO_BUILD);log('Формат: '+probe.format);log('Первые байты: '+probe.hex);log('Поддержка: '+probe.support);if(!ok)return;log('Читаем встроенные теги…');await new Promise(resolve=>{let done=false;const finish=()=>{if(!done){done=true;resolve();}};const timer=setTimeout(()=>{log('Теги: таймаут 15 секунд');finish();},15000);try{window.jsmediatags.read(blob,{onSuccess:tag=>{clearTimeout(timer);const p=tag?.tags?.picture;log('Теги прочитаны');if(!p?.data?.length){log('Встроенная обложка не найдена');}else{log('Встроенная картинка: '+p.data.length+' байт, '+(p.format||'формат неизвестен'));if(!covers.has(t.id)){const u=rememberCover(t.id,new Blob([new Uint8Array(p.data)],{type:p.format||'image/jpeg'}));setCover(t.id,u);}}finish();},onError:e=>{clearTimeout(timer);log('Ошибка тегов: '+(e?.type||'')+' '+(e?.info||e?.message||'неизвестная'));finish();}});}catch(e){clearTimeout(timer);log('Ошибка чтения: '+e.message);finish();}});}catch(e){log('Ошибка аудио: '+e.message);}finally{diagRun.disabled=false;}};
 const coverQueue=[],coverTried=new Set();let coverWorkers=0;
 // VIBE artwork v2: Telegram/embedded first, then conservative iTunes metadata match.
 const artKey='vibe-art-v2:'+String(tg?.initDataUnsafe?.user?.id||'local');
@@ -295,8 +225,8 @@ const translitArt=x=>String(x||'').toLowerCase().replace(/щ/g,'shch').replace(/
 function similarity(a,b){const score=(a,b)=>{const x=words(a),y=words(b);if(!x.size||!y.size)return 0;let n=0;for(const w of x)if(y.has(w))n++;return 2*n/(x.size+y.size);};return Math.max(score(a,b),score(translitArt(a),translitArt(b)));}
 function cachedArt(id){const x=artIndex[String(id)];return x&&Date.now()-x.time<30*86400000&&/^https:\/\/[^/]+\.(?:mzstatic\.com|dzcdn\.net)\//i.test(x.url)?x.url:null;}
 function saveArt(id,url){artIndex[String(id)]={url,time:Date.now()};const keys=Object.keys(artIndex).sort((a,b)=>artIndex[b].time-artIndex[a].time);for(const k of keys.slice(100))delete artIndex[k];try{localStorage.setItem(artKey,JSON.stringify(artIndex));}catch{}}
-const artDebug=new Map(),artActive=new Map();
-function artLog(id,msg){const k=String(id),a=artDebug.get(k)||[];a.push(msg);if(a.length>12)a.shift();artDebug.set(k,a);if(selected&&String(selected.id)===k)showDiag(a);}
+const artActive=new Map();
+function artLog(id,msg){console.debug('[VIBE art]',id,msg);}
 function artId(t){return String(t.id);}
 async function useRemoteArt(t,url){if(covers.has(t.id))return true;try{const c=new AbortController(),timer=setTimeout(()=>c.abort(),10000);let res;try{res=await request('/cover-image',{url},c.signal);}finally{clearTimeout(timer);}const b=await res.blob();if(!b.type.startsWith('image/')||!b.size)throw Error('не картинка: '+b.type);const test=URL.createObjectURL(b);try{const img=new Image();const ok=await new Promise(resolve=>{img.onload=()=>resolve(true);img.onerror=()=>resolve(false);img.src=test;});if(!ok)throw Error('браузер не декодировал');}finally{URL.revokeObjectURL(test);}if(!covers.has(t.id)){const u=rememberCover(t.id,b);setCover(t.id,u);}artLog(t.id,'Обложка загружена: '+b.size+' байт');return true;}catch(e){artLog(t.id,'Картинка: '+e.message);return false;}}
 async function lookupArt(t){
@@ -327,7 +257,7 @@ async function lookupArt(t){
 }
 function queueEmbedded(t){const id=artId(t);if(!init||covers.has(t.id)||artActive.has(id)||coverQueue.some(x=>artId(x)===id))return;coverQueue.unshift(t);pumpCovers();}
 function pumpCovers(){while(coverWorkers<2&&coverQueue.length){const t=coverQueue.shift(),id=artId(t);if(artActive.has(id))continue;coverWorkers++;artActive.set(id,true);(async()=>{if(!tracks.some(x=>String(x.id)===id)||covers.has(t.id))return;if(t.has_cover){await artwork(t);if(covers.has(t.id))return;}if(await lookupArt(t))return;const ok=await loadTags();if(ok){try{if(audioCache.has(String(t.id))){const blob=cachedAudio(t.id);if(await embedded(blob,t.id))return;}}catch(e){artLog(t.id,'Встроенные теги: '+e.message);}}})().catch(e=>artLog(t.id,e.message)).finally(()=>{artActive.delete(id);coverWorkers--;pumpCovers();});}}
-function retryArt(t){if(!t||covers.has(t.id))return;artDebug.delete(artId(t));queueEmbedded(t);}
+function retryArt(t){if(!t||covers.has(t.id))return;queueEmbedded(t);}
 async function artwork(t){if(!t.has_cover||covers.has(t.id)||coverPending.has(t.id)||!init)return;coverPending.add(t.id);try{const blob=await(await request('/art',{id:t.id})).blob();if(!blob.type.startsWith('image/'))return;const u=rememberCover(t.id,blob);setCover(t.id,u);}catch(e){}finally{coverPending.delete(t.id);}}function step(direction,automatic=false){
  if(!tracks.length)return;
  if(shuffle){

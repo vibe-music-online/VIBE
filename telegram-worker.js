@@ -70,7 +70,7 @@ export default {async fetch(req,env){
  if(req.headers.get('X-Telegram-Bot-Api-Secret-Token')!==env.WEBHOOK_SECRET)return json({error:'Forbidden'},403);
  const update=await req.json();const m=update.message;
  if(m?.chat?.type!=='private'||!m.from||String(m.from.id)!==env.OWNER_ID)return json({ok:true});
- if(m.text==='/start'){await tg(env.BOT_TOKEN,'sendMessage',{chat_id:m.chat.id,text:'VIBE Music: перешли мне аудиофайл из Telegram или открой библиотеку.',reply_markup:{inline_keyboard:[[{text:'🎵 Открыть VIBE',web_app:{url:'https://vibe-music-online.github.io/VIBE/telegram.html?v=seek29'}}],[{text:'🧪 VIBE TEST — перемотка',web_app:{url:'https://vibe-music-online.github.io/VIBE/telegram-minimal-seek.html?v=diag-2'}}],[{text:'🧪 VIBE FULL 005 — перемотка',web_app:{url:'https://vibe-music-online.github.io/VIBE/telegram-seek-test.html?v=full-005'}}],[{text:'🧪 VIBE COPY — рабочая перемотка',web_app:{url:'https://vibe-music-online.github.io/VIBE/telegram-seek-copy.html?v=2'}}]]}});return json({ok:true});}
+ if(m.text==='/start'){await tg(env.BOT_TOKEN,'sendMessage',{chat_id:m.chat.id,text:'VIBE Music: перешли мне аудиофайл из Telegram или открой библиотеку.',reply_markup:{inline_keyboard:[[{text:'🎵 Открыть VIBE',web_app:{url:'https://vibe-music-online.github.io/VIBE/telegram.html?v=seek29'}}]]}});return json({ok:true});}
  const owner=String(m.from.id);
  // A photo replied to an audio message lets the owner supply artwork even when
  // Telegram strips the original thumbnail or the file has no embedded picture.
