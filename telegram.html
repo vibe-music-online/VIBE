@@ -404,7 +404,7 @@ el('mwPlay').onclick=toggleWave;el('mwSong').onclick=()=>{if(inWave())showFull(t
 function inWave(){return !!selected&&queueView==='wave';}
 function drawWave(){
  const on=waveOn(),own=inWave(),liked=own&&isLiked(selected.id),b=el('mwPlay'),like=el('mwLike');
- document.body.classList.toggle('wave-on',on);document.body.classList.toggle('wave-idle',!own&&!!selected);
+ document.body.classList.toggle('wave-on',on);document.body.classList.toggle('no-song',!selected);
  b.innerHTML=on?pauseIcon:playIcon;b.setAttribute('aria-label',on?'Пауза':'Включить мою волну');b.disabled=!tracks.length;
  el('mwPrev').disabled=el('mwNext').disabled=!own;
  el('mwSong').textContent=own?(selected.artist?selected.artist+' — ':'')+(selected.title||'Без названия'):tracks.length?'В волне '+songsWord(tracks.length):'Перешли песню боту, и волна оживёт';
@@ -415,8 +415,6 @@ function waveFill(){const at=audio.duration>0&&Number.isFinite(audio.duration)?M
 for(const ev of ['timeupdate','seeked','emptied','loadedmetadata'])audio.addEventListener(ev,waveFill);
 // The wave takes the colour of the current cover.
 {const paintWave=()=>{const c=el('full').style.getPropertyValue('--album-rgb'),v=c?'rgb('+c+')':'';if(document.body.style.getPropertyValue('--mw')!==v)document.body.style.setProperty('--mw',v);};new MutationObserver(paintWave).observe(el('full'),{attributes:true,attributeFilter:['style']});paintWave();}
-// The main screen already shows the current song, so while the wave plays the mini player waits until that line is scrolled away.
-new IntersectionObserver(e=>{document.body.dataset.mini=e[e.length-1].isIntersecting?'off':'on';},{rootMargin:'0px 0px -90px 0px'}).observe(el('mwNow'));
 // Collection: the wave, songs with a heart in pages of three, then every song of the library, liked ones too (see render).
 function paintBanner(b){const on=waveOn();b.querySelector('strong').innerHTML=(on?pauseIcon:playIcon)+'<span>'+(on?'Играет':'Моя волна')+'</span>';b.setAttribute('aria-label',on?'Поставить волну на паузу':'Включить мою волну');}
 function drawCollection(){
@@ -1643,7 +1641,7 @@ body[data-playlist="true"] .list-heading{display:none}
 /* The wave: soft gradients that only move and turn, so the phone draws them without effort (no blur filters). */
 @property --mw{syntax:'<color>';inherits:true;initial-value:#235caa}
 body{transition:--mw 1.2s ease}
-.mywave{display:none;position:relative;margin:0 -15px;padding:0 22px;min-height:min(590px,68svh);flex-direction:column;align-items:center;justify-content:center;overflow-x:clip;overflow-y:visible;text-align:center}.brand{position:relative;z-index:1}
+.mywave{display:none;position:relative;margin:0 -15px;padding:0 22px;min-height:min(500px,57svh);flex-direction:column;align-items:center;justify-content:center;overflow-x:clip;overflow-y:visible;text-align:center}.brand{position:relative;z-index:1}
 body[data-view="home"] .mywave{display:flex}body[data-view="home"] .library-tools,body[data-view="home"] .list-heading{display:none}
 .mw-blob{position:absolute;left:50%;top:43%;width:min(122vw,520px);aspect-ratio:1;transform:translate(-50%,-50%);pointer-events:none}
 .mw-blob i{position:absolute;inset:0;border-radius:50%;will-change:transform;animation:mw-turn 26s linear infinite}
@@ -1665,8 +1663,8 @@ body[data-view="home"] .mywave{display:flex}body[data-view="home"] .library-tool
 .mw-fill{position:absolute;inset:0;background:#ffffff1f;transform-origin:0 50%;transform:scaleX(var(--at,0));transition:transform .3s linear}
 .mw-song{position:relative;flex:1;min-width:0;min-height:58px;padding:9px 6px 9px 22px;border:0;background:transparent;color:#fff;font-size:15px;font-weight:700;line-height:1.25;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;align-content:center;overflow-wrap:anywhere}
 .mw-like{position:relative;flex:none;display:grid;place-items:center;width:56px;height:58px;padding:0;border:0;background:transparent;color:#fff}.mw-like[hidden]{display:none}.mw-like svg{width:25px;height:25px}.mw-like.liked{color:#ff5f8f}.mw-song:last-child,.mw-song:has(+[hidden]){padding-right:22px}
-body[data-mini="off"]:not(.vibe-full-active):not(.wave-idle) .player:not(:has(#playerStatus:not(:empty))){visibility:hidden!important;opacity:0!important;pointer-events:none!important}
-body[data-mini="off"]:not(.vibe-full-active):not(.wave-idle) .player:not(:has(#playerStatus:not(:empty))) *{pointer-events:none!important}
+body[data-view="home"].no-song:not(.vibe-full-active) .player:not(:has(#playerStatus:not(:empty))){visibility:hidden!important;opacity:0!important;pointer-events:none!important}
+body[data-view="home"].no-song:not(.vibe-full-active) .player:not(:has(#playerStatus:not(:empty))) *{pointer-events:none!important}
 .col-wave{display:grid;gap:3px;justify-items:center;width:100%;padding:17px 14px;border:0;border-radius:24px;color:#fff;background:linear-gradient(110deg,var(--mw),color-mix(in srgb,var(--mw) 60%,#b06bff) 45%,color-mix(in srgb,var(--mw) 70%,#43d9ff) 75%,var(--mw));background-size:220% 100%;transition:transform .16s ease}.col-wave:active{transform:scale(.98)}
 .wave-on .col-wave{animation:col-wave 7s linear infinite alternate}@keyframes col-wave{to{background-position:100% 0}}@media(prefers-reduced-motion:reduce){.wave-on .col-wave{animation:none}}
 .col-wave small{font-size:14px;font-weight:600;opacity:.92}.col-wave strong{display:flex;align-items:center;gap:7px;font-size:25px;letter-spacing:-.5px}.col-wave svg{width:22px;height:22px}
