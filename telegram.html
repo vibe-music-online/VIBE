@@ -163,9 +163,9 @@ function openPlaylist(name,art){
  const hero=list.querySelector('.pl-hero'),cover=hero?.querySelector('.pl-art');if(!hero)return;
  travel(cover,from);appear([...hero.children].filter(n=>n!==cover||!from).concat([...list.querySelectorAll('.sort-bar,.row,.empty')]));
 }
-function closePlaylist(){
+function closePlaylist(swiped){
  const name=view.slice(3),from=list.querySelector('.pl-hero .pl-art')?.getBoundingClientRect();
- view='playlists';render();window.scrollTo({top:playlistsScroll});
+ view='playlists';render();window.scrollTo({top:playlistsScroll});if(swiped===true){slidePage('-30%');return;}
  const rows=[...list.querySelectorAll('.pl-row')],row=rows.find(b=>b.dataset.name===name);
  travel(row?.querySelector('.pl-art'),from);
  appear([...rows.filter(b=>b!==row),...(row?row.querySelectorAll('.pl-text,.pl-mark'):[]),...list.querySelectorAll('.pl-new')],0);
@@ -414,6 +414,38 @@ function slidePage(from){
 }
 function openLiked(){collectionScroll=window.scrollY;view='favorites';render();window.scrollTo({top:0});slidePage('100%');}
 function closeLiked(){view='all';render();window.scrollTo({top:collectionScroll});slidePage('-30%');}
+// A swipe to the right anywhere on an inner page goes back. The page follows the finger.
+{
+ let g=null;
+ const back=()=>view==='favorites'?closeLiked:view.startsWith('pl:')?()=>closePlaylist(true):view.startsWith('ar:')?closeArtist:null;
+ const free=()=>{list.style.transform='';const bar=list.querySelector('.liked-bar');if(bar)bar.style.cssText='';document.body.classList.remove('sliding');};
+ list.addEventListener('touchstart',e=>{
+  if(g?.on)free();
+  g=e.touches.length===1&&!query.trim()&&back()?{x:e.touches[0].clientX,y:e.touches[0].clientY,d:0,on:false,t:e.timeStamp}:null;
+ },{passive:true});
+ list.addEventListener('touchmove',e=>{
+  if(!g)return;if(e.touches.length!==1){if(g.on)free();g=null;return;}
+  const {clientX,clientY}=e.touches[0],dx=clientX-g.x,dy=clientY-g.y;
+  if(!g.on){
+   if(Math.abs(dy)>10||dx<-10){g=null;return;}
+   if(dx<12||dx<Math.abs(dy)*1.5)return;
+   // A moved page carries its fixed bar along, so the bar gets the same place inside the page.
+   const box=list.getBoundingClientRect(),bar=list.querySelector('.liked-bar');if(bar)bar.style.cssText='top:'+-box.top+'px;left:-15px;right:-15px';
+   g.on=true;g.lead=dx;g.x=clientX;document.body.classList.add('sliding');
+  }
+  if(e.cancelable)e.preventDefault();
+  g.d=Math.max(0,clientX-g.x);list.style.transform='translateX('+g.d+'px)';
+ },{passive:false});
+ const end=(e,cancel)=>{
+  const it=g;g=null;if(!it?.on)return;
+  // Far enough, or a short quick flick.
+  const leave=!cancel&&(it.d>innerWidth*.3||it.d>30&&(it.lead+it.d)/(e.timeStamp-it.t)>.25),from=view;
+  const a=list.animate?.([{transform:'translateX('+it.d+'px)'},{transform:leave?'translateX(100%)':'none'}],{duration:leave?160:220,easing:easeOut,fill:'forwards'});
+  const done=()=>{a?.cancel();free();if(leave&&view===from)back()?.();};
+  if(a)a.finished.then(done,()=>{});else done();
+ };
+ list.addEventListener('touchend',e=>end(e,false),{passive:true});list.addEventListener('touchcancel',e=>end(e,true),{passive:true});
+}
 // The big title of the liked page gives way to a thin bar once it is scrolled off.
 const likedWatch=new IntersectionObserver(e=>{list.querySelector('.liked-bar')?.classList.toggle('show',!e[e.length-1].isIntersecting);},{rootMargin:'-110px 0px 0px 0px'});
 function drawLiked(songs){
