@@ -30,7 +30,7 @@ function bigParts(drag=0){
  return [
   [f,{clipPath:'inset('+(mini.top-page.top)+'px '+(page.right-mini.right)+'px '+Math.max(0,page.bottom-mini.bottom)+'px '+(mini.left-page.left)+'px round 23px)',translate:'0px 0px'},{clipPath:'inset(0px 0px 0px 0px round 0px)',translate:'0px '+drag+'px'}],
   [art,{translate:x+'px '+y+'px',scale:String(k),borderRadius:10/k+'px'},{translate:'0px 0px',scale:'1',borderRadius:getComputedStyle(art).borderRadius}],
-  ...[f.querySelector('.nowinfo'),el('audioHome'),el('controlsHome'),el('closeFull')].filter(Boolean).map(n=>[n,{opacity:0,translate:'0px 36px'},{opacity:1,translate:'0px 0px'},true])
+  ...[f.querySelector('.nowinfo'),el('audioHome'),el('controlsHome'),el('closeFull'),el('sleepOpen')].filter(Boolean).map(n=>[n,{opacity:0,translate:'0px 36px'},{opacity:1,translate:'0px 0px'},true])
  ];
 }
 function runBig(opening,parts){
@@ -385,12 +385,23 @@ for(const ev of ['playing','seeked'])audio.addEventListener(ev,()=>{
  if(!resuming()||audio.paused||audio.seeking||!audio.readyState)return;
  if(audio.currentTime<resume.at-2&&!resume.again){resume.again=true;audio.currentTime=resume.at;}else resume=null;
 });
-// Shelves of the main screen: songs heard lately and favourite artists. Listening history stays on this phone.
+// Shelves of the main screen: songs heard lately and favourite artists. `heard` counts only this phone, its copy goes
+// to the cloud (syncStats). What is shown adds the other phones: playsOf(), timeOf(), recentIds().
 const heardKey='vibe-heard:'+String(tg?.initDataUnsafe?.user?.id||'local');
 let heard={recent:[],plays:{}};try{const h=JSON.parse(localStorage.getItem(heardKey)||'null');if(Array.isArray(h?.recent)&&h.plays&&typeof h.plays==='object')heard=h;}catch(e){}
 const artistKey=n=>n.trim().toLocaleLowerCase();
 function artistNames(t){return String(t.artist||'').split(/\s*[,;](?!\s*the creator)\s*|\s+(?:feat|ft)\.?\s+/i).map(n=>n.trim()).filter(n=>n&&!/^(telegram|unknown( artist)?|неизвестный исполнитель|<unknown>)$/i.test(n));}
 if(!heard.time||typeof heard.time!=='object')heard.time={};
+// heard.at: when a song was last heard, to put the recent songs of several phones in one order.
+if(!heard.at||typeof heard.at!=='object'){heard.at={};heard.recent.forEach((id,i)=>{heard.at[id]=heard.recent.length-i;});}
+const othersKey='vibe-heard-others:'+heardKey.slice(12);
+let others={};try{const o=JSON.parse(localStorage.getItem(othersKey)||'null');if(o&&typeof o==='object')others=o;}catch(e){}
+const ofOthers=(id,i)=>Object.values(others).reduce((n,o)=>n+(Number(o.songs?.[id]?.[i])||0),0);
+const timeOf=id=>(heard.time[id]||0)+ofOthers(id,0),playsOf=id=>(heard.plays[id]||0)+ofOthers(id,1);
+function recentIds(){
+ const at={...heard.at};for(const o of Object.values(others))for(const [id,when] of o.recent||[])at[id]=Math.max(at[id]||0,when);
+ return Object.keys(at).sort((a,b)=>at[b]-at[a]).slice(0,20);
+}
 function keepHeard(){try{localStorage.setItem(heardKey,JSON.stringify(heard));}catch(e){}}
 // Seconds of sound of every song. Pauses and jumps do not count. With the screen locked the events may come
 // rarely, so a step is checked against the clock and not against a fixed limit.
@@ -400,14 +411,14 @@ function countSound(){
  if(id&&id===soundId&&d>0&&d<=(clock-soundClock)/1000+1){heard.time[id]=(heard.time[id]||0)+d;soundNew+=d;}
  soundId=id;soundAt=at;soundClock=clock;
 }
-function saveSound(){if(soundNew<=0)return;soundNew=0;for(const k in heard.time)heard.time[k]=Math.round(heard.time[k]*10)/10;keepHeard();showSound();}
+function saveSound(){if(soundNew<=0)return;soundNew=0;heard.fresh=true;for(const k in heard.time)heard.time[k]=Math.round(heard.time[k]*10)/10;keepHeard();showSound();scheduleStats();}
 audio.addEventListener('timeupdate',()=>{if(audio.seeking)return;countSound();if(soundNew>=10)saveSound();});
 for(const ev of ['pause','ended'])audio.addEventListener(ev,()=>{if(!audio.seeking)countSound();saveSound();});
 for(const ev of ['seeking','seeked','emptied'])audio.addEventListener(ev,()=>{soundId=null;});
 audio.addEventListener('emptied',saveSound);
 addEventListener('pagehide',saveSound);document.addEventListener('visibilitychange',()=>{if(document.hidden)saveSound();});
 function soundText(seconds){const m=Math.floor(seconds/60),h=Math.floor(m/60);return h<1?m+' мин':h+' ч'+(m%60&&h<100?' '+m%60+' мин':'');}
-function artistTime(name){return viewTracks('ar:'+name,tracks).reduce((n,t)=>n+(heard.time[t.id]||0),0);}
+function artistTime(name){return viewTracks('ar:'+name,tracks).reduce((n,t)=>n+timeOf(t.id),0);}
 // Time under favourite artists: always minutes and hours, also at zero.
 function showSound(){
  for(const b of shelves.artists?.nodes.values()||[]){const a=b.artist,line=b.querySelector('small'),text=soundText(artistTime(a.name));if(line.textContent!==text)line.textContent=text;b.setAttribute('aria-label','Исполнитель '+a.name+', слушали '+text);}
@@ -418,7 +429,7 @@ const topBox=node('section','top');topBox.append(node('h2','','Топ испол
 function drawTop(){
  if(view!=='home')return;
  const found=new Map();
- for(const t of tracks){const time=heard.time[t.id]||0;if(time)for(const name of artistNames(t)){const k=artistKey(name),a=found.get(k)||{name,key:k,time:0};a.time+=time;found.set(k,a);}}
+ for(const t of tracks){const time=timeOf(t.id);if(time)for(const name of artistNames(t)){const k=artistKey(name),a=found.get(k)||{name,key:k,time:0};a.time+=time;found.set(k,a);}}
  const best=[...found.values()].filter(a=>a.time>=60).sort((a,b)=>b.time-a.time).slice(0,5);
  topBox.hidden=!best.length;if(!topBox.isConnected)el('home').append(topBox);
  const rows=best.map((a,i)=>{
@@ -443,8 +454,9 @@ audio.addEventListener('timeupdate',()=>{
  if(heardTime<Math.min(10,(audio.duration||20)/2))return;
  heardDone=serial;const id=String(selected.id),known=new Set(tracks.map(t=>String(t.id)));
  heard.recent=[id,...heard.recent.filter(x=>x!==id&&known.has(x))].slice(0,20);
- heard.plays[id]=(heard.plays[id]||0)+1;for(const k of Object.keys(heard.plays))if(!known.has(k))delete heard.plays[k];for(const k of Object.keys(heard.time))if(!known.has(k))delete heard.time[k];
- keepHeard();
+ heard.at[id]=Math.floor(Date.now()/1000);heard.at=Object.fromEntries(heard.recent.map(k=>[k,heard.at[k]||0]));
+ heard.plays[id]=(heard.plays[id]||0)+1;heard.fresh=true;for(const k of Object.keys(heard.plays))if(!known.has(k))delete heard.plays[k];for(const k of Object.keys(heard.time))if(!known.has(k))delete heard.time[k];
+ keepHeard();scheduleStats();
  drawHome();
 });
 // Favourite artists are the ones played often: at least oftenPlays times in all. Likes only settle a tie.
@@ -452,7 +464,7 @@ const oftenPlays=3;
 function topArtists(){
  const found=new Map(),liked=new Set(tracks.filter(t=>isLiked(t.id)).map(t=>String(t.id)));
  for(const t of tracks){
-  const plays=heard.plays[t.id]||0,likes=liked.has(String(t.id))?1:0;
+  const plays=playsOf(t.id),likes=liked.has(String(t.id))?1:0;
   for(const name of artistNames(t)){const k=artistKey(name),a=found.get(k)||{name,key:k,plays:0,likes:0};a.plays+=plays;a.likes+=likes;found.set(k,a);}
  }
  return [...found.values()].filter(a=>a.plays>=oftenPlays).sort((a,b)=>b.plays-a.plays||b.likes-a.likes).slice(0,12);
@@ -511,7 +523,7 @@ function songTile(t){
 function drawHome(force){
  const home=el('home');home.hidden=view!=='home'||!tracks.length;if(home.hidden&&force!==true)return;
  const byId=new Map(tracks.map(t=>[String(t.id),t]));
- drawShelf('recent','Недавно слушали',heard.recent.map(id=>byId.get(id)).filter(Boolean).map(t=>[JSON.stringify([t.id,t.title,t.artist,t.cover]),t]),songTile);
+ drawShelf('recent','Недавно слушали',recentIds().map(id=>byId.get(id)).filter(Boolean).map(t=>[JSON.stringify([t.id,t.title,t.artist,t.cover]),t]),songTile);
  drawShelf('artists','Любимые исполнители',topArtists().map(a=>[a.key,a]),a=>{const art=artistArt(a.name),b=shelfTile(art,a.name,' ','Исполнитель '+a.name);b.artist=a;b.onclick=()=>openArtist(a.name,art);return b;});
  showSound();
 }
@@ -829,17 +841,17 @@ function mergeSaved(a,b){
 const isEmptySaved=x=>!x.favorites.length&&!Object.keys(x.playlists).length;
 // Values are limited to 4096 characters, so the copy is split. Parts go to the unused slot and
 // the meta record is switched last: an interrupted save leaves the previous copy readable.
-async function readCloud(){
- const raw=await cloudCall('getItem','vibe_lib_meta');if(!raw)return null;
- const meta=JSON.parse(raw),keys=Array.from({length:meta.parts},(_,i)=>'vibe_lib_'+meta.slot+'_'+i);
+async function readCloud(name='vibe_lib',clean=cleanSaved){
+ const raw=await cloudCall('getItem',name+'_meta');if(!raw)return null;
+ const meta=JSON.parse(raw),keys=Array.from({length:meta.parts},(_,i)=>name+'_'+meta.slot+'_'+i);
  const values=await cloudCall('getItems',keys),text=keys.map(k=>values[k]||'').join('');
  if(text.length!==meta.length)return {rev:meta.rev,slot:meta.slot,data:null};
- return {rev:meta.rev,slot:meta.slot,data:cleanSaved(JSON.parse(text))};
+ return {rev:meta.rev,slot:meta.slot,data:clean(JSON.parse(text))};
 }
-async function writeCloud(data,rev,oldSlot){
+async function writeCloud(data,rev,oldSlot,name='vibe_lib'){
  const slot=oldSlot==='a'?'b':'a',text=JSON.stringify(data),parts=text.match(/[\s\S]{1,2000}/g);
- for(let i=0;i<parts.length;i++)await cloudCall('setItem','vibe_lib_'+slot+'_'+i,parts[i]);
- await cloudCall('setItem','vibe_lib_meta',JSON.stringify({rev,slot,parts:parts.length,length:text.length}));
+ for(let i=0;i<parts.length;i++)await cloudCall('setItem',name+'_'+slot+'_'+i,parts[i]);
+ await cloudCall('setItem',name+'_meta',JSON.stringify({rev,slot,parts:parts.length,length:text.length}));
 }
 function keepSaved(next){saved=next;try{localStorage.setItem(key,JSON.stringify(saved));}catch(e){}}
 function adoptSaved(data,updated,synced){keepSaved({...data,updated,synced});if(view.startsWith('pl:')&&!Object.hasOwn(saved.playlists,view.slice(3)))view='playlists';if(tracks.length)render();}
@@ -865,6 +877,51 @@ async function syncCloud(){
 }
 function scheduleCloud(){if(!cloud)return;clearTimeout(cloudTimer);cloudTimer=setTimeout(syncCloud,800);}
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'?Date.now()-cloudChecked>60000:cloudTimer&&saved.updated!==saved.synced){clearTimeout(cloudTimer);syncCloud();}});
+// Listening statistics in the cloud. Every phone writes only its own record, vibe_stat_<phone>, and the totals are
+// the sum of all records: nothing is counted twice, and a phone that lost its data simply starts a new record.
+const statsEvery=180000;let statsTimer=null,statsBusy=false,statsAt=0;
+function cleanStats(x){
+ const songs={},num=v=>Number.isFinite(v)&&v>0?v:0;
+ for(const [id,v] of Object.entries(x?.songs||{}))if(Array.isArray(v))setOwn(songs,id,[num(v[0]),num(v[1])]);
+ return {songs,recent:(Array.isArray(x?.recent)?x.recent:[]).filter(v=>Array.isArray(v)&&Number.isFinite(v[1])).map(v=>[String(v[0]),v[1]]).slice(0,20)};
+}
+function myStats(){
+ const songs={};for(const id of new Set([...Object.keys(heard.time),...Object.keys(heard.plays)]))setOwn(songs,id,[Math.round(heard.time[id]||0),heard.plays[id]||0]);
+ return {songs,recent:heard.recent.map(id=>[id,heard.at[id]||0])};
+}
+async function syncStats(){
+ if(!cloud||statsBusy)return;
+ statsBusy=true;statsAt=Date.now();clearTimeout(statsTimer);statsTimer=null;
+ try{
+  // Without a name that survives a restart every launch would look like a new phone.
+  if(!heard.phone){heard.phone=Date.now().toString(36)+Math.random().toString(36).slice(2,6);keepHeard();}
+  if(JSON.parse(localStorage.getItem(heardKey)||'null')?.phone!==heard.phone)return;
+  const phones=(await cloudCall('getKeys')).map(k=>/^vibe_stat_([a-z0-9]+)_meta$/.exec(k)?.[1]).filter(Boolean),far=phones.filter(p=>p!==heard.phone);
+  const metas=far.length?await cloudCall('getItems',far.map(p=>'vibe_stat_'+p+'_meta')):{},next={};let changed=far.length!==Object.keys(others).length;
+  for(const p of far){
+   let rev=0;try{rev=JSON.parse(metas['vibe_stat_'+p+'_meta']).rev;}catch(e){}
+   if(others[p]?.rev===rev&&rev){next[p]=others[p];continue;}
+   // A record that cannot be read now keeps the copy from the last time.
+   const got=await readCloud('vibe_stat_'+p,cleanStats).catch(()=>null);
+   if(got?.data){next[p]={rev:got.rev,...got.data};changed=true;}else if(others[p])next[p]=others[p];
+  }
+  if(changed){others=next;try{localStorage.setItem(othersKey,JSON.stringify(others));}catch(e){}drawHome();}
+  const name='vibe_stat_'+heard.phone,mine=phones.includes(heard.phone)?await readCloud(name,cleanStats):null;
+  // The phone may have failed to keep the latest numbers: they only grow, so the larger one is right.
+  if(mine?.data&&mine.rev!==heard.synced){
+   for(const [id,[time,plays]] of Object.entries(mine.data.songs)){if(time>(heard.time[id]||0))heard.time[id]=time;if(plays>(heard.plays[id]||0))heard.plays[id]=plays;}
+   heard.fresh=true;keepHeard();drawHome();
+  }
+  const data=myStats();
+  if((heard.fresh||!mine?.data)&&Object.keys(data.songs).length){
+   heard.fresh=false;const rev=Math.max(Date.now(),(mine?.rev||0)+1);
+   try{await writeCloud(data,rev,mine?.slot,name);heard.synced=rev;}catch(e){heard.fresh=true;throw e;}finally{keepHeard();}
+  }
+ }catch(e){console.debug('[VIBE stats]',e);}
+ finally{statsBusy=false;if(heard.fresh)scheduleStats();}
+}
+function scheduleStats(){if(cloud&&!statsTimer&&!statsBusy)statsTimer=setTimeout(syncStats,Math.max(5000,statsAt+statsEvery-Date.now()));}
+document.addEventListener('visibilitychange',()=>{if(document.hidden?heard.fresh:Date.now()-statsAt>60000)syncStats();});
 // VIBE: bounded in-memory audio cache and four upcoming tracks, warmed sequentially.
 const audioCache=new Map(),audioPending=new Map();let prefetchTimer=null,prefetchController=null;
 // Songs kept on the phone start at once; the oldest are dropped first.
@@ -1390,8 +1447,43 @@ el('play').onclick=async()=>{
  try{if(audio.paused)await audio.play();else audio.pause();playerStatus.textContent='';}catch(e){if(clickTicket!==serial)return;if(e.name==='AbortError'&&audio.src&&!audio.error)return;playbackFailed=e.name!=='NotAllowedError';playerStatus.textContent=explainError(e,'Нажми ▶, чтобы попробовать снова.');}if(clickTicket===serial)buttons();
 };
 audio.addEventListener('play',buttons);audio.addEventListener('pause',buttons);
-audio.addEventListener('ended',()=>{if(repeat===2&&selected&&!nextUp())select(selected,false);else step(1,true);});
+audio.addEventListener('ended',()=>{if(sleepEnds(true))return;if(repeat===2&&selected&&!nextUp())select(selected,false);else step(1,true);});
 audio.addEventListener('error',()=>{if(streamStarting)return;if(audio.src&&audio.error&&streamTrack===serial&&Date.now()-streamRecoveredAt>60000){recoverStream();return;}if(audio.src&&audio.error){playbackFailed=true;nativeLog('audio error '+audio.error.code+' '+audio.error.message);playerStatus.textContent=streamTrack===serial||audio.error.code===2?'Связь прервалась. Нажми ▶, чтобы загрузить песню снова.':explainError({name:'NotSupportedError',message:'audio element'},'');}});
+// Sleep timer: stops at a moment (sleep.at) or when the current song ends (sleep.song). It lives until the player is closed.
+// iOS slows timers down behind the lock screen, so the sound itself (timeupdate) checks the clock too.
+let sleep=null,sleepTimer=null;
+const sleepButton=node('button','sleep-open');sleepButton.type='button';sleepButton.id='sleepOpen';
+sleepButton.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.2A8.2 8.2 0 0 1 9.8 4a8.2 8.2 0 1 0 10.2 10.2z"/></svg>';
+const sleepText=node('span');sleepButton.append(sleepText);el('closeFull').after(sleepButton);
+const sleepLeft=()=>Math.max(1,Math.ceil((sleep.at-Date.now())/60000))+' мин';
+function showSleep(){
+ const text=!sleep?'':sleep.song?'до конца песни':sleepLeft();if(sleepText.textContent!==text)sleepText.textContent=text;
+ sleepButton.classList.toggle('on',!!sleep);sleepButton.setAttribute('aria-label',sleep?'Таймер сна: '+text:'Таймер сна');
+}
+function setSleep(next){
+ sleep=next;clearInterval(sleepTimer);sleepTimer=next?.at?setInterval(sleepEnds,1000):null;showSleep();
+}
+// True when the music has to stop now. Between two songs nothing sounds yet, so the timer waits for the next one to start.
+function sleepEnds(songOver){
+ if(!sleep)return false;
+ if(sleep.song){if(songOver!==true)return false;setSleep(null);return true;}
+ const late=Date.now()-sleep.at;if(late<0){showSleep();return false;}
+ if(audio.paused&&selected&&!audio.src&&!resume&&!playbackFailed&&late<60000)return false;
+ setSleep(null);if(!audio.paused)audio.pause();return true;
+}
+// Pressed ▶ long after the time ran out on a pause: that is a new wish to listen, not the old timer.
+audio.addEventListener('play',()=>{if(sleep?.at&&Date.now()-sleep.at>60000)setSleep(null);});
+for(const ev of ['timeupdate','playing'])audio.addEventListener(ev,()=>sleepEnds());
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)sleepEnds();});
+sleepButton.onclick=()=>{
+ const {box,close}=openPanel('Таймер сна'),items=node('div','sheet-items');
+ const put=(label,next,said,on)=>{const b=node('button','pl-row'+(on?' on':''));b.type='button';b.append(node('span','pl-text',label),node('span','pl-mark',on?'✓':''));b.onclick=()=>{close();setSleep(next());toast(said);};items.append(b);};
+ for(const [m,label] of [[15,'Через 15 минут'],[30,'Через 30 минут'],[60,'Через час']])put(label,()=>({at:Date.now()+m*60000,minutes:m}),'Музыка выключится '+label.toLowerCase(),sleep?.minutes===m);
+ put('После этой песни',()=>({song:true}),'Музыка выключится после этой песни',!!sleep?.song);
+ if(sleep)put('Выключить таймер',()=>null,'Таймер выключен');
+ box.append(items);
+};
+showSleep();
 // Native iOS / Telegram lock-screen integration. Feature guarded.
 let nativeArtTicket=0,nativeLastPosition=0,nativeLastBucket=-1;
 function nativeMetadata(id,src){
@@ -1489,7 +1581,7 @@ if('mediaSession' in navigator){
  audio.addEventListener('timeupdate',()=>{if(nativePendingSeek?.track===serial&&!audio.seeking&&Math.abs(audio.currentTime-nativePendingSeek.value)<0.5)nativeFinishSeek('timeupdate confirmed');else nativePosition();});document.addEventListener('visibilitychange',()=>{nativeLog('visibility '+document.visibilityState+' position='+audio.currentTime+' duration='+audio.duration+' paused='+audio.paused);});
  nativePosition(true);
 }
-buttons();restoreTracks();load();syncCloud();clearTimeout(startupWatch);
+buttons();restoreTracks();load();syncCloud();setTimeout(syncStats,2500);clearTimeout(startupWatch);
 })();
 </script><style>
 /* VIBE compact library */
@@ -1797,6 +1889,10 @@ native();tg?.onEvent?.('activated',native);tg?.onEvent?.('fullscreenChanged',nat
  html body #full.full.open #fullArt{align-self:start!important;margin:62px auto 0!important}
 }
 html body #full.full.open #closeFull svg{width:22px;height:22px;display:block}
+/* Sleep timer: opposite the collapse button, at the same height. */
+html body #full.full.open #sleepOpen{position:absolute;top:max(108px,calc(env(safe-area-inset-top,0px) + 64px));right:24px;height:44px;min-width:44px;display:flex;align-items:center;justify-content:center;gap:7px;margin:0;padding:0 11px;border:1px solid rgba(255,255,255,.14);border-radius:22px;background:rgba(15,18,26,.76);color:#fff;font-size:14px;font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap;z-index:10001;touch-action:manipulation}
+#sleepOpen svg{flex:none;width:20px;height:20px;display:block}#sleepOpen span:empty{display:none}
+html body #full.full.open #sleepOpen.on{color:#70b7ff;border-color:#1687ff66}
 </style><style id="vibe-seek-wave">
 /* The seek bar is a wave: bars before the current moment are blue. The real range input lies on top of it. */
 #audioHome .midnight-seek{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:4px}
