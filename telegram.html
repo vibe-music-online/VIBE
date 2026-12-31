@@ -809,15 +809,16 @@ function openLiked(){
 }
 function closeLiked(){view='all';render();window.scrollTo({top:collectionScroll});}
 // A swipe to the right anywhere on an inner page goes back. The page follows the finger.
+// It listens to the whole screen: the edges and the empty place under a short list are outside the list.
 {
- let g=null;
- list.addEventListener('touchstart',e=>{
+ let g=null;const notPage='.player,.bottom-nav,.sheet-back,#full,input,textarea';
+ document.addEventListener('touchstart',e=>{
   if(g?.on)restPage();
-  g=!gliding&&e.touches.length===1&&!query.trim()&&(view==='favorites'||/^(pl|ar):/.test(view))?{x:e.touches[0].clientX,y:e.touches[0].clientY,d:0,on:false,t:e.timeStamp}:null;
-  // If the list is drawn again under the finger, the touch goes on at the removed element and never reaches the list.
-  if(!g)return;const n=e.target,lost=f=>ev=>{if(!list.contains(n))f(ev);},stop=new AbortController(),o={passive:false,signal:stop.signal};
+  g=!gliding&&e.touches.length===1&&!e.target.closest?.(notPage)&&!query.trim()&&(view==='favorites'||/^(pl|ar):/.test(view))?{x:e.touches[0].clientX,y:e.touches[0].clientY,d:0,on:false,t:e.timeStamp}:null;
+  // If the list is drawn again under the finger, the touch goes on at the removed element and never reaches the document.
+  if(!g)return;const n=e.target,lost=f=>ev=>{if(!n.isConnected)f(ev);},stop=new AbortController(),o={passive:false,signal:stop.signal};
   n.addEventListener('touchmove',lost(move),o);
-  for(const [type,cancel] of [['touchend',false],['touchcancel',true]])n.addEventListener(type,ev=>{stop.abort();if(!list.contains(n))end(ev,cancel);},o);
+  for(const [type,cancel] of [['touchend',false],['touchcancel',true]])n.addEventListener(type,ev=>{stop.abort();if(!n.isConnected)end(ev,cancel);},o);
  },{passive:true});
  const move=e=>{
   if(!g)return;if(e.touches.length!==1){if(g.on)restPage();g=null;return;}
@@ -830,13 +831,13 @@ function closeLiked(){view='all';render();window.scrollTo({top:collectionScroll}
   if(e.cancelable)e.preventDefault();
   g.d=Math.max(0,clientX-g.x);movePage(g.d);
  };
- list.addEventListener('touchmove',move,{passive:false});
+ document.addEventListener('touchmove',move,{passive:false});
  const end=(e,cancel)=>{
   const it=g;g=null;if(!it?.on)return;
   // Far enough, or a short quick flick.
   if(!cancel&&(it.d>innerWidth*.3||it.d>30&&(it.lead+it.d)/(e.timeStamp-it.t)>.25))leavePage(it.d);else glide(it.d,0,220,restPage);
  };
- list.addEventListener('touchend',e=>end(e,false),{passive:true});list.addEventListener('touchcancel',e=>end(e,true),{passive:true});
+ document.addEventListener('touchend',e=>end(e,false),{passive:true});document.addEventListener('touchcancel',e=>end(e,true),{passive:true});
 }
 // The big title of the liked page gives way to a thin bar once it is scrolled off.
 const likedWatch=new IntersectionObserver(e=>{list.querySelector('.liked-bar')?.classList.toggle('show',!e[e.length-1].isIntersecting);},{rootMargin:'-110px 0px 0px 0px'});
