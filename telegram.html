@@ -758,6 +758,8 @@ function keepUnder(){
  // These looks depend on the current section, and the copy has to keep its own.
  const parts=root=>[root.querySelector('.brand'),root.querySelector('.list-heading'),root.querySelector('.row')],twins=parts(copy);
  parts(page).forEach((n,i)=>{if(!n)return;const c=getComputedStyle(n);Object.assign(twins[i].style,{marginTop:c.marginTop,marginBottom:c.marginBottom,textAlign:c.textAlign,fontSize:c.fontSize});});
+ // A copied canvas is empty: the snow is drawn over.
+ const snow=page.querySelector('.mw-snow');if(snow?.width)copy.querySelector('.mw-snow').getContext('2d').drawImage(snow,0,0);
  // Colours of the drawings are looked up by id, and the originals are hidden together with their page.
  for(const svg of copy.querySelectorAll('svg'))if(svg.innerHTML.includes('url('))svg.innerHTML=svg.innerHTML.replace(/ id="|url\((?:&quot;|"|')?#/g,'$&u-');
  copy.style.cssText+=';position:absolute;margin:0;top:'+box.top+'px;left:'+box.left+'px;width:'+box.width+'px';
@@ -2180,6 +2182,7 @@ body[data-view="home"] .mywave{display:flex}body[data-view="home"] .library-tool
 @keyframes mw-turn{0%{transform:rotate(0) scale(1)}33%{transform:rotate(120deg) scale(1.1,.96)}66%{transform:rotate(240deg) scale(.95,1.08)}100%{transform:rotate(360deg) scale(1)}}
 @keyframes mw-beat{from{transform:scale(.9)}to{transform:scale(1.12)}}
 @media(prefers-reduced-motion:reduce){.mw-blob i{animation:none!important}body,.mw-blob{transition:none}}
+.mw-snow{position:absolute;left:0;pointer-events:none}.winter .mywave h1{touch-action:pan-y;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}.winter .mywave h1::before{content:'';position:absolute;inset:-30px -14px -10px}
 .mywave h1{position:relative;margin:0 0 30px;font-size:clamp(44px,15.6vw,78px);line-height:1;font-weight:900;letter-spacing:-.055em;white-space:nowrap;color:#fff;text-shadow:0 2px 26px #0005}
 .mw-controls{position:relative;display:flex;align-items:center;gap:22px;margin-bottom:26px}
 .mw-controls button{display:grid;place-items:center;width:52px;height:52px;padding:0;border:0;border-radius:50%;background:#0000003d;color:#fff;transition:transform .16s ease}.mw-controls button:active{transform:scale(.93)}.mw-controls button:disabled{opacity:.35}.mw-controls svg{width:22px;height:22px}
@@ -2293,5 +2296,111 @@ body:not(.vibe-full-active) .player .quick button svg{pointer-events:none}
  new MutationObserver(()=>{if(body.dataset.view!==arm.view){arm.view=body.dataset.view;start();}}).observe(body,{attributes:true,attributeFilter:['data-view']});
  document.addEventListener('visibilitychange',start);window.addEventListener('resize',()=>{if(sky&&innerWidth!==wide)stop();});
  arm.view=body.dataset.view;setTimeout(start,900);
+})();
+</script><script>
+// Winter snow on the main page. Flakes settle on the letters of the wave title and grow into a cap; a finger sweeps it off,
+// a tap shakes all of it down. depth[x] is the snow above ink[x], the top of the letters in every pixel column of the title.
+(()=>{
+ const body=document.body,calm=matchMedia('(prefers-reduced-motion: reduce)'),area=document.querySelector('.mywave'),title=document.getElementById('mwTitle'),sky=document.createElement('canvas'),pen=sky.getContext('2d');
+ if(!pen)return;
+ sky.className='mw-snow';sky.setAttribute('aria-hidden','true');title.after(sky);
+ const rand=(a,b)=>a+Math.random()*(b-a),pad=4;
+ let ink=null,depth=null,most=12,flakes=[],lumps=[],frame=0,last=0,wide=0,high=0,above=0,seen=true,timer=0,finger=null;
+ const open=()=>seen&&!calm.matches&&!document.hidden&&document.documentElement.classList.contains('winter')&&body.dataset.view==='home'&&!body.classList.contains('vibe-full-active');
+ function fit(){
+  if(!area.offsetWidth)return;
+  const w=area.offsetWidth,up=Math.max(0,Math.round(area.getBoundingClientRect().top+scrollY)),h=up+area.offsetHeight;if(w===wide&&h===high&&up===above)return;
+  if(w!==wide){flakes=[];later();}
+  wide=w;high=h;above=up;const dpr=Math.min(2,devicePixelRatio||1);sky.width=w*dpr;sky.height=h*dpr;sky.style.cssText='top:'+-up+'px;width:'+w+'px;height:'+h+'px';pen.scale(dpr,dpr);
+ }
+ // Every letter is drawn at the place where the browser put it, so the letter spacing of the title is kept.
+ function measure(){
+  const text=title.firstChild,w=title.offsetWidth+pad*2,h=title.offsetHeight+40;if(!text||!title.offsetWidth)return;
+  const c=document.createElement('canvas');c.width=w;c.height=h;const p=c.getContext('2d',{willReadFrequently:true}),st=getComputedStyle(title),box=title.getBoundingClientRect(),r=document.createRange();
+  p.font=st.fontWeight+' '+st.fontSize+' '+st.fontFamily;const m=p.measureText('М');
+  for(let i=0;i<text.length;i++){r.setStart(text,i);r.setEnd(text,i+1);const b=r.getBoundingClientRect(),up=m.fontBoundingBoxAscent,down=m.fontBoundingBoxDescent;p.fillText(text.data[i],b.left-box.left+pad,b.top-box.top+20+(b.height-up-down)/2+up);}
+  const px=p.getImageData(0,0,w,h).data,top=new Float32Array(w).fill(NaN);
+  for(let x=0;x<w;x++)for(let y=0;y<h;y++)if(px[(y*w+x)*4+3]>110){top[x]=y-20;break;}
+  // Snow bridges the thin gaps between letters, but not the space between words.
+  for(let x=1,from=-1;x<w;x++){if(!Number.isNaN(top[x])){if(from>=0&&x-from<=6)for(let i=from+1;i<x;i++)top[i]=Math.max(top[from],top[x]);from=x;}}
+  most=Math.max(9,parseFloat(st.fontSize)*.2);ink=top;depth=new Float32Array(w);
+ }
+ function later(){ink=depth=null;clearTimeout(timer);timer=setTimeout(()=>{timer=0;if(title.getAnimations?.().length){later();return;}measure();},560);}
+ function settle(){
+  for(let pass=0;pass<4;pass++)for(let i=1;i<depth.length;i++){
+   const x=pass%2?depth.length-i:i,a=x-1,b=x;
+   if(Number.isNaN(ink[a])||Number.isNaN(ink[b])){const e=Number.isNaN(ink[a])?b:a;if(depth[e]>1.5)depth[e]=1.5;continue;}
+   const d=(ink[b]-depth[b])-(ink[a]-depth[a]),hi=d>0?a:b,lo=d>0?b:a,over=Math.abs(d)-.7;
+   if(over>0&&depth[hi]>0){const move=Math.min(depth[hi],over/2);depth[hi]-=move;depth[lo]=Math.min(most,depth[lo]+move);}
+  }
+ }
+ function land(x,size){for(let i=Math.max(0,x-9);i<=Math.min(depth.length-1,x+9);i++)if(!Number.isNaN(ink[i]))depth[i]=Math.min(most,depth[i]+size*Math.exp(-((i-x)**2)/26));}
+ // Takes the snow off between two columns and lets it fall in lumps.
+ function drop(from,to,vx,vy){
+  if(!depth)return 0;let sum=0,gone=0;const left=title.offsetLeft-pad,top=above+title.offsetTop;
+  for(let x=Math.max(0,Math.floor(from));x<=Math.min(depth.length-1,Math.ceil(to));x++){
+   if(!depth[x])continue;sum+=depth[x];gone+=depth[x];
+   while(sum>9){sum-=9;if(lumps.length<260)lumps.push({x:left+x+rand(-2,2),y:top+ink[x]-rand(0,depth[x]),vx:vx*rand(.25,1)+rand(-35,35),vy:vy+rand(-70,10),r:rand(1.2,3.6),age:0,life:rand(.8,1.5)});}
+   depth[x]=0;
+  }
+  if(gone>1)wake();return gone;
+ }
+ function paintCap(){
+  const n=depth.length,s=new Float32Array(n);
+  for(let x=0;x<n;x++){let a=0,k=0;for(let i=x-4;i<=x+4;i++)if(i>=0&&i<n&&depth[i]>.3&&Math.abs(ink[i]-depth[i]-ink[x]+depth[x])<9){a+=ink[i]-depth[i];k++;}s[x]=k?a/k:NaN;}
+  // The title is white too: the lower edge of the snow is blue, so the cap stands out.
+  for(let x=0;x<n;x++){
+   if(!(depth[x]>.3))continue;let to=x;while(to+1<n&&depth[to+1]>.3)to++;
+   if(to-x>2){
+    let hi=1e9,lo=-1e9;const edge=i=>{let a=0,k=0;for(let j=i-3;j<=i+3;j++)if(Math.abs(ink[j]-ink[i])<4){a+=ink[j];k++;}return a/k;},low=i=>edge(i)+Math.min(4.5,depth[i]*.55)*(.72+.28*Math.sin(i*.42)+.2*Math.sin(i*.17));
+    pen.beginPath();pen.moveTo(x,low(x));for(let i=x;i<=to;i++){pen.lineTo(i+.5,Math.min(s[i],ink[i]));hi=Math.min(hi,s[i]);}for(let i=to;i>=x;i--){const y=low(i);pen.lineTo(i+.5,y);lo=Math.max(lo,y);}
+    pen.closePath();const g=pen.createLinearGradient(0,hi,0,Math.min(lo,hi+most+7));g.addColorStop(0,'#ffffff');g.addColorStop(.45,'#e6f1ff');g.addColorStop(1,'#8fb9ea');pen.fillStyle=g;pen.fill();
+   }
+   x=to;
+  }
+ }
+ function draw(now){
+  frame=0;if(!open()){pen.clearRect(0,0,wide,high);if(ink)still();return;}
+  frame=requestAnimationFrame(draw);
+  // Slow flakes do not need every frame: the phone rests. Falling lumps do.
+  if(!lumps.length&&!finger&&now-last<30)return;
+  const dt=Math.min(.05,(now-last)/1000||0);last=now;
+  const left=title.offsetLeft-pad,top=above+title.offsetTop,count=Math.round(wide/9);
+  if(flakes.length<count){const first=!flakes.length;while(flakes.length<count)flakes.push(fresh(first));}
+  pen.clearRect(0,0,wide,high);pen.fillStyle='#eaf4ff';
+  for(const f of flakes){
+   f.y+=f.v*dt;f.t+=dt;f.x+=Math.sin(f.t*f.s)*9*dt+f.w*dt;
+   const col=Math.round(f.x-left);
+   if(f.near&&depth&&col>=0&&col<depth.length&&!Number.isNaN(ink[col])){const y=top+ink[col]-depth[col];if(f.y>=y&&f.y-f.v*dt<=y+3){land(col,f.r*1.6);Object.assign(f,fresh());continue;}}
+   if(f.y>high||f.x<-8||f.x>wide+8){Object.assign(f,fresh());continue;}
+   pen.globalAlpha=f.a*Math.min(1,(high-f.y)/110);pen.beginPath();pen.arc(f.x,f.y,f.r,0,7);pen.fill();
+  }
+  if(depth){settle();pen.globalAlpha=1;pen.save();pen.translate(left,top);paintCap();pen.restore();}
+  pen.fillStyle='#f4f9ff';
+  lumps=lumps.filter(l=>{l.age+=dt;if(l.age>=l.life)return false;l.vy+=620*dt;l.vx*=Math.exp(-1.4*dt);l.x+=l.vx*dt;l.y+=l.vy*dt;pen.globalAlpha=Math.min(1,(1-l.age/l.life)*1.8);pen.beginPath();pen.arc(l.x,l.y,l.r,0,7);pen.fill();return true;});
+  pen.globalAlpha=1;
+ }
+ // Under the big player and other pages the snow stands still, but the cap stays where it was.
+ function still(){lumps=[];finger=null;if(!depth||!document.documentElement.classList.contains('winter')||calm.matches)return;pen.save();pen.translate(title.offsetLeft-pad,above+title.offsetTop);paintCap();pen.restore();}
+ function fresh(any){const near=Math.random()<.6;return {x:rand(0,wide),y:any?rand(0,high):rand(-40,-4),v:near?rand(38,62):rand(20,34),r:near?rand(1.3,2.5):rand(.7,1.2),a:near?rand(.65,.95):rand(.3,.55),t:rand(0,9),s:rand(.6,1.6),w:rand(-5,7),near};}
+ function wake(){if(!frame&&open()){fit();if(!ink&&!timer)later();last=performance.now();frame=requestAnimationFrame(draw);}}
+ const buzz=kind=>{try{window.Telegram?.WebApp?.HapticFeedback?.impactOccurred(kind);}catch(e){}},spot=e=>e.clientX-title.getBoundingClientRect().left+pad;
+ title.addEventListener('pointerdown',e=>{if(!e.isPrimary||e.button||!frame)return;finger={id:e.pointerId,x:spot(e),at:e.timeStamp,far:0,buzzed:0};try{title.setPointerCapture(e.pointerId);}catch(e){}});
+ title.addEventListener('pointermove',e=>{
+  if(finger?.id!==e.pointerId)return;const x=spot(e),dx=x-finger.x;finger.far+=Math.abs(dx);if(finger.far<6)return;
+  const speed=Math.max(-420,Math.min(420,dx/Math.max(8,e.timeStamp-finger.at)*1000)),gone=drop(Math.min(x,finger.x)-11,Math.max(x,finger.x)+11,speed,-40);
+  finger.x=x;finger.at=e.timeStamp;if(gone>25&&e.timeStamp-finger.buzzed>90){finger.buzzed=e.timeStamp;buzz('light');}
+ });
+ title.addEventListener('pointerup',e=>{
+  if(finger?.id!==e.pointerId)return;const tap=finger.far<6;finger=null;if(!tap||!depth)return;
+  if(drop(0,depth.length,0,-30)>25){buzz('medium');title.animate?.([{transform:'none'},{transform:'translateX(-5px) rotate(-1deg)'},{transform:'translateX(5px) rotate(1deg)'},{transform:'translateX(-3px)'},{transform:'none'}],{duration:320,easing:'ease-in-out'});}
+ });
+ title.addEventListener('pointercancel',e=>{if(finger?.id===e.pointerId)finger=null;});
+ // Another title: the old snow falls off, the new letters start clean.
+ new MutationObserver(()=>{if(depth)drop(0,depth.length,0,-30);later();}).observe(title,{childList:true});
+ new MutationObserver(wake).observe(body,{attributes:true,attributeFilter:['data-view','class']});
+ new IntersectionObserver(es=>{seen=es.at(-1).isIntersecting;wake();}).observe(area);
+ const sizes=new ResizeObserver(()=>{fit();if(!frame)wake();});sizes.observe(area);sizes.observe(body);
+ document.addEventListener('visibilitychange',wake);wake();
 })();
 </script></body></html>
