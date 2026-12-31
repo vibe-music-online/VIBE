@@ -819,7 +819,15 @@ html body #full.full.open .close{
 (()=>{const full=document.getElementById('full');if(!full)return;
 const layers=[0,1].map(()=>{const d=document.createElement('div');d.className='vibe-glow';d.setAttribute('aria-hidden','true');full.prepend(d);return d;});
 let active=0,last='';
-function sync(){const color=full.style.getPropertyValue('--album-rgb')||'35,92,170';if(color===last)return;last=color;const next=1-active;layers[next].style.setProperty('--glow-rgb',color);layers[next].classList.add('visible');layers[active].classList.remove('visible');active=next;}
+// The controls take the hue of the cover, brought to a brightness that stays readable on black.
+function accent(rgb){
+ const [r,g,b]=rgb.map(x=>x/255),hi=Math.max(r,g,b),lo=Math.min(r,g,b),d=hi-lo,l=(hi+lo)/2,s=d?d/(1-Math.abs(2*l-1)):0;
+ const h=!d?0:60*(hi===r?((g-b)/d+6)%6:hi===g?(b-r)/d+2:(r-g)/d+4),S=Math.min(.9,s),L=Math.min(.68,Math.max(.58,l));
+ const k=S*Math.min(L,1-L),out=[0,8,4].map(n=>{const x=(n+h/30)%12;return Math.round(255*(L-k*Math.max(-1,Math.min(x-3,9-x,1))));});
+ full.style.setProperty('--accent',out.join(','));
+ full.style.setProperty('--on-accent',(out[0]*.299+out[1]*.587+out[2]*.114)>150?'#10131a':'#fff');
+}
+function sync(){const color=full.style.getPropertyValue('--album-rgb')||'35,92,170';if(color===last)return;last=color;accent(color.split(',').map(Number));const next=1-active;layers[next].style.setProperty('--glow-rgb',color);layers[next].classList.add('visible');layers[active].classList.remove('visible');active=next;}
 new MutationObserver(sync).observe(full,{attributes:true,attributeFilter:['style']});sync();
 })();
 </script><style id="vibe-live-art">
@@ -832,6 +840,16 @@ html body #full.full.open.vibe-playing #fullArt img{animation:vibe-art-in 550ms 
 @keyframes vibe-image-breathe{0%,100%{transform:scale(1)}50%{transform:scale(1.012)}}
 @keyframes vibe-halo{0%,100%{opacity:.62}50%{opacity:.95}}
 @media(prefers-reduced-motion:reduce){html body #full.full.open #fullArt{transition:none!important;transform:none!important}html body #full.full.open #fullArt::after,html body #full.full.open.vibe-playing #fullArt img{animation:none!important;transition:none!important}}
+/* Controls and the equalizer follow the cover colour. */
+#full{--accent:22,135,255;--on-accent:#fff}
+#full.full .play{background:rgb(var(--accent));color:var(--on-accent);box-shadow:0 6px 28px rgba(var(--accent),.38);transition:background .6s ease,color .6s ease,box-shadow .6s ease}
+#full.full .heart{color:rgb(var(--accent));transition:color .6s ease}
+#full.full .ctrl.on:not(.play){color:rgb(var(--accent));background:rgba(var(--accent),.16)}
+#full.full .midnight-seek input::-webkit-slider-runnable-track{background:linear-gradient(to right,rgb(var(--accent)) 0 var(--progress),#ffffff24 var(--progress) 100%)}
+#full.full .midnight-seek input::-webkit-slider-thumb{background:rgb(var(--accent));box-shadow:0 0 12px rgba(var(--accent),.55)}
+#full.full .midnight-seek input::-moz-range-progress,#full.full .midnight-seek input::-moz-range-thumb{background:rgb(var(--accent))}
+#full.full .vibe-eq i{background:linear-gradient(to top,rgb(var(--accent)),color-mix(in srgb,rgb(var(--accent)) 55%,white));box-shadow:0 0 7px rgba(var(--accent),.55)}
+@media(prefers-reduced-motion:reduce){#full.full .play,#full.full .heart{transition:none}}
 </style>
 <script>
 (()=>{const a=document.getElementById('audio'),full=document.getElementById('full');if(!a||!full)return;
