@@ -13,7 +13,9 @@ async function identity(init,token){
  const date=Number(p.get('auth_date'));if(!equal(sig,expected)||!Number.isFinite(date)||Math.abs(Date.now()/1000-date)>86400)throw Error('auth');
  const user=JSON.parse(p.get('user')||'null');if(!Number.isSafeInteger(user?.id))throw Error('auth');return String(user.id);
 }
-async function tg(token,method,payload){const r=await fetch('https://api.telegram.org/bot'+token+'/'+method,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});const d=await r.json();if(!d.ok)throw Error('telegram');return d.result;}
+async function tg(token,method,payload){const r=await fetch('https://api.telegram.org/bot'+token+'/'+method,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});const d=await r.json();if(!d.ok)throw Error(/file is too big/i.test(d.description||'')?'too big':'telegram');return d.result;}
+// Bot API refuses to hand bots files above this size, so such a track could never play.
+const MAX_FILE=20*1024*1024;
 // Isolate-local cache only; bounded and short-lived because Telegram file URLs expire.
 const streamMetaCache=new Map();
 async function streamMeta(token,id){
@@ -89,6 +91,11 @@ export default {async fetch(req,env,ctx){
  return json({ok:true});
  }
  const a=m.audio||(m.document?.mime_type?.startsWith('audio/')?m.document:null);
+ if(a&&a.file_size>MAX_FILE){
+ const size=(Math.ceil(a.file_size/1048576*10)/10).toFixed(1).replace('.',',');
+ await tg(env.BOT_TOKEN,'sendMessage',{chat_id:m.chat.id,text:'⚠️ Не добавил «'+(a.title||a.file_name||'Аудио').slice(0,200)+'»: файл весит '+size+' МБ, а Telegram отдаёт ботам файлы только до 20 МБ. Такая песня не заиграла бы. Пришли её файлом поменьше, например в MP3.'});
+ return json({ok:true});
+ }
  if(a){await env.DB.prepare('INSERT INTO tracks(owner,id,file_id,title,artist,cover_id) VALUES(?,?,?,?,?,?) ON CONFLICT(owner,id) DO UPDATE SET file_id=excluded.file_id,title=excluded.title,artist=excluded.artist,cover_id=COALESCE(excluded.cover_id,tracks.cover_id)').bind(String(m.from.id),String(m.message_id),a.file_id,(a.title||a.file_name||'Аудио').slice(0,200),(a.performer||'').slice(0,200),a.thumbnail?.file_id||null).run();await tg(env.BOT_TOKEN,'sendMessage',{chat_id:m.chat.id,text:a.thumbnail?.file_id?'✓ Сохранено в VIBE с обложкой':'✓ Сохранено в VIBE. Telegram не передал миниатюру. Можно ответить на это аудиосообщение фотографией обложки.'});}
  return json({ok:true});
  }
@@ -199,5 +206,5 @@ export default {async fetch(req,env,ctx){
  const headers={'Content-Type':u.pathname==='/art'?'image/jpeg':(upstream.headers.get('Content-Type')||'application/octet-stream'),'Cache-Control':'no-store','Access-Control-Allow-Origin':'*','Access-Control-Expose-Headers':'Accept-Ranges, Content-Range, Content-Length','X-Content-Type-Options':'nosniff'};
  for(const key of ['Accept-Ranges','Content-Range','Content-Length']){const v=upstream.headers.get(key);if(v)headers[key]=v;}
  return new Response(upstream.body,{status:upstream.status,headers});
- }catch(e){if(e.message==='auth')return json({error:'Unauthorized'},401);return json({error:'Service error'},500);}
+ }catch(e){if(e.message==='auth')return json({error:'Unauthorized'},401);if(e.message==='too big')return json({error:'File too big'},413);return json({error:'Service error'},500);}
 }};

@@ -32,7 +32,7 @@ function filtered(){const q=query.trim().toLocaleLowerCase();return tracks.filte
 function makePlaylist(){const name=prompt('Название плейлиста:')?.trim();if(!name||name.length>60)return;if(Object.hasOwn(saved.playlists,name)){alert('Такой плейлист уже есть');return;}saved.playlists[name]=[];persist();render();}
 function addPlaylist(t){const names=Object.keys(saved.playlists);if(!names.length){makePlaylist();}const choices=Object.keys(saved.playlists);if(!choices.length)return;const answer=prompt('Добавить в плейлист (введи название):\n'+choices.join('\n'));if(answer==null)return;const name=choices.find(x=>x===answer.trim());if(!name){alert('Плейлист не найден');return;}const id=String(t.id);if(!saved.playlists[name].includes(id))saved.playlists[name].push(id);persist();render();}
 function trackInfo(t){alert((t.title||'Без названия')+'\n'+(t.artist||'Telegram')+'\nИсточник: Telegram');}
-async function removeTrack(t){if(!confirm('Удалить «'+t.title+'» из библиотеки VIBE? Сообщение в Telegram останется.'))return;try{const data=await(await request('/delete',{id:String(t.id)})).json();if(!data.deleted)throw Error('Не найдено');audioCache.delete(String(t.id));if(selected?.id===t.id)prefetchController?.abort();tracks=tracks.filter(x=>x.id!==t.id);saved.favorites=saved.favorites.filter(x=>x!==String(t.id));for(const ids of Object.values(saved.playlists)){const i=ids.indexOf(String(t.id));if(i>=0)ids.splice(i,1);}persist();if(selected?.id===t.id){serial++;controller?.abort();audio.pause();audio.removeAttribute('src');audio.load();if(objectUrl)URL.revokeObjectURL(objectUrl);objectUrl=null;selected=null;current.textContent='Выбери песню';artist.textContent='VIBE · Telegram';el('fullTitle').textContent=current.textContent;el('fullArtist').textContent=artist.textContent;paint(el('miniArt'),null);paint(el('fullArt'),null);}render();status.textContent='Удалено из VIBE.';}catch(e){alert('Не удалось удалить. Серверное обновление может быть ещё не развёрнуто.');}}
+async function removeTrack(t){if(!confirm('Удалить «'+t.title+'» из библиотеки VIBE? Сообщение в Telegram останется.'))return;try{const data=await(await request('/delete',{id:String(t.id)})).json();if(!data.deleted)throw Error('HTTP 404');audioCache.delete(String(t.id));if(selected?.id===t.id)prefetchController?.abort();tracks=tracks.filter(x=>x.id!==t.id);saved.favorites=saved.favorites.filter(x=>x!==String(t.id));for(const ids of Object.values(saved.playlists)){const i=ids.indexOf(String(t.id));if(i>=0)ids.splice(i,1);}persist();if(selected?.id===t.id){serial++;controller?.abort();audio.pause();audio.removeAttribute('src');audio.load();if(objectUrl)URL.revokeObjectURL(objectUrl);objectUrl=null;selected=null;current.textContent='Выбери песню';artist.textContent='VIBE · Telegram';el('fullTitle').textContent=current.textContent;el('fullArtist').textContent=artist.textContent;paint(el('miniArt'),null);paint(el('fullArt'),null);}render();status.textContent='Удалено из VIBE.';}catch(e){alert('Песня не удалилась. '+explainError(e,'Попробуй ещё раз.'));}}
 // Favourites and playlists live on the phone; a copy goes to Telegram CloudStorage.
 // saved.updated = last local change, saved.synced = cloud revision this phone last matched.
 const cloud=init&&tg?.CloudStorage&&(!tg.isVersionAtLeast||tg.isVersionAtLeast('6.9'))?tg.CloudStorage:null;
@@ -186,6 +186,20 @@ async function request(path,data,signal,fresh=false){
  const r=await fetch(api+path,{cache:fresh?'no-store':'default',method:'POST',headers:{'Content-Type':'application/json','X-Telegram-Init-Data':init},body:JSON.stringify(data),signal});
  if(!r.ok)throw Error('HTTP '+r.status);return r;
 }
+// Turn a technical error into a plain sentence; the original goes to the debug log only.
+function explainError(e,retry){
+ nativeLog('error '+e.name+': '+e.message+(playbackInfo?' · '+playbackInfo:''));
+ const code=Number(/^HTTP (\d+)$/.exec(e.message)?.[1]);
+ if(code===401)return 'Плеер открыт слишком давно. Закрой его и открой снова через кнопку бота.';
+ if(code===403)return 'Нет доступа. Открой плеер через кнопку бота из своего Telegram.';
+ if(code===404)return 'Этой песни больше нет в библиотеке. Обнови список кнопкой ↻.';
+ if(code===413)return 'Файл больше 20 МБ, Telegram не отдаёт такие боту. Пришли боту эту песню файлом поменьше.';
+ if(e.name==='NotAllowedError')return 'Телефон не дал включить песню автоматически. Нажми ▶.';
+ if(e.name==='NotSupportedError'||e.name==='EncodingError')return 'Этот файл не открывается: он повреждён или в неподходящем формате. Попробуй прислать боту песню в MP3.';
+ if(e.name==='TypeError'||e.name==='NetworkError')return 'Нет связи с сервером. Проверь интернет. '+retry;
+ if(e.name==='AbortError')return 'Сервер слишком долго не отвечает. '+retry;
+ return 'На сервере что-то пошло не так. '+retry;
+}
 let librarySeq=0,libraryAbort=null;
 let libraryRetryTimer=null;
 async function load(attempt=0){
@@ -196,7 +210,7 @@ async function load(attempt=0){
  const refresh=el('refresh');refresh.disabled=true;
  status.textContent='Загружаем медиатеку…';
  try{
-  if(!init)throw Error('Открой плеер через кнопку бота в Telegram.');
+  if(!init){status.textContent='Открой плеер через кнопку бота в Telegram.';return;}
   const response=await request('/library',{},ctrl.signal);
   const data=await response.json();
   if(!Array.isArray(data.tracks))throw Error('Неожиданный ответ сервера');
@@ -212,7 +226,7 @@ async function load(attempt=0){
   if(seq!==librarySeq)return;
   const retryable=e.name==='AbortError'||e.name==='TypeError'||/HTTP 5\\d\\d/.test(e.message);
   if(retryable&&attempt<2){status.textContent='Сервер не ответил. Повторяем ('+(attempt+1)+'/2)…';libraryRetryTimer=setTimeout(()=>{if(seq===librarySeq)load(attempt+1);},1000*(attempt+1));}
-  else status.textContent='Не удалось загрузить медиатеку: '+(e.name==='AbortError'?'превышено время ожидания':e.message)+'. Нажми обновление ↻.';
+  else status.textContent='Медиатека не загрузилась. '+explainError(e,'Нажми ↻, чтобы попробовать снова.');
  }finally{
   clearTimeout(timer);
   if(seq===librarySeq){refresh.disabled=false;libraryAbort=null;}
@@ -370,7 +384,7 @@ async function recoverStream(){
   audio.addEventListener('loadedmetadata',()=>{if(ticket===serial&&at>0)audio.currentTime=Math.min(at,audio.duration||at);},{once:true});
   audio.src=url;audio.load();if(resume)await audio.play();
   if(ticket===serial){playerStatus.textContent='';buttons();}
- }catch(e){if(ticket!==serial||e.name==='AbortError')return;playbackFailed=e.name!=='NotAllowedError';playerStatus.textContent='Связь прервалась. Нажми ▶, чтобы загрузить трек снова.';buttons();}
+ }catch(e){if(ticket!==serial||e.name==='AbortError')return;playbackFailed=e.name!=='NotAllowedError';playerStatus.textContent=/^HTTP/.test(e.message)?explainError(e,'Нажми ▶, чтобы попробовать снова.'):'Связь прервалась. Нажми ▶, чтобы загрузить песню снова.';buttons();}
 }
 // Embedded artwork without the whole file: MP3 keeps it in the ID3 block at the start.
 async function streamArt(t,signal,ticket){
@@ -418,7 +432,7 @@ async function select(t,remember,autoplay=true,fresh=false){
   if(!covers.has(t.id))loadTags().then(ok=>{if(ok&&!covers.has(t.id))embedded(blob,t.id,ticket);}).catch(()=>{});
   await playPromise;
   if(ticket===serial){playerStatus.textContent='';buttons();}
- }catch(e){if(ticket!==serial||e.name==='AbortError')return;playbackFailed=e.name!=='NotAllowedError';playerStatus.textContent='Не удалось воспроизвести ('+e.message+'). '+(playbackInfo?playbackInfo+'. ':'')+'Нажми ▶, чтобы попробовать снова.';buttons();}
+ }catch(e){if(ticket!==serial||e.name==='AbortError')return;playbackFailed=e.name!=='NotAllowedError';playerStatus.textContent=explainError(e,'Нажми ▶, чтобы попробовать снова.');buttons();}
 }
 el('refresh').onclick=load;el('refresh').setAttribute('aria-label','Обновить медиатеку');el('refresh').title='Обновить медиатеку';
 const icons={shuffle:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h2c5 0 7 12 12 12h4m-4-4 4 4-4 4M3 18h2c5 0 7-12 12-12h4m-4-4 4 4-4 4"/></svg>',prev:'<svg viewBox="0 0 24 24" fill="currentColor"><path d="M5 5h2v14H5zM19 5v14L8 12z"/></svg>',next:'<svg viewBox="0 0 24 24" fill="currentColor"><path d="M17 5h2v14h-2zM5 5l11 7-11 7z"/></svg>',repeat:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M17 2l4 4-4 4M21 6H7a4 4 0 0 0-4 4v2m4 10-4-4 4-4m-4 4h14a4 4 0 0 0 4-4v-2"/></svg>'};for(const [id,icon] of Object.entries(icons))el(id).innerHTML=icon;const style=document.createElement('style');style.textContent='.ctrl svg{width:24px;height:24px;display:block;margin:auto}';document.head.append(style);el('prev').onclick=()=>step(-1);el('next').onclick=()=>step(1);
@@ -429,11 +443,11 @@ el('play').onclick=async()=>{
  if(!selected){if(tracks.length)select(tracks[0],true);return;}
  if(playbackFailed||audio.error){select(selected,false,true,true);return;}
  if(!audio.src){select(selected,false);return;}
- try{if(audio.paused)await audio.play();else audio.pause();playerStatus.textContent='';}catch(e){if(clickTicket!==serial)return;if(e.name==='AbortError'&&audio.src&&!audio.error)return;playbackFailed=e.name!=='NotAllowedError';playerStatus.textContent='Не удалось начать воспроизведение ('+e.message+'). Нажми ▶ ещё раз.';}if(clickTicket===serial)buttons();
+ try{if(audio.paused)await audio.play();else audio.pause();playerStatus.textContent='';}catch(e){if(clickTicket!==serial)return;if(e.name==='AbortError'&&audio.src&&!audio.error)return;playbackFailed=e.name!=='NotAllowedError';playerStatus.textContent=explainError(e,'Нажми ▶, чтобы попробовать снова.');}if(clickTicket===serial)buttons();
 };
 audio.addEventListener('play',buttons);audio.addEventListener('pause',buttons);
 audio.addEventListener('ended',()=>{if(repeat===2&&selected)select(selected,false);else step(1,true);});
-audio.addEventListener('error',()=>{if(streamStarting)return;if(audio.src&&audio.error&&streamTrack===serial&&Date.now()-streamRecoveredAt>60000){recoverStream();return;}if(audio.src&&audio.error){playbackFailed=true;playerStatus.textContent='Ошибка воспроизведения (код '+audio.error.code+'). '+(playbackInfo?playbackInfo+'. ':'')+'Нажми ▶ для повторной загрузки.';}});
+audio.addEventListener('error',()=>{if(streamStarting)return;if(audio.src&&audio.error&&streamTrack===serial&&Date.now()-streamRecoveredAt>60000){recoverStream();return;}if(audio.src&&audio.error){playbackFailed=true;nativeLog('audio error '+audio.error.code+' '+audio.error.message);playerStatus.textContent=streamTrack===serial||audio.error.code===2?'Связь прервалась. Нажми ▶, чтобы загрузить песню снова.':explainError({name:'NotSupportedError',message:'audio element'},'');}});
 // Native iOS / Telegram lock-screen integration. Feature guarded.
 let nativeArtTicket=0,nativeLastPosition=0,nativeLastBucket=-1;
 function nativeMetadata(id,src){
