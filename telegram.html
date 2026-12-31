@@ -408,7 +408,7 @@ async function select(t,remember,autoplay=true,fresh=false){
  clearTimeout(nativeSeekTimer);nativeSeekTimer=null;nativePendingSeek=null;nativeSeekInFlight=null;nativeLastPosition=0;
  if(navigator.mediaSession?.setPositionState){try{navigator.mediaSession.setPositionState();}catch(e){nativeLog('position reset '+e);}}
  if(objectUrl){URL.revokeObjectURL(objectUrl);objectUrl=null;}
- if(!covers.has(t.id)){paint(el('miniArt'),null);paint(el('fullArt'),null);}if(coverUrl){URL.revokeObjectURL(coverUrl);coverUrl=null;}current.textContent=t.title||'Без названия';artist.textContent=t.artist||'Telegram';el('fullTitle').textContent=current.textContent;el('fullArtist').textContent=artist.textContent;setCover(t.id,covers.get(t.id)||null);if(!covers.has(t.id))retryArt(t);playerStatus.textContent=autoplay?(cachedAudio(t.id)?'':'Загружаем трек…'):'';buttons();if(!autoplay)return;
+ if(!covers.has(t.id)){paint(el('miniArt'),null);paint(el('fullArt'),null);}if(coverUrl){URL.revokeObjectURL(coverUrl);coverUrl=null;}current.textContent=t.title||'Без названия';artist.textContent=t.artist||'Telegram';el('fullTitle').textContent=current.textContent;el('fullArtist').textContent=artist.textContent;setCover(t.id,covers.get(t.id)||null);if(!covers.has(t.id))retryArt(t);playerStatus.textContent='';buttons();if(!autoplay)return;
  try{
   const started=performance.now();
   // Cached file first, then the stream; the full download is the fallback and the ▶ retry path.
