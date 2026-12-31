@@ -130,6 +130,44 @@ async function movedBody(token,file,{sound,at,moov},start,end){
  })();
  return readable;
 }
+// Tidy names. Only clear mistakes are fixed: what is not certain stays as it came.
+const bare=x=>String(x||'').normalize('NFKC').toLowerCase().replace(/ё/g,'е').replace(/[^\p{L}\p{N}]+/gu,'');
+const plain=x=>bare(String(x||'').replace(/\s*[([].*$/,''));
+const noArtist=x=>!bare(x)||/^(telegram|unknown( artist)?|неизвестн(ый|ен)( исполнитель)?|various artists|<unknown>)$/i.test(x.trim());
+const firstArtist=x=>String(x||'').split(/\s*[,;&]\s*|\s+(?:feat|ft|x)\.?\s+/i)[0];
+function tidyText(x){
+ let s=String(x||'').replace(/\s+/g,' ').trim();
+ const file=/\.(mp3|m4a|mp4|aac|ogg|oga|opus|flac|wav|webm)$/i.test(s);if(file)s=s.replace(/\.[a-z0-9]+$/i,'');
+ if(!s.includes(' ')&&s.includes('_')||/_-_/.test(s))s=s.replace(/_+/g,' ').trim();
+ // The number of a track, only in a file name: "01. Song", "07 - Song". "7 Years" and "99 Problems" stay.
+ if(file)s=s.replace(/^\d{1,3}\s*(?:[.)]|\s-)\s*(?=\S)/,'');
+ // Advertising of sites and marks of a video, only in brackets or at the very end.
+ s=s.replace(/\s*[([]\s*(?:https?:\/\/|www\.)?[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:ru|com|net|org|me|fm|cc|info|pro|club|su|ua|by|kz|biz|online|top|vip|xyz)(?:\/\S*)?\s*[)\]]/gi,'')
+  .replace(/\s*[([]\s*(?:official\s+)?(?:music\s+|lyrics?\s+)?(?:video|audio|clip|visuali[sz]er|lyrics?)(?:\s+(?:video|hd|hq|4k))?\s*[)\]]/gi,'').replace(/\s*[([]\s*(?:премьера(?:\s+(?:клипа|песни|трека))?(?:,?\s*\d{4})?|официальн\S+\s+(?:клип|видео|аудио))\s*[)\]]/gi,'')
+  .replace(/(\s*[([][^()[\]]+[)\]])(?:\1)+/gi,'$1').replace(/\s+/g,' ').trim();
+ return s;
+}
+// "Artist - Song" next to the same artist repeats the name; without an artist it gives the name.
+function tidyName(title,artist){
+ let t=tidyText(title)||title,a=noArtist(artist)?'':tidyText(artist.replace(/\s+-\s+Topic$/,''))||artist;
+ const parts=t.split(/\s+[-–—]\s+/);
+ if(parts.length>1){
+  const rest=t.slice(parts[0].length).replace(/^\s+[-–—]\s+/,''),last=parts[parts.length-1];
+  if(!a){a=parts[0];t=rest;}
+  else if([bare(a),bare(firstArtist(a))].includes(bare(parts[0]))&&bare(rest))t=rest;
+  else if(bare(a)===bare(last)&&parts.length===2)t=parts[0];
+ }
+ return {title:t.slice(0,200),artist:a.slice(0,200)};
+}
+// The music catalogue tells when title and artist have changed places. No answer: null.
+async function checkedName(title,artist){
+ const name=tidyName(title,artist);if(!name.artist)return name;
+ const url=new URL('https://api.deezer.com/search');url.searchParams.set('q',(firstArtist(name.artist)+' '+name.title.replace(/\s*[([].*$/,'')).slice(0,180));url.searchParams.set('limit','25');
+ const found=await fetch(url,{headers:{Accept:'application/json'},signal:AbortSignal.timeout(4000)}).then(r=>r.ok?r.json():null).catch(()=>null);
+ if(!Array.isArray(found?.data))return null;
+ const has=(t,a)=>!!plain(t)&&!!bare(a)&&found.data.some(x=>plain(x.title)===plain(t)&&bare(x.artist?.name)===bare(a));
+ return !has(name.title,firstArtist(name.artist))&&!has(name.title,name.artist)&&has(name.artist,name.title)?{title:name.artist,artist:name.title}:name;
+}
 let schemaReady=false;
 // Schema check runs once per isolate, not on every request. Only the result is remembered (see streamMetaCache).
 async function setup(db){
@@ -137,6 +175,9 @@ async function setup(db){
  await db.exec("CREATE TABLE IF NOT EXISTS tracks (owner TEXT NOT NULL, id TEXT NOT NULL, file_id TEXT NOT NULL, title TEXT NOT NULL, artist TEXT NOT NULL, PRIMARY KEY(owner,id));");
  const hasCover=async()=>(await db.prepare('PRAGMA table_info(tracks)').all()).results.some(c=>c.name==='cover_id');
  if(!await hasCover()){try{await db.exec('ALTER TABLE tracks ADD COLUMN cover_id TEXT');}catch(e){if(!await hasCover())throw e;}}
+ // old_name: NULL – the name was not checked yet, '' – checked or written by hand, otherwise what it was before the bot changed it.
+ const hasOld=async()=>(await db.prepare('PRAGMA table_info(tracks)').all()).results.some(c=>c.name==='old_name');
+ if(!await hasOld()){try{await db.exec('ALTER TABLE tracks ADD COLUMN old_name TEXT');}catch(e){if(!await hasOld())throw e;}}
  // One row per invitation; id is the person who used it. A person with a row here has access.
  await db.exec('CREATE TABLE IF NOT EXISTS guests (code TEXT PRIMARY KEY, made INTEGER NOT NULL, id TEXT, name TEXT);');
  // Messages of every chat, so that /clean touches only the chat it was sent from.
@@ -275,7 +316,15 @@ export default {async fetch(req,env,ctx){
  await say(env,m.chat.id,'⚠️ Не добавил «'+(a.title||a.file_name||'Аудио').slice(0,200)+'»: файл весит '+size+' МБ, а Telegram отдаёт ботам файлы только до 20 МБ. Такая песня не заиграла бы. Пришли её файлом поменьше, например в MP3.');
  return json({ok:true});
  }
- if(a){await env.DB.prepare('INSERT INTO tracks(owner,id,file_id,title,artist,cover_id) VALUES(?,?,?,?,?,?) ON CONFLICT(owner,id) DO UPDATE SET file_id=excluded.file_id,title=excluded.title,artist=excluded.artist,cover_id=COALESCE(excluded.cover_id,tracks.cover_id)').bind(String(m.from.id),String(m.message_id),a.file_id,(a.title||a.file_name||'Аудио').slice(0,200),(a.performer||'').slice(0,200),a.thumbnail?.file_id||null).run();await say(env,m.chat.id,a.thumbnail?.file_id?'✓ Сохранено в VIBE с обложкой':'✓ Сохранено в VIBE. Telegram не передал миниатюру. Можно ответить на это аудиосообщение фотографией обложки.');}
+ if(a){
+  const raw=[(a.title||a.file_name||'Аудио').slice(0,200),(a.performer||'').slice(0,200)],owner=String(m.from.id),id=String(m.message_id);
+  // The song is saved first; the catalogue may be slow.
+  let name=tidyName(...raw);const was=n=>n.title===raw[0]&&n.artist===raw[1]?'':JSON.stringify(raw);
+  await env.DB.prepare('INSERT INTO tracks(owner,id,file_id,title,artist,cover_id,old_name) VALUES(?,?,?,?,?,?,?) ON CONFLICT(owner,id) DO UPDATE SET file_id=excluded.file_id,title=excluded.title,artist=excluded.artist,cover_id=COALESCE(excluded.cover_id,tracks.cover_id),old_name=excluded.old_name').bind(owner,id,a.file_id,name.title,name.artist,a.thumbnail?.file_id||null,was(name)).run();
+  const better=await checkedName(...raw);
+  if(better&&(better.title!==name.title||better.artist!==name.artist)){await env.DB.prepare('UPDATE tracks SET title=?,artist=?,old_name=? WHERE owner=? AND id=? AND title=? AND artist=?').bind(better.title,better.artist,was(better),owner,id,name.title,name.artist).run();name=better;}
+  await say(env,m.chat.id,(a.thumbnail?.file_id?'✓ Сохранено в VIBE с обложкой':'✓ Сохранено в VIBE. Telegram не передал миниатюру. Можно ответить на это аудиосообщение фотографией обложки.')+(name.title!==raw[0].trim()||name.artist!==raw[1].trim()?'\n✏️ Поправил название: '+[name.artist,name.title].filter(Boolean).join(' – '):''));
+ }
  return json({ok:true});
  }
  if(['/cover-search','/cover-image'].includes(u.pathname)&&req.method==='POST'){
@@ -384,15 +433,25 @@ export default {async fetch(req,env,ctx){
   });
   return new Response(body,{status:206,headers});
  }
- if(!['/file','/art','/delete','/rename'].includes(u.pathname)||req.method!=='POST')return json({error:'Not found'},404);
+ if(!['/file','/art','/delete','/rename','/tidy'].includes(u.pathname)||req.method!=='POST')return json({error:'Not found'},404);
  const id=await identity(req.headers.get('X-Telegram-Init-Data')||'',env.BOT_TOKEN);
  if(!await allowed(env,id))return json({error:'Forbidden'},403);
+ // Songs that came before the bot could tidy names, a few at a time: the player asks until none is left.
+ if(u.pathname==='/tidy'){
+  const list=(await env.DB.prepare('SELECT id,title,artist FROM tracks WHERE owner=? AND old_name IS NULL LIMIT 9').bind(id).all()).results,changed=[];let done=0;
+  await Promise.all(list.slice(0,8).map(async t=>{
+   const n=await checkedName(t.title,t.artist);if(!n)return;
+   const same=n.title===t.title&&n.artist===t.artist,result=await env.DB.prepare('UPDATE tracks SET title=?,artist=?,old_name=? WHERE owner=? AND id=? AND title=? AND artist=?').bind(n.title,n.artist,same?'':JSON.stringify([t.title,t.artist]),id,t.id,t.title,t.artist).run();
+   done++;if(!same&&result.meta.changes>0)changed.push({id:t.id,...n});
+  }));
+  return json({changed,done,left:list.length>done});
+ }
  const body=await req.json();if(typeof body.id!=='string'||!/^\d+$/.test(body.id))return json({error:'Invalid ID'},400);
  if(u.pathname==='/delete'){trackFiles.delete(id+':'+body.id);const result=await env.DB.prepare('DELETE FROM tracks WHERE owner=? AND id=?').bind(id,body.id).run();return json({deleted:result.meta.changes>0});}
  if(u.pathname==='/rename'){
   const clean=x=>typeof x==='string'?x.replace(/[\s\p{Cc}]+/gu,' ').trim():null,title=clean(body.title),artist=clean(body.artist);
   if(!title||artist===null||title.length>200||artist.length>200)return json({error:'Invalid name'},400);
-  const result=await env.DB.prepare('UPDATE tracks SET title=?,artist=? WHERE owner=? AND id=?').bind(title,artist,id,body.id).run();
+  const result=await env.DB.prepare('UPDATE tracks SET title=?,artist=?,old_name=? WHERE owner=? AND id=?').bind(title,artist,'',id,body.id).run();
   return result.meta.changes>0?json({title,artist}):json({error:'Not found'},404);
  }
  const track=await env.DB.prepare('SELECT file_id,cover_id FROM tracks WHERE owner=? AND id=?').bind(id,body.id).first();

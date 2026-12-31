@@ -938,7 +938,21 @@ function renameTrack(old){
  };
  form.append(error,save);box.append(form);check();
 }
+// The bot tidies the names of new songs itself. The songs sent before that are checked once, a few at a time.
+const tidyKey='vibe-tidy:'+String(tg?.initDataUnsafe?.user?.id||'local');let tidyBusy=false;
+async function tidyNames(){
+ try{if(tidyBusy||!init||localStorage.getItem(tidyKey))return;}catch(e){return;}
+ tidyBusy=true;let n=0;
+ try{
+  for(;;){
+   const data=await(await request('/tidy',{})).json();for(const t of data.changed)applyName(t.id,t.title,t.artist);n+=data.changed.length;
+   if(!data.left){localStorage.setItem(tidyKey,'1');break;}
+   if(!data.done)break;
+  }
+ }catch(e){console.debug('[VIBE names]',e);}finally{tidyBusy=false;if(n)toast('Исправлено названий: '+n);}
+}
 function applyName(id,title,by){
+ if(!tracks.some(t=>t.id===id))return;
  // A list asked for before the change would bring the old name back.
  const asked=!!libraryAbort;
  tracks=tracks.map(t=>t.id===id?{...t,title,artist:by}:t);keepTracks();const t=tracks.find(t=>t.id===id);
@@ -1292,7 +1306,7 @@ async function load(attempt=0){
   for(const t of new Set([first,...tracks.slice(0,3)]))if(t)getStreamTicket(t.id).catch(()=>{});
   if(changed){showTracks();if(selected)retryArt(selected);}else status.textContent='';
   if(before.size&&added)toast('Добавлено песен: '+added);
-  setTimeout(saveLibrary,3000);
+  setTimeout(saveLibrary,3000);setTimeout(tidyNames,4000);
  }catch(e){
   if(seq!==librarySeq)return;libraryFailed=true;
   const retryable=e.name==='AbortError'||e.name==='TypeError'||/HTTP 5\d\d/.test(e.message);
