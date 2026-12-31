@@ -405,6 +405,27 @@ function artistTime(name){return viewTracks('ar:'+name,tracks).reduce((n,t)=>n+(
 // Time under favourite artists: always minutes and hours, also at zero.
 function showSound(){
  for(const b of shelves.artists?.nodes.values()||[]){const a=b.artist,line=b.querySelector('small'),text=soundText(artistTime(a.name));if(line.textContent!==text)line.textContent=text;b.setAttribute('aria-label','Исполнитель '+a.name+', слушали '+text);}
+ drawTop();
+}
+// Chart of artists by listening time, below the shelves. The bar compares an artist with the first one.
+const topBox=node('section','top');topBox.append(node('h2','','Топ исполнителей'),node('div','top-list'));const topRows=new Map();
+function drawTop(){
+ if(view!=='home')return;
+ const found=new Map();
+ for(const t of tracks){const time=heard.time[t.id]||0;if(time)for(const name of artistNames(t)){const k=artistKey(name),a=found.get(k)||{name,key:k,time:0};a.time+=time;found.set(k,a);}}
+ const best=[...found.values()].filter(a=>a.time>=60).sort((a,b)=>b.time-a.time).slice(0,5);
+ topBox.hidden=!best.length;if(!topBox.isConnected)el('home').append(topBox);
+ const rows=best.map((a,i)=>{
+  let b=topRows.get(a.key);
+  if(!b){
+   b=node('button','top-row');b.type='button';const art=artistArt(a.name),text=node('span','top-text');
+   text.append(node('strong','',a.name),node('span','top-bar'));b.append(node('span','top-place'),art,text,node('small'));b.onclick=()=>openArtist(a.name,art);topRows.set(a.key,b);
+  }
+  const time=soundText(a.time);b.dataset.place=String(i+1);b.querySelector('.top-place').textContent=String(i+1);b.querySelector('small').textContent=time;
+  b.style.setProperty('--part',String(a.time/best[0].time));b.setAttribute('aria-label',i+1+' место: '+a.name+', слушали '+time);return b;
+ });
+ // Rows are moved only when the order changes, so the pictures do not blink.
+ const box=topBox.lastChild;if(rows.length!==box.children.length||rows.some((b,i)=>box.children[i]!==b))box.replaceChildren(...rows);
 }
 // A song counts as heard after 10 seconds (or half of a very short one); jumps along the song do not count.
 let heardSerial=0,heardDone=0,heardTime=0,heardAt=0;
@@ -1813,7 +1834,14 @@ html body #tabs{display:none}
 .section-actions .main{padding:0 24px;background:#fff;border-color:#fff;color:#0b0c10;font-weight:700}
 .section-actions button:disabled{opacity:.4}
 body[data-playlist="true"] .list-heading{display:none}
-#home[hidden],.shelf[hidden]{display:none}.shelf h2{margin:22px 2px 11px;font-size:21px;font-weight:750;letter-spacing:-.6px}
+#home[hidden],.shelf[hidden],.top[hidden]{display:none}.top h2{margin:24px 2px 11px;font-size:21px;font-weight:750;letter-spacing:-.6px}
+.top-list{padding:4px 14px;border-radius:22px;background:#141417;border:1px solid #ffffff12}
+.top-row{display:flex;align-items:center;gap:12px;width:100%;padding:10px 0;border:0;border-radius:0;background:transparent;color:inherit;text-align:left;transition:transform .16s ease}.top-row:active{transform:scale(.98)}.top-row+.top-row{border-top:1px solid #ffffff0f}
+.top-place{flex:none;width:22px;text-align:center;font-size:19px;font-weight:800;color:#6f6f78}.top-row[data-place="1"] .top-place{color:#ffcf4a}.top-row[data-place="2"] .top-place{color:#c9d1dc}.top-row[data-place="3"] .top-place{color:#d98f55}
+.top-row .pl-art{flex:none;width:50px;border-radius:50%;font-size:18px}.top-text{flex:1;min-width:0}.top-text strong{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:15px;font-weight:600}
+.top-bar{display:block;height:4px;margin-top:8px;border-radius:4px;background:#ffffff12;overflow:hidden}.top-bar::after{content:'';display:block;height:100%;border-radius:4px;background:#1687ff;transform-origin:0 50%;transform:scaleX(var(--part,0));transition:transform .4s ease}
+.top-row small{flex:none;min-width:80px;text-align:right;font-size:13px;color:#a0a0a9}@media(prefers-reduced-motion:reduce){.top-row,.top-bar::after{transition:none}}
+.shelf[hidden]{display:none}.shelf h2{margin:22px 2px 11px;font-size:21px;font-weight:750;letter-spacing:-.6px}
 .shelf-row{display:flex;gap:13px;margin:0 -15px;padding:0 17px;overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:none;-webkit-overflow-scrolling:touch}.shelf-row::-webkit-scrollbar{display:none}
 .shelf-tile{flex:none;display:flex;flex-direction:column;width:132px;padding:0;border:0;background:transparent;text-align:left;transition:transform .16s ease}.shelf-tile:active{transform:scale(.97)}
 .shelf-tile .pl-art{width:132px;border-radius:18px;margin-bottom:8px;font-size:34px}.shelf-tile .pl-art.round,.pl-hero .pl-art.round{border-radius:50%}
