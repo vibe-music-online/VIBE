@@ -849,7 +849,7 @@ function drawLiked(songs){
 // The same actions as under a row of the list, as a panel.
 function songMenu(t){
  const {box,close}=openPanel(t.title||'Без названия'),items=node('div','sheet-items');
- for(const [label,fn] of [[upNext.includes(t.id)?'Убрать из очереди':'Играть следующей',()=>toggleNext(t)],['Добавить в плейлист',()=>addPlaylist(t)],[isLiked(t.id)?'Убрать из «Мне нравится»':'Добавить в «Мне нравится»',()=>toggleLike(t.id)],['Изменить название',()=>renameTrack(t)],['Информация',()=>trackInfo(t)],['Удалить из VIBE',()=>removeTrack(t)]]){const b=node('button','pl-row');b.type='button';b.append(node('span','pl-text',label));b.onclick=()=>{close();fn();};items.append(b);}
+ for(const [label,fn] of [[upNext.includes(t.id)?'Убрать из очереди':'Играть следующей',()=>toggleNext(t)],['Добавить в плейлист',()=>addPlaylist(t)],[isLiked(t.id)?'Убрать из «Мне нравится»':'Добавить в «Мне нравится»',()=>toggleLike(t.id)],['Информация',()=>trackInfo(t)],['Удалить из VIBE',()=>removeTrack(t)]]){const b=node('button','pl-row');b.type='button';b.append(node('span','pl-text',label));b.onclick=()=>{close();fn();};items.append(b);}
  box.append(items);
 }
 let homeScroll=0;
@@ -921,23 +921,6 @@ function queueStep(direction){
  const to=i+direction;return {track:q[(to+n)%n],wrapped:to<0||to>=n};
 }
 function playFrom(v,t){queueAt=null;setQueue(v==='playlists'||v==='home'?'all':v);played.clear();select(t,true);}
-// Title and artist are kept by the server; the file itself and the message in Telegram stay as they are.
-function renameTrack(old){
- const t=tracks.find(x=>x.id===old.id);if(!t)return;
- const {box,close}=openPanel('Название и исполнитель'),form=node('form','pl-form'),error=node('p','pl-error'),save=node('button','sheet-done','Сохранить'),swap=node('button','pl-link','⇅ Поменять местами');
- const field=(label,value,hint)=>{const n=node('input'),l=node('label','pl-field',label);n.type='text';n.maxLength=200;n.value=value||'';n.placeholder=hint;n.enterKeyHint='done';n.autocomplete='off';l.append(n);form.append(l);return n;};
- const title=field('Название',t.title,'Название песни');form.append(swap);const artist=field('Исполнитель',t.artist,'Если их несколько, раздели запятой');
- const values=()=>[title,artist].map(n=>n.value.replace(/\s+/g,' ').trim()),check=()=>{const [a,b]=values();error.textContent='';save.disabled=!a||a===(t.title||'')&&b===(t.artist||'');};
- title.oninput=artist.oninput=check;swap.type='button';swap.onclick=()=>{[title.value,artist.value]=[artist.value,title.value];check();};
- error.setAttribute('role','alert');save.type='submit';
- form.onsubmit=async e=>{
-  e.preventDefault();check();if(save.disabled)return;const [a,b]=values();save.disabled=true;save.textContent='Сохраняем…';
-  try{const data=await(await request('/rename',{id:String(t.id),title:a,artist:b})).json();applyName(t.id,data.title,data.artist);close();toast('Название сохранено');}
-  catch(e){error.textContent='Не сохранилось. '+explainError(e,'Попробуй ещё раз.');save.disabled=false;}
-  save.textContent='Сохранить';
- };
- form.append(error,save);box.append(form);check();
-}
 // The bot tidies the names of new songs itself. The songs sent before that are checked once, a few at a time.
 const tidyKey='vibe-tidy:'+String(tg?.initDataUnsafe?.user?.id||'local');let tidyBusy=false;
 async function tidyNames(){
@@ -1355,7 +1338,7 @@ function drawAll(){
   const meta=document.createElement('span');meta.className='meta';
   const title=document.createElement('strong');title.textContent=t.title||'Без названия';
   const sub=document.createElement('small');sub.textContent=t.artist||'Telegram';
-  meta.append(title,sub);b.append(art,meta);b.onpointerdown=()=>{if(init&&!cachedAudio(t.id))getStreamTicket(t.id).catch(()=>{});};b.onclick=()=>playFrom(view,t);const row=document.createElement('div');row.className='row';const heart=document.createElement('button');heart.className='heart'+(isLiked(t.id)?' liked':'');heart.textContent=isLiked(t.id)?'♥':'♡';heart.setAttribute('aria-label',isLiked(t.id)?'Убрать из любимых':'Добавить в любимые');heart.onclick=()=>toggleLike(t.id);const more=document.createElement('button');more.className='more';more.textContent='⋯';more.setAttribute('aria-label','Меню трека');row.append(b,heart,more);list.append(row);const menu=document.createElement('div');menu.className='menu';menu.hidden=true;more.onclick=()=>{const open=menu.hidden||menu.classList.contains('closing');for(const m of list.querySelectorAll('.menu'))if(m!==menu)slideMenu(m,false);slideMenu(menu,open);};for(const [label,fn] of [['Играть следующей',()=>toggleNext(t)],['Добавить в плейлист',()=>addPlaylist(t)],['Изменить название',()=>renameTrack(t)],['Информация',()=>trackInfo(t)],['Удалить из VIBE',()=>removeTrack(t)]]){const action=document.createElement('button');action.textContent=label;if(label==='Играть следующей')action.className='next-action';action.onclick=()=>{slideMenu(menu,false);fn();};menu.append(action);}if(view.startsWith('pl:')){const action=document.createElement('button');action.textContent='Убрать из плейлиста';action.onclick=()=>{saved.playlists[view.slice(3)]=playlistIds().filter(x=>x!==String(t.id));persist();render();};menu.append(action);}list.append(menu);paint(art,covers.get(t.id)||null,t.id);if(!covers.has(t.id))coverWatch.observe(b);
+  meta.append(title,sub);b.append(art,meta);b.onpointerdown=()=>{if(init&&!cachedAudio(t.id))getStreamTicket(t.id).catch(()=>{});};b.onclick=()=>playFrom(view,t);const row=document.createElement('div');row.className='row';const heart=document.createElement('button');heart.className='heart'+(isLiked(t.id)?' liked':'');heart.textContent=isLiked(t.id)?'♥':'♡';heart.setAttribute('aria-label',isLiked(t.id)?'Убрать из любимых':'Добавить в любимые');heart.onclick=()=>toggleLike(t.id);const more=document.createElement('button');more.className='more';more.textContent='⋯';more.setAttribute('aria-label','Меню трека');row.append(b,heart,more);list.append(row);const menu=document.createElement('div');menu.className='menu';menu.hidden=true;more.onclick=()=>{const open=menu.hidden||menu.classList.contains('closing');for(const m of list.querySelectorAll('.menu'))if(m!==menu)slideMenu(m,false);slideMenu(menu,open);};for(const [label,fn] of [['Играть следующей',()=>toggleNext(t)],['Добавить в плейлист',()=>addPlaylist(t)],['Информация',()=>trackInfo(t)],['Удалить из VIBE',()=>removeTrack(t)]]){const action=document.createElement('button');action.textContent=label;if(label==='Играть следующей')action.className='next-action';action.onclick=()=>{slideMenu(menu,false);fn();};menu.append(action);}if(view.startsWith('pl:')){const action=document.createElement('button');action.textContent='Убрать из плейлиста';action.onclick=()=>{saved.playlists[view.slice(3)]=playlistIds().filter(x=>x!==String(t.id));persist();render();};menu.append(action);}list.append(menu);paint(art,covers.get(t.id)||null,t.id);if(!covers.has(t.id))coverWatch.observe(b);
  }
  if(!songs.length&&view!=='home'&&(view!=='playlists'||query.trim()&&!list.childNodes.length)){const empty=document.createElement('p');empty.className='empty';empty.textContent=query?'Ничего не найдено.':view.startsWith('pl:')?'Плейлист пуст. Нажми + и отметь песни.':view==='favorites'?'Здесь пока пусто. Нажми на сердечко у песни, и она появится здесь.':'Здесь пока нет песен.';list.append(empty);}buttons();
 }

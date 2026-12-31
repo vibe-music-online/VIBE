@@ -159,6 +159,27 @@ function tidyName(title,artist){
  }
  return {title:t.slice(0,200),artist:a.slice(0,200)};
 }
+// "АКА-47-Ноггано-Гуф": three or more names glued with hyphens. They are parted only if the catalogue knows
+// every one of them as an artist and does not know the whole. A well-known artist may be written with one letter
+// wrong ("АКА-47" is "АК-47"): the name is then taken from the catalogue. "Jay-Z" has two parts and stays.
+function oneOff(a,b){
+ if(a.length<b.length)[a,b]=[b,a];if(a.length-b.length>1||b.length<4)return false;
+ let i=0;while(i<b.length&&a[i]===b[i])i++;return a.slice(i+1)===b.slice(a.length===b.length?i+1:i);
+}
+async function partArtists(name){
+ if(/[,;&]|\s(?:feat|ft)\.?\s/i.test(name))return name;
+ const parts=[];for(const p of name.split('-').map(x=>x.trim()))if(/^\d+$/.test(p)&&parts.length)parts[parts.length-1]+='-'+p;else parts.push(p);
+ if(parts.length<3||parts.length>6||parts.some(p=>bare(p).length<2))return name;
+ const known=async x=>{
+  const url=new URL('https://api.deezer.com/search/artist');url.searchParams.set('q',x);url.searchParams.set('limit','25');
+  const found=await fetch(url,{headers:{Accept:'application/json'},signal:AbortSignal.timeout(4000)}).then(r=>r.ok?r.json():null).catch(()=>null);
+  if(!Array.isArray(found?.data))return null;
+  if(found.data.some(a=>bare(a.name)===bare(x)))return x;
+  const near=found.data[0];return near?.nb_fan>=5000&&oneOff(bare(near.name),bare(x))?near.name:'';
+ };
+ const [whole,...each]=await Promise.all([name,...parts].map(known));
+ return whole===''&&each.every(Boolean)?each.join(', '):name;
+}
 // The music catalogue tells when title and artist have changed places. No answer: null.
 async function checkedName(title,artist){
  const name=tidyName(title,artist);if(!name.artist)return name;
@@ -166,7 +187,7 @@ async function checkedName(title,artist){
  const found=await fetch(url,{headers:{Accept:'application/json'},signal:AbortSignal.timeout(4000)}).then(r=>r.ok?r.json():null).catch(()=>null);
  if(!Array.isArray(found?.data))return null;
  const has=(t,a)=>!!plain(t)&&!!bare(a)&&found.data.some(x=>plain(x.title)===plain(t)&&bare(x.artist?.name)===bare(a));
- return !has(name.title,firstArtist(name.artist))&&!has(name.title,name.artist)&&has(name.artist,name.title)?{title:name.artist,artist:name.title}:name;
+ return !has(name.title,firstArtist(name.artist))&&!has(name.title,name.artist)&&has(name.artist,name.title)?{title:name.artist,artist:name.title}:{title:name.title,artist:await partArtists(name.artist)};
 }
 let schemaReady=false;
 // Schema check runs once per isolate, not on every request. Only the result is remembered (see streamMetaCache).
@@ -175,7 +196,7 @@ async function setup(db){
  await db.exec("CREATE TABLE IF NOT EXISTS tracks (owner TEXT NOT NULL, id TEXT NOT NULL, file_id TEXT NOT NULL, title TEXT NOT NULL, artist TEXT NOT NULL, PRIMARY KEY(owner,id));");
  const hasCover=async()=>(await db.prepare('PRAGMA table_info(tracks)').all()).results.some(c=>c.name==='cover_id');
  if(!await hasCover()){try{await db.exec('ALTER TABLE tracks ADD COLUMN cover_id TEXT');}catch(e){if(!await hasCover())throw e;}}
- // old_name: NULL – the name was not checked yet, '' – checked or written by hand, otherwise what it was before the bot changed it.
+ // old_name: NULL – the name was not checked yet, '' – checked and left as it was, otherwise what it was before the bot changed it.
  const hasOld=async()=>(await db.prepare('PRAGMA table_info(tracks)').all()).results.some(c=>c.name==='old_name');
  if(!await hasOld()){try{await db.exec('ALTER TABLE tracks ADD COLUMN old_name TEXT');}catch(e){if(!await hasOld())throw e;}}
  // One row per invitation; id is the person who used it. A person with a row here has access.
@@ -433,7 +454,7 @@ export default {async fetch(req,env,ctx){
   });
   return new Response(body,{status:206,headers});
  }
- if(!['/file','/art','/delete','/rename','/tidy'].includes(u.pathname)||req.method!=='POST')return json({error:'Not found'},404);
+ if(!['/file','/art','/delete','/tidy'].includes(u.pathname)||req.method!=='POST')return json({error:'Not found'},404);
  const id=await identity(req.headers.get('X-Telegram-Init-Data')||'',env.BOT_TOKEN);
  if(!await allowed(env,id))return json({error:'Forbidden'},403);
  // Songs that came before the bot could tidy names, a few at a time: the player asks until none is left.
@@ -448,12 +469,6 @@ export default {async fetch(req,env,ctx){
  }
  const body=await req.json();if(typeof body.id!=='string'||!/^\d+$/.test(body.id))return json({error:'Invalid ID'},400);
  if(u.pathname==='/delete'){trackFiles.delete(id+':'+body.id);const result=await env.DB.prepare('DELETE FROM tracks WHERE owner=? AND id=?').bind(id,body.id).run();return json({deleted:result.meta.changes>0});}
- if(u.pathname==='/rename'){
-  const clean=x=>typeof x==='string'?x.replace(/[\s\p{Cc}]+/gu,' ').trim():null,title=clean(body.title),artist=clean(body.artist);
-  if(!title||artist===null||title.length>200||artist.length>200)return json({error:'Invalid name'},400);
-  const result=await env.DB.prepare('UPDATE tracks SET title=?,artist=?,old_name=? WHERE owner=? AND id=?').bind(title,artist,'',id,body.id).run();
-  return result.meta.changes>0?json({title,artist}):json({error:'Not found'},404);
- }
  const track=await env.DB.prepare('SELECT file_id,cover_id FROM tracks WHERE owner=? AND id=?').bind(id,body.id).first();
  if(!track||(u.pathname==='/art'&&!track.cover_id))return json({error:'Not found'},404);
  const file=await tg(env.BOT_TOKEN,'getFile',{file_id:u.pathname==='/art'?track.cover_id:track.file_id});
