@@ -18,7 +18,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px}
 </style>
 </head>
 <body>
-<h1>VIBE: тест перемотки</h1>
+<h1>VIBE: тест перемотки 2</h1>
 <p id="where"></p>
 <div id="modes"></div>
 <p id="title">Загружаем трек…</p>
@@ -31,6 +31,8 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px}
 <pre id="log"></pre>
 <script>
 (()=>{'use strict';
+// LAB-2: mediaSession.playbackState is never set. In WebKit, 'playing' makes a separate
+// session current that reports "seeking unsupported", and iOS then drops the seek command.
 // Compares how iOS treats four Media Session setups. The choice is applied after a
 // page reload, so no handler or position state leaks from one variant to another.
 const MODES={
@@ -53,15 +55,15 @@ const shared=init?null:new URLSearchParams(location.hash.slice(1));
 const where=init?'Telegram':'браузер';
 const saved=read('vibe-lab-mode',null),fromLink=shared?.get('mode');
 const mode=MODES[saved]?saved:(MODES[fromLink]?fromLink:'A'),setup=MODES[mode];
-let results=read('vibe-lab-results',{}),logs=read('vibe-lab-log',[]);
+let results=read('vibe-lab2-results',{}),logs=read('vibe-lab2-log',[]);
 let tracks=[],index=0,serial=0,streamUrl='';
 
 function log(message){
  logs.push(new Date().toLocaleTimeString()+' '+mode+' '+message+' | '+document.visibilityState+' t='+a.currentTime.toFixed(1)+(a.paused?' пауза':' играет'));
- logs=logs.slice(-150);write('vibe-lab-log',logs);$('log').textContent=logs.join('\n');
+ logs=logs.slice(-150);write('vibe-lab2-log',logs);$('log').textContent=logs.join('\n');
 }
 function result(){results[mode]??={locks:0,seeks:0};return results[mode];}
-function count(field){result()[field]++;write('vibe-lab-results',results);renderModes();}
+function count(field){result()[field]++;write('vibe-lab2-results',results);renderModes();}
 function summary(m){const r=results[m];return !r?'не проверен':r.seeks?'✅ перемоток: '+r.seeks:'❌ блокировок: '+r.locks+', перемоток: 0';}
 function renderModes(){
  $('modes').replaceChildren(...Object.entries(MODES).map(([m,v])=>{
@@ -109,7 +111,7 @@ document.addEventListener('visibilitychange',()=>{
 });
 // Any seek while the page is hidden can only come from iOS, with or without a handler.
 a.addEventListener('seeking',()=>{log('ПЕРЕМОТКА');if(document.visibilityState==='hidden'&&a.currentTime>0.5)count('seeks');});
-for(const e of ['loadedmetadata','playing','pause','ended'])a.addEventListener(e,()=>{log(e);if(ms&&setup.metadata)ms.playbackState=a.paused?'paused':'playing';publishPosition();});
+for(const e of ['loadedmetadata','playing','pause','ended'])a.addEventListener(e,()=>{log(e);publishPosition();});
 a.addEventListener('seeked',()=>{log('seeked');publishPosition();});
 a.addEventListener('error',()=>{if(a.error)fail(Error('воспроизведение, код '+a.error.code));});
 let lastTick=0;a.addEventListener('timeupdate',()=>{if(Date.now()-lastTick>=1000){lastTick=Date.now();publishPosition();}});
@@ -124,13 +126,13 @@ $('safari').onclick=()=>{
  url.hash=new URLSearchParams({src:streamUrl,title:$('title').textContent,mode}).toString();a.pause();tg.openLink(url.href);
 };
 $('copy').onclick=async()=>{
- const text='LAB-1 '+where+'\n'+navigator.userAgent+'\n'+Object.keys(MODES).map(m=>m+' ('+MODES[m].label+'): '+summary(m)).join('\n')+'\n\n'+logs.join('\n');
+ const text='LAB-2 '+where+'\n'+navigator.userAgent+'\n'+Object.keys(MODES).map(m=>m+' ('+MODES[m].label+'): '+summary(m)).join('\n')+'\n\n'+logs.join('\n');
  try{await navigator.clipboard.writeText(text);$('copy').textContent='Скопировано';}
  catch(e){$('log').textContent=text;const r=document.createRange();r.selectNodeContents($('log'));getSelection().removeAllRanges();getSelection().addRange(r);$('copy').textContent='Выделено, нажми «Скопировать»';}
 };
-$('clear').onclick=()=>{results={};logs=[];write('vibe-lab-results',results);write('vibe-lab-log',logs);renderModes();$('log').textContent='';};
+$('clear').onclick=()=>{results={};logs=[];write('vibe-lab2-results',results);write('vibe-lab2-log',logs);renderModes();$('log').textContent='';};
 
-renderModes();log('СТАРТ LAB-1 '+where);
+renderModes();log('СТАРТ LAB-2 '+where);
 if(init)request('/library',{}).then(d=>{tracks=d.tracks||[];if(!tracks.length)throw Error('библиотека пуста');return select(0);}).catch(fail);
 else{
  let src='';try{const u=new URL(shared.get('src'));if(u.origin===API&&u.pathname.startsWith('/stream/'))src=u.href;}catch(e){}
