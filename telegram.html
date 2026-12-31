@@ -2130,7 +2130,8 @@ body[data-playlist="true"] .list-heading{display:none}
 #vibeToast.show{opacity:1;transform:translate(-50%,0)}
 .sort-bar{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 2px 6px;color:#85858e}
 .sort-bar button{display:flex;align-items:center;gap:7px;min-height:44px;padding:0 4px 0 12px;border:0;background:transparent;color:#c5cad4;font-size:14px}.sort-bar button:active{opacity:.6}.sort-bar svg{width:18px;height:18px;color:#55a9ff}
-.pl-list,.sheet-items{display:grid;gap:6px;align-content:start}
+.pl-list,/* One column no wider than the panel: long names are cut, so a panel moves only up and down. */
+.sheet-items{display:grid;grid-template-columns:minmax(0,1fr);gap:6px;align-content:start;overflow-x:hidden;touch-action:pan-y}
 .pl-row{display:flex;align-items:center;gap:13px;width:100%;min-height:62px;padding:8px 12px;border:0;border-radius:18px;background:#151517;color:#f2f4f8;text-align:left}
 .pl-row[hidden]{display:none}
 .pl-text{flex:1;min-width:0;display:grid;gap:3px}.pl-text strong,.pl-text small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.pl-text small{color:#85858e;font-size:13px}
@@ -2151,7 +2152,7 @@ body[data-playlist="true"] .list-heading{display:none}
 .sheet:has(.sheet-items){overflow:hidden;max-height:78%}.sheet.tall{height:78%}
 .sheet-head{flex:none;display:flex;align-items:center;justify-content:space-between;gap:12px}.sheet-head strong{min-width:0;font-size:20px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .sheet-x{flex:none;width:40px;height:40px;padding:0;border:0;border-radius:50%;background:#26282f;color:#c5cad4}
-.sheet-items{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain}.sheet .pl-row{background:#22242b}.sheet .pl-row.on{background:#1b2c42}
+.sheet-items{flex:1;min-height:0;overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain}.sheet .pl-row{background:#22242b}.sheet .pl-row.on{background:#1b2c42}
 .sheet-find,.pl-field input,.pl-field textarea{box-sizing:border-box;width:100%;border:1px solid #ffffff18;border-radius:16px;background:#0f1014;color:#f2f4f8;font:16px system-ui;padding:13px 14px;resize:none}.sheet-find{flex:none}
 .sheet-done{flex:none;min-height:52px;border:0;border-radius:18px;background:#1687ff;color:#fff;font-weight:700}.sheet-done:disabled{background:#26282f;color:#7c828d}
 .pl-form{display:flex;flex-direction:column;gap:13px;margin:0}.pl-pick{display:flex;align-items:center;gap:14px}.pl-side{display:grid;gap:6px;justify-items:start;color:#8d939e}
