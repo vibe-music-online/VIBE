@@ -214,6 +214,23 @@ export default {async fetch(req,env,ctx){
  const upstream=await fetch(url.toString(),{signal:AbortSignal.timeout(8000)});if(!upstream.ok||!upstream.headers.get('content-type')?.startsWith('image/'))return json({error:'Image unavailable'},502);
  return new Response(upstream.body,{headers:{'Content-Type':upstream.headers.get('content-type'),'Access-Control-Allow-Origin':'*','Cache-Control':'private, max-age=3600'}});
  }
+ // Photo of an artist from Deezer. 204 means there is no photo under exactly this name.
+ if(u.pathname==='/artist-image'&&req.method==='POST'){
+  const id=await identity(req.headers.get('X-Telegram-Init-Data')||'',env.BOT_TOKEN);if(id!==env.OWNER_ID)return json({error:'Forbidden'},403);
+  const {name}=await req.json();if(typeof name!=='string'||!name.trim()||name.length>200)return json({error:'Invalid name'},400);
+  const none=()=>new Response(null,{status:204,headers:{'Access-Control-Allow-Origin':'*','Cache-Control':'no-store'}});
+  const same=x=>String(x||'').normalize('NFKC').toLowerCase().replace(/ё/g,'е').replace(/[^\p{L}\p{N}]+/gu,'');
+  if(!same(name))return none();
+  const find=new URL('https://api.deezer.com/search/artist');find.searchParams.set('q',name.trim());find.searchParams.set('limit','25');
+  const found=await fetch(find,{headers:{Accept:'application/json'},signal:AbortSignal.timeout(8000)}).then(r=>r.ok?r.json():null).catch(()=>null);
+  if(!Array.isArray(found?.data))return json({error:'Photos unavailable'},502);
+  // Deezer marks a missing photo with an empty picture id: …/images/artist//500x500…
+  const best=found.data.filter(a=>same(a.name)===same(name)&&/^https:\/\/[^/]+\.dzcdn\.net\/images\/artist\/[^/]+\//.test(a.picture_big||'')).sort((a,b)=>(b.nb_fan||0)-(a.nb_fan||0))[0];
+  if(!best)return none();
+  const photo=await fetch(best.picture_big,{signal:AbortSignal.timeout(8000)}).catch(()=>null);
+  if(!photo?.ok||!photo.headers.get('content-type')?.startsWith('image/'))return json({error:'Image unavailable'},502);
+  return new Response(photo.body,{headers:{'Content-Type':photo.headers.get('content-type'),'Access-Control-Allow-Origin':'*','Cache-Control':'private, max-age=3600'}});
+ }
  // Short-lived, owner- and track-bound capability for native media GET/HEAD.
  if(u.pathname==='/stream-ticket'&&req.method==='POST'){
   const owner=await identity(req.headers.get('X-Telegram-Init-Data')||'',env.BOT_TOKEN);if(owner!==env.OWNER_ID)return json({error:'Forbidden'},403);
