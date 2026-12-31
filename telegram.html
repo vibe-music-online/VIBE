@@ -28,14 +28,48 @@ let view='home',query='';function persist(){saved.updated=Math.max(Date.now(),(s
 function isLiked(id){return saved.favorites.includes(String(id));}
 function toggleLike(id){
  id=String(id);const off=isLiked(id);saved.favorites=off?saved.favorites.filter(x=>x!==id):[...saved.favorites,id];
- persist();if(view==='favorites')render();else showLike(id);toast(off?'Убрано из «Мне нравится»':'Добавлено в «Мне нравится»');
+ persist();
+ const row=view==='favorites'&&off?[...list.querySelectorAll('.track')].find(b=>b.dataset.id===id)?.closest('.row'):null;
+ if(view==='favorites'&&!row)render();else showLike(id);
+ heartEffect(!off);if(row)foldRow(row);toast(off?'Убрано из «Мне нравится»':'Добавлено в «Мне нравится»');
+}
+// A like bursts into sparks, a removed one breaks in two. The effect plays over the heart that was tapped.
+let tappedHeart=null;
+document.addEventListener('click',e=>{if(e.isTrusted)tappedHeart=e.target.closest?.('.heart,.qheart,.mw-like')||null;},true);
+function heartEffect(on){
+ const b=tappedHeart;tappedHeart=null;try{tg?.HapticFeedback?.impactOccurred(on?'medium':'light');}catch(e){}
+ if(!b?.isConnected||!b.animate||matchMedia('(prefers-reduced-motion: reduce)').matches)return;
+ const box=b.getBoundingClientRect(),color=getComputedStyle(b).color,fx=node('div','heart-fx');
+ fx.style.cssText='left:'+(box.left+box.width/2)+'px;top:'+(box.top+box.height/2)+'px;color:'+color;fx.setAttribute('aria-hidden','true');
+ const add=(cls,frames,duration,delay=0)=>{const n=node('i',cls);fx.append(n);n.animate(frames,{duration,delay,easing:easeOut,fill:'both'});return n;};
+ const at=(x,y,more='')=>'translate(-50%,-50%) translate('+x+'px,'+y+'px) '+more;
+ if(on){
+  b.animate([{transform:'scale(.4)'},{transform:'scale(1.5)',offset:.4},{transform:'scale(.88)',offset:.68},{transform:'none'}],{duration:480,easing:'ease-out'});
+  add('ring',[{transform:at(0,0,'scale(.2)'),opacity:.9},{transform:at(0,0,'scale(1)'),opacity:0}],460);
+  for(let i=0;i<10;i++){
+   const a=(i/10+Math.random()*.05)*2*Math.PI,far=(i%2?25:36)+Math.random()*6,x=Math.cos(a)*far,y=Math.sin(a)*far;
+   add('dot d'+i%4,[{transform:at(0,0,'scale(.3)'),opacity:0},{transform:at(x*.7,y*.7,'scale(1)'),opacity:1,offset:.45},{transform:at(x,y,'scale(0)'),opacity:0}],620,60);
+  }
+  for(const [x,turn,wait] of [[-15,-22,90],[14,20,170]])add('tiny',[{transform:at(0,-4,'scale(.2)'),opacity:0},{transform:at(x*.7,-26,'scale(1) rotate('+turn+'deg)'),opacity:1,offset:.4},{transform:at(x,-54,'scale(.7) rotate('+-turn+'deg)'),opacity:0}],900,wait).innerHTML=heartFull;
+ }else{
+  b.animate([{transform:'scale(.55)',opacity:.2},{transform:'scale(.8) rotate(-9deg)',opacity:.6,offset:.45},{transform:'scale(1.06) rotate(5deg)',opacity:1,offset:.75},{transform:'none',opacity:1}],{duration:420,easing:'ease-out'});
+  for(const side of [-1,1])add(side<0?'half left':'half right',[{transform:at(0,0),opacity:1},{transform:at(side*6,-5,'rotate('+side*13+'deg)'),opacity:1,offset:.3},{transform:at(side*15,30,'rotate('+side*48+'deg) scale(.8)'),opacity:0}],620).innerHTML=heartFull;
+ }
+ document.body.append(fx);setTimeout(()=>fx.remove(),1200);
+}
+// On the liked page the song that lost its heart folds away before the list is drawn again.
+function foldRow(row){
+ row.inert=true;const menu=row.nextElementSibling;if(menu?.classList.contains('menu'))menu.hidden=true;
+ const done=()=>{if(view==='favorites'&&row.isConnected)render();},tall=row.offsetHeight+'px';row.style.overflow='hidden';
+ const a=row.animate&&!matchMedia('(prefers-reduced-motion: reduce)').matches&&row.animate([{height:tall,minHeight:tall,opacity:1},{height:tall,minHeight:tall,opacity:.25,offset:.45},{height:'0px',minHeight:'0px',paddingTop:'0px',paddingBottom:'0px',opacity:0}],{duration:440,easing:'ease-in-out',fill:'forwards'});
+ if(a)a.finished.then(done,()=>{});else done();
 }
 // Only the hearts and the block of liked songs change: the list is not drawn again and stays where it is.
 function showLike(id){
  const on=isLiked(id);
  for(const b of list.querySelectorAll('.track'))if(b.dataset.id===id){const h=b.closest('.row').querySelector('.heart');h.classList.toggle('liked',on);h.setAttribute('aria-pressed',String(on));h.setAttribute('aria-label',on?'Убрать из любимых':'Добавить в любимые');}
  const box=list.querySelector('.col-liked');
- if(box)keepPlace(()=>{const fresh=likedShelf();box.replaceWith(fresh);likedScroll(fresh);});
+ if(box)keepPlace(()=>{const fresh=likedShelf();box.replaceWith(fresh);likedScroll(fresh);motion(fresh.querySelector('.col-heart'),on?[{transform:'none'},{transform:'scale(1.22) rotate(-6deg)',offset:.4},{transform:'none'}]:[{transform:'none'},{transform:'scale(.86)',offset:.4},{transform:'none'}],460);});
  drawHome();buttons();
 }
 // Runs a redraw so that the first visible song stays at the same height on the screen.
@@ -1637,6 +1671,10 @@ body[data-mini="off"]:not(.vibe-full-active):not(.wave-idle) .player:not(:has(#p
 .col-song{display:flex;align-items:center;min-width:0;scroll-snap-align:start}.col-play{flex:1;display:flex;align-items:center;gap:13px;min-width:0;padding:6px 0;border:0;background:transparent;text-align:left;color:#f5f5f7}.col-play:active{opacity:.6}.col-play .pl-art{width:56px;border-radius:11px}.col-play strong{font-size:16px;font-weight:600}
 .col-more{flex:none;display:grid;place-items:center;width:44px;height:44px;padding:0;border:0;background:transparent;color:#85858e}.col-more svg{width:22px;height:22px}
 body.paging{overflow-x:hidden}
+.heart-fx{position:fixed;z-index:22000;width:0;height:0;pointer-events:none}.heart-fx i{position:absolute;left:0;top:0;will-change:transform,opacity}
+.heart-fx .ring{width:66px;height:66px;border-radius:50%;border:3px solid currentColor}.heart-fx .dot{width:7px;height:7px;border-radius:50%;background:#ff5f8f}.heart-fx .d1{background:#ffd166}.heart-fx .d2{background:#b06bff}.heart-fx .d3{background:#43d9ff}
+.heart-fx .tiny{width:15px;height:15px;color:#ff5f8f}.heart-fx .half{width:25px;height:25px;color:#ff5f8f}.heart-fx svg{display:block;width:100%;height:100%}
+.heart-fx .left{clip-path:polygon(0 0,50% 0,42% 32%,58% 52%,46% 74%,50% 100%,0 100%)}.heart-fx .right{clip-path:polygon(50% 0,100% 0,100% 100%,50% 100%,46% 74%,58% 52%,42% 32%)}
 .paging main{position:relative;z-index:1}.paging main::before{content:'';position:absolute;z-index:-1;left:-15px;right:-15px;top:var(--page-top,0);height:100vh;height:100lvh;background:#08090d;box-shadow:0 0 34px #000c}
 .page-under{position:fixed;inset:0;z-index:0;overflow:hidden;pointer-events:none}.page-under.over{z-index:2;background:#07080c}.page-under>i{position:absolute;inset:0;background:#000;opacity:0}.page-under main::before{content:none!important}
 body[data-view="favorites"] :is(.brand,.library-tools){display:none}
