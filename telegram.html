@@ -105,7 +105,7 @@ function playlistArt(name){
  const box=node('span','pl-art'),{pic}=playlistInfo(name),data=pic&&readPic(pic);
  if(data){const img=node('img');img.alt='';img.decoding='sync';img.src=data;box.append(img);return box;}
  if(pic)loadPic(pic);
- const songs=viewTracks('pl:'+name),shown=songs.length>=4?songs.slice(0,4):songs.slice(0,1);
+ const songs=viewTracks('pl:'+name,tracks),shown=songs.length>=4?songs.slice(0,4):songs.slice(0,1);
  box.classList.toggle('four',shown.length===4);if(!shown.length)box.innerHTML=plIcons.plus;
  for(const t of shown){const tile=node('span','pl-tile');tile.dataset.art=String(t.id);paintTile(tile,covers.get(t.id)||null,t.id);if(!covers.has(t.id))queueEmbedded(t);box.append(tile);}
  return box;
@@ -137,12 +137,12 @@ function slideMenu(menu,open){
  const end=()=>{if(!menu.classList.contains('closing'))return;menu.classList.remove('closing');menu.hidden=true;buttons();};
  const a=motion(menu,[box(tall,1),{...box(0,0),...slim}],200);if(a)a.finished.then(end,()=>{});else end();
 }
-function showView(v){const changed=v!==view;view=v;render();if(changed)appear([...list.querySelectorAll('.section-actions,.pl-hero,.pl-row,.pl-new,.row,.empty')],8);}
+function showView(v){const changed=v!==view;view=v;render();if(changed)appear([...list.querySelectorAll('.section-actions,.pl-hero,.pl-row,.pl-new,.sort-bar,.row,.empty')],8);}
 function openPlaylist(name,art){
  const from=art?.getBoundingClientRect();if(view==='playlists')playlistsScroll=window.scrollY;
  view='pl:'+name;render();window.scrollTo({top:0});
  const hero=list.querySelector('.pl-hero'),cover=hero?.querySelector('.pl-art');if(!hero)return;
- travel(cover,from);appear([...hero.children].filter(n=>n!==cover||!from).concat([...list.querySelectorAll('.row,.empty')]));
+ travel(cover,from);appear([...hero.children].filter(n=>n!==cover||!from).concat([...list.querySelectorAll('.sort-bar,.row,.empty')]));
 }
 function closePlaylist(){
  const name=view.slice(3),from=list.querySelector('.pl-hero .pl-art')?.getBoundingClientRect();
@@ -213,7 +213,7 @@ function addPlaylist(t){
 function pickSongs(name){
  const {box,close}=openPanel('Песни для «'+name+'»'),find=node('input','sheet-find'),items=node('div','sheet-items');
  find.type='search';find.placeholder='Найти песню…';find.setAttribute('aria-label','Найти песню');find.enterKeyHint='search';find.onkeydown=e=>{if(e.key==='Enter')find.blur();};
- const rows=tracks.map(t=>{
+ const rows=ordered().map(t=>{
   const id=String(t.id),b=node('button','pl-row'),text=node('span','pl-text'),mark=node('span','pl-mark');b.type='button';text.append(node('strong','',t.title||'Без названия'),node('small','',t.artist||'Telegram'));b.append(text,mark);
   const show=()=>{const on=(saved.playlists[name]||[]).includes(id);mark.textContent=on?'✓':'+';b.classList.toggle('on',on);b.setAttribute('aria-pressed',String(on));};
   b.onclick=()=>{if(!Object.hasOwn(saved.playlists,name))return;flipSong(name,id);show();motion(mark,[{transform:'scale(.4)'},{transform:'scale(1.25)',offset:.6},{transform:'none'}],240);render();};show();items.append(b);return [b,((t.title||'')+' '+(t.artist||'')).toLocaleLowerCase()];
@@ -248,12 +248,33 @@ function drawSection(){
 const queueKey='vibe-queue:'+String(tg?.initDataUnsafe?.user?.id||'local');
 let queueView='all';try{queueView=localStorage.getItem(queueKey)||'all';}catch(e){}
 function setQueue(v){queueView=v;try{localStorage.setItem(queueKey,v);}catch(e){}}
-function viewTracks(v){
- if(v==='all'||v==='playlists')return tracks;
- const name=v.slice(3),ids=new Set(v==='favorites'?saved.favorites:Object.hasOwn(saved.playlists,name)?saved.playlists[name]:[]);
- return tracks.filter(t=>ids.has(String(t.id)));
+// Order of songs, one for all sections. The library itself (tracks) stays as the server sent it: newest first.
+const sortKey='vibe-sort:'+String(tg?.initDataUnsafe?.user?.id||'local'),sorts={new:'Сначала новые',old:'Сначала старые',title:'По названию',artist:'По исполнителю'};
+let sortMode='new',sortedFrom=null,sortedAs='',sorted=[];try{const m=localStorage.getItem(sortKey);if(Object.hasOwn(sorts,m))sortMode=m;}catch(e){}
+const byText=new Intl.Collator('ru',{numeric:true,sensitivity:'base'});
+function ordered(){
+ if(sortMode==='new')return tracks;
+ if(sortedFrom!==tracks||sortedAs!==sortMode){
+  sortedFrom=tracks;sortedAs=sortMode;sorted=[...tracks];
+  const by=k=>(a,b)=>byText.compare((a[k]||'').trim(),(b[k]||'').trim());
+  if(sortMode==='old')sorted.reverse();else sorted.sort(sortMode==='title'?(a,b)=>by('title')(a,b)||by('artist')(a,b):(a,b)=>by('artist')(a,b)||by('title')(a,b));
+ }
+ return sorted;
 }
-function queue(){const q=viewTracks(queueView);return q.length?q:tracks;}
+function chooseSort(){
+ const {box,close}=openPanel('Порядок песен'),items=node('div','sheet-items');
+ for(const [mode,label] of Object.entries(sorts)){
+  const b=node('button','pl-row'+(mode===sortMode?' on':''));b.type='button';b.setAttribute('aria-pressed',String(mode===sortMode));b.append(node('span','pl-text',label),node('span','pl-mark',mode===sortMode?'✓':''));
+  b.onclick=()=>{close();if(mode===sortMode)return;sortMode=mode;try{localStorage.setItem(sortKey,mode);}catch(e){}render();appear([...list.querySelectorAll('.row')],8);warmNext();};items.append(b);
+ }
+ box.append(items);
+}
+function viewTracks(v,from=ordered()){
+ if(v==='all'||v==='playlists')return from;
+ const name=v.slice(3),ids=new Set(v==='favorites'?saved.favorites:Object.hasOwn(saved.playlists,name)?saved.playlists[name]:[]);
+ return from.filter(t=>ids.has(String(t.id)));
+}
+function queue(){const q=viewTracks(queueView);return q.length?q:ordered();}
 // "Play next": songs that go before the section continues. queueAt is the song of the section
 // the detour started from; it is null while the section itself is playing.
 let upNext=[],queueAt=null;
@@ -275,8 +296,8 @@ function queueStep(direction){
  const q=queue(),n=q.length,here=queueAt??selected?.id;let i=q.findIndex(t=>t.id===here);
  if(i<0){
   // The current song has just left the section: go on from the place where it was.
-  const at=tracks.findIndex(t=>t.id===here);if(at<0)return {track:q[0],wrapped:false};
-  const rest=new Set(tracks.slice(at+1)),after=q.findIndex(t=>rest.has(t));i=after<0?n:after;if(direction>0)i--;
+  const all=ordered(),at=all.findIndex(t=>t.id===here);if(at<0)return {track:q[0],wrapped:false};
+  const rest=new Set(all.slice(at+1)),after=q.findIndex(t=>rest.has(t));i=after<0?n:after;if(direction>0)i--;
  }
  if(direction<0&&queueAt!==null){const t=tracks.find(t=>t.id===queueAt);if(t)return {track:t,wrapped:false};}
  const to=i+direction;return {track:q[(to+n)%n],wrapped:to<0||to>=n};
@@ -525,7 +546,12 @@ function render(){
  coverWatch.disconnect();list.replaceChildren();
  const tabs=el('tabs');tabs.replaceChildren();for(const [id,label] of [['all','Все'],['favorites','♡ Любимые'],['playlists','Плейлисты']]){const b=document.createElement('button');b.dataset.view=id;b.className='chip'+(view===id||id==='playlists'&&view.startsWith('pl:')?' active':'');b.textContent=label;b.onclick=()=>showView(id);tabs.append(b);}document.body.dataset.playlist=String(view.startsWith('pl:')&&!query.trim());
  drawSection();
- for(const t of filtered()){
+ const songs=filtered();
+ if(songs.length>1){
+  const bar=node('nav','sort-bar'),b=node('button');b.type='button';b.innerHTML=lineIcon('M8 5v14m-3-3 3 3 3-3M16 19V5m-3 3 3-3 3 3');b.append(node('span','',sorts[sortMode]));b.setAttribute('aria-label','Порядок песен: '+sorts[sortMode]);b.onclick=chooseSort;
+  bar.append(node('small','',view.startsWith('pl:')&&!query.trim()?'':songsWord(songs.length)),b);list.append(bar);
+ }
+ for(const t of songs){
   const b=document.createElement('button');b.type='button';b.className='track';b.dataset.id=String(t.id);
   const art=document.createElement('span');art.className='art';art.textContent='♫';
   const meta=document.createElement('span');meta.className='meta';
@@ -533,7 +559,7 @@ function render(){
   const sub=document.createElement('small');sub.textContent=t.artist||'Telegram';
   meta.append(title,sub);b.append(art,meta);b.onpointerdown=()=>{if(init&&!cachedAudio(t.id))getStreamTicket(t.id).catch(()=>{});};b.onclick=()=>playFrom(view,t);const row=document.createElement('div');row.className='row';const heart=document.createElement('button');heart.className='heart'+(isLiked(t.id)?' liked':'');heart.textContent=isLiked(t.id)?'♥':'♡';heart.setAttribute('aria-label',isLiked(t.id)?'Убрать из любимых':'Добавить в любимые');heart.onclick=()=>toggleLike(t.id);const more=document.createElement('button');more.className='more';more.textContent='⋯';more.setAttribute('aria-label','Меню трека');row.append(b,heart,more);list.append(row);const menu=document.createElement('div');menu.className='menu';menu.hidden=true;more.onclick=()=>{const open=menu.hidden||menu.classList.contains('closing');for(const m of list.querySelectorAll('.menu'))if(m!==menu)slideMenu(m,false);slideMenu(menu,open);};for(const [label,fn] of [['Играть следующей',()=>toggleNext(t)],['Добавить в плейлист',()=>addPlaylist(t)],['Информация',()=>trackInfo(t)],['Удалить из VIBE',()=>removeTrack(t)]]){const action=document.createElement('button');action.textContent=label;if(label==='Играть следующей')action.className='next-action';action.onclick=()=>{slideMenu(menu,false);fn();};menu.append(action);}if(view!=='all'&&view!=='favorites'){const action=document.createElement('button');action.textContent='Убрать из плейлиста';action.onclick=()=>{saved.playlists[view.slice(3)]=playlistIds().filter(x=>x!==String(t.id));persist();render();};menu.append(action);}list.append(menu);paint(art,covers.get(t.id)||null,t.id);if(!covers.has(t.id))coverWatch.observe(b);
  }
- if(!filtered().length&&(view!=='playlists'||query.trim()&&!list.childNodes.length)){const empty=document.createElement('p');empty.className='empty';empty.textContent=query?'Ничего не найдено.':view.startsWith('pl:')?'Плейлист пуст. Нажми + и отметь песни.':'Здесь пока нет песен.';list.append(empty);}buttons();
+ if(!songs.length&&(view!=='playlists'||query.trim()&&!list.childNodes.length)){const empty=document.createElement('p');empty.className='empty';empty.textContent=query?'Ничего не найдено.':view.startsWith('pl:')?'Плейлист пуст. Нажми + и отметь песни.':'Здесь пока нет песен.';list.append(empty);}buttons();
 }
 el('searchLibrary').addEventListener('input',e=>{query=e.target.value;render();});
 // iOS keeps the keyboard open after a tap outside the field: hide it on a tap, on scrolling and on the Search key.
@@ -1227,6 +1253,8 @@ body[data-playlist="true"] .list-heading{display:none}
 .track.queued .meta small::before{content:'Далее · ';color:#55a9ff}
 #vibeToast{position:fixed;left:50%;bottom:calc(180px + env(safe-area-inset-bottom,0px));z-index:21000;box-sizing:border-box;width:max-content;max-width:calc(100% - 48px);padding:11px 18px;border-radius:20px;background:#26282f;border:1px solid #ffffff20;color:#f2f4f8;font-size:14px;text-align:center;overflow-wrap:anywhere;box-shadow:0 10px 34px #000a;pointer-events:none;opacity:0;transform:translate(-50%,10px);transition:opacity .22s ease,transform .22s ease}
 #vibeToast.show{opacity:1;transform:translate(-50%,0)}
+.sort-bar{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 2px 6px;color:#85858e}
+.sort-bar button{display:flex;align-items:center;gap:7px;min-height:44px;padding:0 4px 0 12px;border:0;background:transparent;color:#c5cad4;font-size:14px}.sort-bar button:active{opacity:.6}.sort-bar svg{width:18px;height:18px;color:#55a9ff}
 .pl-list,.sheet-items{display:grid;gap:6px;align-content:start}
 .pl-row{display:flex;align-items:center;gap:13px;width:100%;min-height:62px;padding:8px 12px;border:0;border-radius:18px;background:#151517;color:#f2f4f8;text-align:left}
 .pl-row[hidden]{display:none}
