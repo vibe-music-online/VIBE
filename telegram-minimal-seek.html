@@ -6,7 +6,7 @@ function storageError(op,e){const m=RUN+' localStorage '+op+' error: '+e.name+' 
 try{const v=JSON.parse(localStorage.getItem(KEY)||'[]');if(Array.isArray(v))logs=v;old=logs.length;}catch(e){storageError('read',e);}
 function log(m){logs.push(RUN+' '+new Date().toLocaleTimeString()+' '+m+' | '+document.visibilityState+' t='+a.currentTime.toFixed(1)+' d='+a.duration.toFixed(1)+' rs='+a.readyState+' sk='+a.seekable.length);logs=logs.slice(-400);try{localStorage.setItem(KEY,JSON.stringify(logs));}catch(e){if(!saveFailed){saveFailed=true;storageError('write',e);}}$('log').textContent=logs.join('\n');}
 copy.onclick=async()=>{try{await navigator.clipboard.writeText(logs.join('\n'));copy.textContent='Скопировано';}catch(e){const r=document.createRange();r.selectNodeContents($('log'));getSelection().removeAllRanges();getSelection().addRange(r);copy.textContent='Выделено — нажми «Скопировать»';}};
-log('RUN START diag-6 native seekto omitted, прошлых записей: '+old);
+log('RUN START diag-7 native seek probe, прошлых записей: '+old);
 function state(){const r=[];for(let i=0;i<a.seekable.length;i++)r.push(a.seekable.start(i).toFixed(1)+'–'+a.seekable.end(i).toFixed(1));$('state').textContent='HTTPS | '+a.currentTime.toFixed(1)+' / '+(Number.isFinite(a.duration)?a.duration.toFixed(1):'—')+' | ready '+a.readyState+' | seekable '+r.join(', ');}
 async function request(path,data){const r=await fetch(api+path,{method:'POST',headers:{'Content-Type':'application/json','X-Telegram-Init-Data':init},body:JSON.stringify(data),cache:'no-store'});if(!r.ok)throw Error('HTTP '+r.status);return r.json();}
 let lastPositionSnapshot=null,lastPositionLog=0;
@@ -21,4 +21,21 @@ async function select(i){if(!tracks[i])return;const n=++serial,t=tracks[i];index
 function move(d){if(index<0||!tracks.length)return;select((index+d+tracks.length)%tracks.length).then(()=>a.play().catch(e=>log(e.message)));}
 $('prev').onclick=()=>move(-1);$('next').onclick=()=>move(1);$('play').onclick=()=>a.paused?a.play().catch(e=>log(e.message)):a.pause();$('load').onclick=async()=>{if(!init){log('Открой через Telegram');return;}try{const d=await request('/library',{});tracks=d.tracks||[];$('tracks').replaceChildren();tracks.forEach((t,i)=>{const b=document.createElement('button');b.textContent=(t.title||'Без названия')+' — '+(t.artist||'Telegram');b.onclick=()=>select(i);$('tracks').append(b);});log('tracks '+tracks.length);}catch(e){log(e.message);}};
 for(const e of ['loadedmetadata','durationchange','play','pause','seeking','seeked','ended','error'])a.addEventListener(e,()=>{log(e+' '+a.currentTime.toFixed(2));if('mediaSession' in navigator)navigator.mediaSession.playbackState=a.paused?'paused':'playing';position(['loadedmetadata','pause','seeked'].includes(e),e);state();if(e==='ended')move(1);});a.addEventListener('timeupdate',()=>{state();position(false,'tick');});document.addEventListener('visibilitychange',()=>{log('visibility '+document.visibilityState+' | last POSITION '+positionSnapshot());position(true,document.visibilityState);});log('MediaSession '+('mediaSession' in navigator)+' | Telegram '+!!init+' | platform='+navigator.platform+' | handlers bind on playing');
+
+// DIAG-7: passive native timeline probe; never changes audio or MediaSession.
+let probeSeq=0,probeTrack=0,lastNativeTick=null;
+function probeSnapshot(){return 't='+a.currentTime.toFixed(2)+' paused='+a.paused+' seeking='+a.seeking+' ready='+a.readyState+' visible='+document.visibilityState+' track='+probeTrack;}
+a.addEventListener('loadstart',()=>{probeTrack++;lastNativeTick=null;log('NATIVE loadstart '+probeSnapshot());});
+a.addEventListener('timeupdate',()=>{lastNativeTick={t:a.currentTime,at:Date.now(),paused:a.paused};});
+for(const event of ['seeking','seeked']){
+ a.addEventListener(event,()=>{
+  const id=++probeSeq,track=probeTrack;
+  log('NATIVE #'+id+' '+event+' '+probeSnapshot()+' previousTick='+(lastNativeTick?lastNativeTick.t.toFixed(2)+' age='+ (Date.now()-lastNativeTick.at)+'ms':'none'));
+  for(const ms of [250,1000,3000])setTimeout(()=>{
+   if(track!==probeTrack){log('NATIVE #'+id+' +'+ms+'ms track changed; skipped');return;}
+   log('NATIVE #'+id+' +'+ms+'ms '+probeSnapshot());
+  },ms);
+ });
+}
+document.addEventListener('visibilitychange',()=>log('NATIVE visibility '+probeSnapshot()));
 })();</script></html>
