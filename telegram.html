@@ -245,7 +245,8 @@ async function load(attempt=0){
  }
 }
 function buttons(){
- const has=tracks.length>0;
+ const has=tracks.length>0,liked=!!selected&&isLiked(selected.id),heart=el('fullHeart');
+ heart.textContent=liked?'♥':'♡';heart.classList.toggle('liked',liked);heart.disabled=!selected;heart.setAttribute('aria-label',liked?'Убрать из любимых':'Добавить в любимые');
  el('prev').disabled=!has;el('next').disabled=!has;el('play').disabled=!has;
  el('shuffle').classList.toggle('on',shuffle);el('shuffle').setAttribute('aria-pressed',String(shuffle));
  el('repeat').classList.toggle('on',repeat!==0);el('repeat').setAttribute('aria-pressed',String(repeat!==0));
@@ -268,7 +269,7 @@ function render(){
   const sub=document.createElement('small');sub.textContent=t.artist||'Telegram';
   meta.append(title,sub);b.append(art,meta);b.onpointerdown=()=>{if(init&&!cachedAudio(t.id))getStreamTicket(t.id).catch(()=>{});};b.onclick=()=>select(t,true);const row=document.createElement('div');row.className='row';const heart=document.createElement('button');heart.className='heart'+(isLiked(t.id)?' liked':'');heart.textContent=isLiked(t.id)?'♥':'♡';heart.setAttribute('aria-label',isLiked(t.id)?'Убрать из любимых':'Добавить в любимые');heart.onclick=()=>toggleLike(t.id);const more=document.createElement('button');more.className='more';more.textContent='⋯';more.setAttribute('aria-label','Меню трека');row.append(b,heart,more);list.append(row);const menu=document.createElement('div');menu.className='menu';menu.hidden=true;more.onclick=()=>{const was=menu.hidden;for(const m of list.querySelectorAll('.menu'))m.hidden=true;menu.hidden=!was;};for(const [label,fn] of [['Добавить в плейлист',()=>addPlaylist(t)],['Информация',()=>trackInfo(t)],['Удалить из VIBE',()=>removeTrack(t)]]){const action=document.createElement('button');action.textContent=label;action.onclick=()=>{menu.hidden=true;fn();};menu.append(action);}if(view!=='all'&&view!=='favorites'){const action=document.createElement('button');action.textContent='Убрать из плейлиста';action.onclick=()=>{saved.playlists[view.slice(3)]=playlistIds().filter(x=>x!==String(t.id));persist();render();};menu.append(action);}list.append(menu);paint(art,covers.get(t.id)||null,t.id);if(!covers.has(t.id))coverWatch.observe(b);
  }
- if(!filtered().length){const empty=document.createElement('p');empty.className='empty';empty.textContent=query?'Ничего не найдено.':'Здесь пока нет песен.';list.append(empty);}el('fullHeart').textContent=selected&&isLiked(selected.id)?'♥':'♡';el('fullHeart').classList.toggle('liked',!!selected&&isLiked(selected.id));el('fullHeart').disabled=!selected;buttons();
+ if(!filtered().length){const empty=document.createElement('p');empty.className='empty';empty.textContent=query?'Ничего не найдено.':'Здесь пока нет песен.';list.append(empty);}buttons();
 }
 el('searchLibrary').addEventListener('input',e=>{query=e.target.value;render();});el('fullHeart').onclick=()=>{if(selected)toggleLike(selected.id);};
 const coverPending=new Set(),toneCache=new Map();let toneToken=0;function theme(id,src){const token=++toneToken,full=el('full');function apply(c){if(token!==toneToken||selected?.id!==id)return;full.style.setProperty('--album-rgb',c.join(','));}if(!src){apply([35,92,170]);return;}if(toneCache.has(id)){apply(toneCache.get(id));return;}const img=new Image();img.onload=()=>{try{const cv=document.createElement('canvas');cv.width=cv.height=24;const ctx=cv.getContext('2d',{willReadFrequently:true});ctx.drawImage(img,0,0,24,24);const data=ctx.getImageData(0,0,24,24).data;let best=null,score=0;for(let i=0;i<data.length;i+=4){const r=data[i],g=data[i+1],b=data[i+2],hi=Math.max(r,g,b),lo=Math.min(r,g,b),sat=hi-lo,light=(hi+lo)/2;if(light<35||light>235||sat<30)continue;const weight=sat*(1-Math.abs(light-125)/200);if(weight>score){score=weight;best=[r,g,b];}}if(best){toneCache.set(id,best);apply(best);}else apply([35,92,170]);}catch{apply([35,92,170]);}};img.onerror=()=>apply([35,92,170]);img.src=src;}const vibePalettes=[[35,92,170],[126,62,185],[190,48,90],[18,135,125],[185,105,34],[66,83,190],[155,55,48],[40,125,75]];
@@ -742,7 +743,7 @@ html body #full.full.open{
 }
 html body #full.full.open #fullArt{
  grid-row:1!important;grid-column:1!important;position:relative!important;
- margin:auto!important;width:min(78vw,100%,340px,38vh)!important;
+ margin:auto auto clamp(0px,2vh,18px)!important;width:min(100%,400px,40vh)!important;
  height:auto!important;aspect-ratio:1!important;min-height:0!important;max-height:100%!important;
 }
 html body #full.full.open #vibeEq{
@@ -797,7 +798,7 @@ new MutationObserver(sync).observe(full,{attributes:true,attributeFilter:['style
 })();
 </script><style id="vibe-live-art">
 /* V3: separate state transition from subtle ambient animation. */
-html body #full.full.open #fullArt{position:relative;transform-origin:center;transform:scale(.91)!important;transition:transform 750ms cubic-bezier(.22,.75,.2,1)!important;will-change:transform;isolation:isolate;overflow:visible}
+html body #full.full.open #fullArt{position:relative;transform-origin:center;transform:scale(.95)!important;transition:transform 750ms cubic-bezier(.22,.75,.2,1)!important;will-change:transform;isolation:isolate;overflow:visible}
 html body #full.full.open.vibe-playing #fullArt{transform:scale(1)!important}
 html body #full.full.open #fullArt::after{content:"";position:absolute;inset:-1px;border-radius:inherit;pointer-events:none;z-index:2;box-shadow:0 12px 32px rgba(var(--album-rgb,35,92,170),.35),0 0 0 1px rgba(255,255,255,.08);opacity:.28;transition:opacity 900ms ease}
 html body #full.full.open.vibe-playing #fullArt::after{opacity:.9;animation:vibe-halo 5s ease-in-out infinite}
