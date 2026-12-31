@@ -365,11 +365,13 @@ function scheduleCloud(){if(!cloud)return;clearTimeout(cloudTimer);cloudTimer=se
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'?Date.now()-cloudChecked>60000:cloudTimer&&saved.updated!==saved.synced){clearTimeout(cloudTimer);syncCloud();}});
 // VIBE: bounded in-memory audio cache and four upcoming tracks, warmed sequentially.
 const audioCache=new Map(),audioPending=new Map();let prefetchTimer=null,prefetchController=null;
+// Songs kept on the phone start at once; the oldest are dropped first.
+const diskSongs=40;
 const diskName='vibe-audio-v1-'+String(tg?.initDataUnsafe?.user?.id||'local');
 async function diskCache(){try{return await caches.open(diskName);}catch(e){return null;}}
 function diskKey(id){return new URL('/vibe-local-audio/'+encodeURIComponent(String(id)),location.href).href;}
 async function readDisk(id){try{const c=await diskCache(),r=await c?.match(diskKey(id));return r?await r.blob():null;}catch(e){return null;}}
-async function writeDisk(id,blob){try{if(blob.size>20*1024*1024)return;const c=await diskCache();if(!c)return;await c.put(diskKey(id),new Response(blob));const keys=await c.keys();for(const k of keys.slice(0,Math.max(0,keys.length-12)))await c.delete(k);}catch(e){}}
+async function writeDisk(id,blob){try{if(blob.size>20*1024*1024)return;const c=await diskCache();if(!c)return;await c.put(diskKey(id),new Response(blob));const keys=await c.keys();for(const k of keys.slice(0,Math.max(0,keys.length-diskSongs)))await c.delete(k);}catch(e){}}
 function saveMemory(key,blob){if(blob.size<=20*1024*1024){audioCache.set(key,blob);trimAudio();}}
 function trimAudio(){while(audioCache.size>8)audioCache.delete(audioCache.keys().next().value);}
 function cachedAudio(id){const key=String(id),v=audioCache.get(key);if(v){audioCache.delete(key);audioCache.set(key,v);}return v;}
