@@ -159,13 +159,13 @@ function slideMenu(menu,open){
 function showView(v){const changed=v!==view;view=v;if(v==='home')query=el('searchLibrary').value='';render();if(changed)appear([...list.querySelectorAll('.section-actions,.col-wave,.col-liked,.pl-hero,.pl-row,.pl-new,.sort-bar,.row,.empty')],8);}
 function openPlaylist(name,art){
  const from=art?.getBoundingClientRect();if(view==='playlists')playlistsScroll=window.scrollY;
- view='pl:'+name;render();window.scrollTo({top:0});
+ keepUnder();view='pl:'+name;render();window.scrollTo({top:0});
  const hero=list.querySelector('.pl-hero'),cover=hero?.querySelector('.pl-art');if(!hero)return;
  travel(cover,from);appear([...hero.children].filter(n=>n!==cover||!from).concat([...list.querySelectorAll('.sort-bar,.row,.empty')]));
 }
 function closePlaylist(swiped){
  const name=view.slice(3),from=list.querySelector('.pl-hero .pl-art')?.getBoundingClientRect();
- view='playlists';render();window.scrollTo({top:playlistsScroll});if(swiped===true){slidePage('-30%');return;}
+ view='playlists';render();window.scrollTo({top:playlistsScroll});if(swiped===true)return;
  const rows=[...list.querySelectorAll('.pl-row')],row=rows.find(b=>b.dataset.name===name);
  travel(row?.querySelector('.pl-art'),from);
  appear([...rows.filter(b=>b!==row),...(row?row.querySelectorAll('.pl-text,.pl-mark'):[]),...list.querySelectorAll('.pl-new')],0);
@@ -348,8 +348,8 @@ function songTile(t){
  b.onclick=()=>{if(selected?.id!==t.id)playFrom('all',tracks.find(x=>x.id===t.id)||t);else if(audio.paused)el('play').click();else showFull(true);};
  return b;
 }
-function drawHome(){
- const home=el('home');home.hidden=view!=='home'||!tracks.length;if(home.hidden)return;
+function drawHome(force){
+ const home=el('home');home.hidden=view!=='home'||!tracks.length;if(home.hidden&&force!==true)return;
  const byId=new Map(tracks.map(t=>[String(t.id),t]));
  drawShelf('recent','Недавно слушали',heard.recent.map(id=>byId.get(id)).filter(Boolean).map(t=>[JSON.stringify([t.id,t.title,t.artist,t.cover]),t]),songTile);
  drawShelf('artists','Любимые исполнители',topArtists().map(a=>[a.key,a]),a=>{const art=artistArt(a.name),b=shelfTile(art,a.name,'','Исполнитель '+a.name);b.onclick=()=>openArtist(a.name,art);return b;});
@@ -407,42 +407,83 @@ function likedShelf(){
 }
 let likedAt=0,collectionScroll=0;
 const bigHeart='<svg viewBox="-10 -3 130 130" aria-hidden="true"><defs><linearGradient id="hrtA" x1=".2" y1="0" x2=".75" y2="1"><stop stop-color="#ffc2ad"/><stop offset=".45" stop-color="#ff6a5c"/><stop offset="1" stop-color="#d81f3c"/></linearGradient><linearGradient id="hrtB" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#a3122c"/><stop offset="1" stop-color="#4d0616"/></linearGradient><radialGradient id="hrtC" cx=".62" cy=".3" r=".6"><stop stop-color="#fff" stop-opacity=".6"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient></defs><g transform="rotate(-14 60 60)"><path fill="url(#hrtB)" stroke="url(#hrtB)" stroke-width="7" stroke-linejoin="round" d="M51 108 11 66C-3 49 5 24 26 22c11-1 20 5 25 14 5-9 14-15 25-14 21 2 29 27 15 44z"/><path fill="url(#hrtA)" d="M65 101 25 59C11 42 19 17 40 15c11-1 20 5 25 14 5-9 14-15 25-14 21 2 29 27 15 44z"/><path fill="url(#hrtC)" d="M65 101 25 59C11 42 19 17 40 15c11-1 20 5 25 14 5-9 14-15 25-14 21 2 29 27 15 44z"/></g></svg>';
-// A page slides over like in iOS. The page is wider than the screen meanwhile, so sideways scrolling is off.
-function slidePage(from){
- const a=motion(list,[{transform:'translateX('+from+')',opacity:from[0]==='-'?.4:1},{transform:'none',opacity:1}],340);if(!a)return;
- document.body.classList.add('sliding');a.finished.catch(()=>{}).then(()=>document.body.classList.remove('sliding'));
+// Pages move like in iOS: an inner page lies over the one it was opened from. That lower page is a still copy
+// made when the inner page opens (keepUnder) and brought up to date when it is about to be seen (showUnder).
+const page=document.querySelector('main');let under=null,gliding=false;
+function keepUnder(){
+ under=null;if(drawnAs!==drawnKey())return;
+ const box=page.getBoundingClientRect(),copy=page.cloneNode(true),hold=node('div','page-under');
+ [...page.children].forEach((n,i)=>copy.children[i].style.setProperty('display',getComputedStyle(n).display,'important'));
+ // Colours of the drawings are looked up by id, and the originals are hidden together with their page.
+ for(const svg of copy.querySelectorAll('svg'))if(svg.innerHTML.includes('url('))svg.innerHTML=svg.innerHTML.replace(/ id="|url\((?:&quot;|"|')?#/g,'$&u-');
+ copy.style.cssText+=';position:absolute;margin:0;top:'+box.top+'px;left:'+box.left+'px;width:'+box.width+'px';
+ hold.inert=true;hold.setAttribute('aria-hidden','true');hold.append(copy,node('i'));
+ under={hold,copy,dim:hold.lastChild,side:[...page.querySelectorAll('.col-row,.shelf-row')].map(n=>n.scrollLeft)};
 }
-function openLiked(){collectionScroll=window.scrollY;view='favorites';render();window.scrollTo({top:0});slidePage('100%');}
-function closeLiked(){view='all';render();window.scrollTo({top:collectionScroll});slidePage('-30%');}
+function showUnder(){
+ const box=page.getBoundingClientRect(),bar=list.querySelector('.liked-bar');
+ // A moved page carries its fixed bar along, so the bar gets the same place inside the page.
+ page.style.setProperty('--page-top',-box.top+'px');if(bar)bar.style.cssText='top:'+-list.getBoundingClientRect().top+'px;left:-15px;right:-15px';
+ document.body.classList.add('paging');if(!under)return;
+ const {copy,hold,side}=under,find=q=>copy.querySelector(q);
+ find('.col-liked')?.replaceWith(likedShelf());if(find('.col-wave'))paintBanner(find('.col-wave'));
+ for(const b of copy.querySelectorAll('.track[data-id]')){b.classList.toggle('active',b.dataset.id===String(selected?.id));b.closest('.row')?.querySelector('.heart')?.classList.toggle('liked',isLiked(b.dataset.id));}
+ if(view.startsWith('ar:')){
+  drawHome(true);const home=el('home').cloneNode(true);el('home').hidden=true;home.hidden=false;find('#home').replaceWith(home);
+  for(const id of ['mwNow','mwPlay'])find('#'+id).replaceWith(el(id).cloneNode(true));
+ }
+ document.body.append(hold);copy.querySelectorAll('.col-row,.shelf-row').forEach((n,i)=>{n.scrollLeft=n.classList.contains('col-row')?likedAt:side[i]||0;});
+}
+const pageAt=d=>[[page,{transform:'translateX('+d+'px)'}],...(under?[[under.copy,{transform:'translateX('+(d/innerWidth-1)*25+'%)'}],[under.dim,{opacity:.5*(1-d/innerWidth)}]]:[])];
+function movePage(d){for(const [n,css] of pageAt(d))Object.assign(n.style,css);}
+function restPage(){
+ page.style.transform='';page.style.removeProperty('--page-top');const bar=list.querySelector('.liked-bar');if(bar)bar.style.cssText='';
+ document.body.classList.remove('paging','page-in');under?.hold.remove();
+}
+function glide(from,to,ms,done){
+ gliding=true;movePage(from);const end=pageAt(to),still=matchMedia('(prefers-reduced-motion: reduce)').matches;
+ const moves=still||!page.animate?[]:pageAt(from).map(([n,css],i)=>n.animate([css,end[i][1]],{duration:ms,easing:easeOut,fill:'forwards'}));
+ Promise.all(moves.map(a=>a.finished)).catch(()=>{}).then(()=>{movePage(to);moves.forEach(a=>a.cancel());gliding=false;done();});
+}
+function leavePage(from=0){
+ const was=view;if(!from)showUnder();
+ glide(from,innerWidth,from?200:300,()=>{
+  const seen=under;under=null;restPage();
+  if(view!==was){seen?.hold.remove();return;}
+  if(was==='favorites')closeLiked();else if(was.startsWith('pl:'))closePlaylist(true);else closeArtist(true);
+  if(!seen)return;
+  // The copy stays on top for a moment, while the pictures of the real page load.
+  const off=()=>{seen.hold.remove();removeEventListener('touchstart',off);};
+  seen.hold.classList.add('over');setTimeout(off,260);addEventListener('touchstart',off,{passive:true});
+ });
+}
+function openLiked(){
+ if(gliding)return;collectionScroll=window.scrollY;keepUnder();view='favorites';render();window.scrollTo({top:0});
+ showUnder();document.body.classList.add('page-in');glide(innerWidth,0,340,restPage);
+}
+function closeLiked(){view='all';render();window.scrollTo({top:collectionScroll});}
 // A swipe to the right anywhere on an inner page goes back. The page follows the finger.
 {
  let g=null;
- const back=()=>view==='favorites'?closeLiked:view.startsWith('pl:')?()=>closePlaylist(true):view.startsWith('ar:')?closeArtist:null;
- const free=()=>{list.style.transform='';const bar=list.querySelector('.liked-bar');if(bar)bar.style.cssText='';document.body.classList.remove('sliding');};
  list.addEventListener('touchstart',e=>{
-  if(g?.on)free();
-  g=e.touches.length===1&&!query.trim()&&back()?{x:e.touches[0].clientX,y:e.touches[0].clientY,d:0,on:false,t:e.timeStamp}:null;
+  if(g?.on)restPage();
+  g=!gliding&&e.touches.length===1&&!query.trim()&&(view==='favorites'||/^(pl|ar):/.test(view))?{x:e.touches[0].clientX,y:e.touches[0].clientY,d:0,on:false,t:e.timeStamp}:null;
  },{passive:true});
  list.addEventListener('touchmove',e=>{
-  if(!g)return;if(e.touches.length!==1){if(g.on)free();g=null;return;}
+  if(!g)return;if(e.touches.length!==1){if(g.on)restPage();g=null;return;}
   const {clientX,clientY}=e.touches[0],dx=clientX-g.x,dy=clientY-g.y;
   if(!g.on){
    if(Math.abs(dy)>10||dx<-10){g=null;return;}
    if(dx<12||dx<Math.abs(dy)*1.5)return;
-   // A moved page carries its fixed bar along, so the bar gets the same place inside the page.
-   const box=list.getBoundingClientRect(),bar=list.querySelector('.liked-bar');if(bar)bar.style.cssText='top:'+-box.top+'px;left:-15px;right:-15px';
-   g.on=true;g.lead=dx;g.x=clientX;document.body.classList.add('sliding');
+   g.on=true;g.lead=dx;g.x=clientX;showUnder();
   }
   if(e.cancelable)e.preventDefault();
-  g.d=Math.max(0,clientX-g.x);list.style.transform='translateX('+g.d+'px)';
+  g.d=Math.max(0,clientX-g.x);movePage(g.d);
  },{passive:false});
  const end=(e,cancel)=>{
   const it=g;g=null;if(!it?.on)return;
   // Far enough, or a short quick flick.
-  const leave=!cancel&&(it.d>innerWidth*.3||it.d>30&&(it.lead+it.d)/(e.timeStamp-it.t)>.25),from=view;
-  const a=list.animate?.([{transform:'translateX('+it.d+'px)'},{transform:leave?'translateX(100%)':'none'}],{duration:leave?160:220,easing:easeOut,fill:'forwards'});
-  const done=()=>{a?.cancel();free();if(leave&&view===from)back()?.();};
-  if(a)a.finished.then(done,()=>{});else done();
+  if(!cancel&&(it.d>innerWidth*.3||it.d>30&&(it.lead+it.d)/(e.timeStamp-it.t)>.25))leavePage(it.d);else glide(it.d,0,220,restPage);
  };
  list.addEventListener('touchend',e=>end(e,false),{passive:true});list.addEventListener('touchcancel',e=>end(e,true),{passive:true});
 }
@@ -450,7 +491,7 @@ function closeLiked(){view='all';render();window.scrollTo({top:collectionScroll}
 const likedWatch=new IntersectionObserver(e=>{list.querySelector('.liked-bar')?.classList.toggle('show',!e[e.length-1].isIntersecting);},{rootMargin:'-110px 0px 0px 0px'});
 function drawLiked(songs){
  const hero=node('section','liked-hero'),art=node('span','liked-big'),title=node('h2','','Мне нравится'),bar=node('div','liked-bar'),acts=node('div','liked-acts');
- const back=()=>{const b=node('button','liked-back');b.type='button';b.innerHTML=plIcons.back;b.setAttribute('aria-label','Назад в коллекцию');b.onclick=closeLiked;return b;};
+ const back=()=>{const b=node('button','liked-back');b.type='button';b.innerHTML=plIcons.back;b.setAttribute('aria-label','Назад в коллекцию');b.onclick=()=>{if(!gliding)leavePage();};return b;};
  const act=(label,icon,cls,mix)=>{const b=node('button',cls),i=node('span');b.type='button';i.innerHTML=icon;b.append(i,node('small','',label));b.disabled=!songs.length;b.onclick=()=>playSection(mix);acts.append(b);};
  act('Перемешать',plIcons.mix,'',true);act('Слушать',playIcon,'main',false);
  art.innerHTML=bigHeart;bar.append(back(),node('strong','','Мне нравится'));hero.append(back(),art,title,node('small','',songsWord(songs.length)),acts);list.append(bar,hero);
@@ -465,11 +506,11 @@ function songMenu(t){
 let homeScroll=0;
 function openArtist(name,art){
  const from=art.getBoundingClientRect();homeScroll=window.scrollY;
- view='ar:'+name;render();window.scrollTo({top:0});
+ keepUnder();view='ar:'+name;render();window.scrollTo({top:0});
  const hero=list.querySelector('.pl-hero'),cover=hero.querySelector('.pl-art');
  travel(cover,from);appear([...hero.children].filter(n=>n!==cover).concat([...list.querySelectorAll('.sort-bar,.row')]));
 }
-function closeArtist(){view='home';render();window.scrollTo({top:homeScroll});appear([...el('home').children],0);}
+function closeArtist(swiped){view='home';render();window.scrollTo({top:homeScroll});if(swiped!==true)appear([...el('home').children],0);}
 // The section a song was started from: next, previous and shuffle stay inside it.
 const queueKey='vibe-queue:'+String(tg?.initDataUnsafe?.user?.id||'local');
 let queueView='all';try{queueView=localStorage.getItem(queueKey)||'all';}catch(e){}
@@ -807,7 +848,8 @@ const coverWatch=new IntersectionObserver(entries=>{
 },{rootMargin:'400px 0px'});
 // The same section drawn again keeps its place; another section, search or order starts afresh.
 let drawnAs='';
-function render(){const as=JSON.stringify([view,query,sortMode]),same=as===drawnAs;drawnAs=as;if(same)keepPlace(drawAll);else drawAll();}
+function drawnKey(){return JSON.stringify([view,query,sortMode]);}
+function render(){const as=drawnKey(),same=as===drawnAs;drawnAs=as;if(same)keepPlace(drawAll);else drawAll();}
 function drawAll(){
  coverWatch.disconnect();list.replaceChildren();
  const tabs=el('tabs');tabs.replaceChildren();for(const [id,label] of [['home','Главная'],['all','Коллекция'],['playlists','Плейлисты']]){const b=document.createElement('button');b.dataset.view=id;b.className='chip'+(view===id||id==='playlists'&&view.startsWith('pl:')||id==='home'&&view.startsWith('ar:')||id==='all'&&view==='favorites'?' active':'');b.textContent=label;b.onclick=()=>showView(id);tabs.append(b);}document.body.dataset.playlist=String((view==='favorites'||/^(pl|ar):/.test(view))&&!query.trim());document.body.dataset.view=view.split(':')[0];document.body.dataset.empty=String(!tracks.length);document.body.dataset.artist=String(view.startsWith('ar:'));drawHome();
@@ -1594,10 +1636,12 @@ body[data-mini="off"]:not(.vibe-full-active):not(.wave-idle) .player:not(:has(#p
 .col-row{display:grid;grid-auto-flow:column;grid-template-rows:repeat(3,auto);grid-auto-columns:calc(100% - 46px);gap:6px 14px;margin:12px -15px 0;padding:0 17px;overflow-x:auto;overscroll-behavior-x:contain;scroll-snap-type:x mandatory;scroll-padding:0 17px;scrollbar-width:none}.col-row::-webkit-scrollbar{display:none}
 .col-song{display:flex;align-items:center;min-width:0;scroll-snap-align:start}.col-play{flex:1;display:flex;align-items:center;gap:13px;min-width:0;padding:6px 0;border:0;background:transparent;text-align:left;color:#f5f5f7}.col-play:active{opacity:.6}.col-play .pl-art{width:56px;border-radius:11px}.col-play strong{font-size:16px;font-weight:600}
 .col-more{flex:none;display:grid;place-items:center;width:44px;height:44px;padding:0;border:0;background:transparent;color:#85858e}.col-more svg{width:22px;height:22px}
-body.sliding{overflow-x:hidden}
+body.paging{overflow-x:hidden}
+.paging main{position:relative;z-index:1}.paging main::before{content:'';position:absolute;z-index:-1;left:-15px;right:-15px;top:var(--page-top,0);height:100vh;height:100lvh;background:#08090d;box-shadow:0 0 34px #000c}
+.page-under{position:fixed;inset:0;z-index:0;overflow:hidden;pointer-events:none}.page-under.over{z-index:2;background:#07080c}.page-under>i{position:absolute;inset:0;background:#000;opacity:0}.page-under main::before{content:none!important}
 body[data-view="favorites"] :is(.brand,.library-tools){display:none}
 .liked-hero{position:relative;display:flex;flex-direction:column;align-items:center;margin:calc(-16px - var(--vibe-top,0px)) -15px 14px;padding:calc(14px + var(--vibe-top,0px)) 20px 24px;overflow:hidden;text-align:center;background:linear-gradient(#7d0f1c,#93303a 62%,#5a1d25);border-radius:0 0 28px 28px}
-.liked-big{width:min(74vw,310px);aspect-ratio:1;margin:-4px 0 -30px;-webkit-mask:linear-gradient(#000 58%,#0000 96%);mask:linear-gradient(#000 58%,#0000 96%)}body.sliding .liked-big{animation:liked-in .34s cubic-bezier(.22,.8,.25,1) both}@keyframes liked-in{from{opacity:0;transform:scale(.8) rotate(-8deg)}to{opacity:1;transform:none}}
+.liked-big{width:min(74vw,310px);aspect-ratio:1;margin:-4px 0 -30px;-webkit-mask:linear-gradient(#000 58%,#0000 96%);mask:linear-gradient(#000 58%,#0000 96%)}body.page-in .liked-big{animation:liked-in .34s cubic-bezier(.22,.8,.25,1) both}@keyframes liked-in{from{opacity:0;transform:scale(.8) rotate(-8deg)}to{opacity:1;transform:none}}
 .liked-hero h2{position:relative;margin:0;font-size:34px;font-weight:900;letter-spacing:-1.3px;color:#fff}.liked-hero>small{margin-top:4px;color:#ffffffb5;font-size:14px}
 .liked-acts{display:flex;gap:30px;margin-top:18px}.liked-acts button{display:grid;justify-items:center;gap:8px;min-width:84px;padding:0;border:0;background:transparent;color:#fff}.liked-acts span{display:grid;place-items:center;width:62px;height:62px;border-radius:50%;background:#ffffff2b;transition:transform .16s ease}.liked-acts button:active span{transform:scale(.93)}.liked-acts .main span{background:#fff;color:#0b0c10}.liked-acts svg{width:27px;height:27px}.liked-acts small{font-size:13px;color:#ffffffc9}.liked-acts button:disabled{opacity:.45}
 .liked-back{flex:none;display:grid;place-items:center;width:44px;height:44px;padding:0;border:0;border-radius:50%;background:#0003;color:#fff}.liked-back svg{width:24px;height:24px}.liked-hero .liked-back{position:absolute;z-index:1;left:12px;top:calc(12px + var(--vibe-top,0px))}
