@@ -384,11 +384,17 @@ export default {async fetch(req,env,ctx){
   });
   return new Response(body,{status:206,headers});
  }
- if(!['/file','/art','/delete'].includes(u.pathname)||req.method!=='POST')return json({error:'Not found'},404);
+ if(!['/file','/art','/delete','/rename'].includes(u.pathname)||req.method!=='POST')return json({error:'Not found'},404);
  const id=await identity(req.headers.get('X-Telegram-Init-Data')||'',env.BOT_TOKEN);
  if(!await allowed(env,id))return json({error:'Forbidden'},403);
  const body=await req.json();if(typeof body.id!=='string'||!/^\d+$/.test(body.id))return json({error:'Invalid ID'},400);
  if(u.pathname==='/delete'){trackFiles.delete(id+':'+body.id);const result=await env.DB.prepare('DELETE FROM tracks WHERE owner=? AND id=?').bind(id,body.id).run();return json({deleted:result.meta.changes>0});}
+ if(u.pathname==='/rename'){
+  const clean=x=>typeof x==='string'?x.replace(/[\s\p{Cc}]+/gu,' ').trim():null,title=clean(body.title),artist=clean(body.artist);
+  if(!title||artist===null||title.length>200||artist.length>200)return json({error:'Invalid name'},400);
+  const result=await env.DB.prepare('UPDATE tracks SET title=?,artist=? WHERE owner=? AND id=?').bind(title,artist,id,body.id).run();
+  return result.meta.changes>0?json({title,artist}):json({error:'Not found'},404);
+ }
  const track=await env.DB.prepare('SELECT file_id,cover_id FROM tracks WHERE owner=? AND id=?').bind(id,body.id).first();
  if(!track||(u.pathname==='/art'&&!track.cover_id))return json({error:'Not found'},404);
  const file=await tg(env.BOT_TOKEN,'getFile',{file_id:u.pathname==='/art'?track.cover_id:track.file_id});
