@@ -224,7 +224,7 @@ async function load(attempt=0){
   if(!selected&&lastId){const t=tracks.find(x=>String(x.id)===lastId);if(t)select(t,false,false);}
  }catch(e){
   if(seq!==librarySeq)return;
-  const retryable=e.name==='AbortError'||e.name==='TypeError'||/HTTP 5\\d\\d/.test(e.message);
+  const retryable=e.name==='AbortError'||e.name==='TypeError'||/HTTP 5\d\d/.test(e.message);
   if(retryable&&attempt<2){status.textContent='Сервер не ответил. Повторяем ('+(attempt+1)+'/2)…';libraryRetryTimer=setTimeout(()=>{if(seq===librarySeq)load(attempt+1);},1000*(attempt+1));}
   else status.textContent='Медиатека не загрузилась. '+explainError(e,'Нажми ↻, чтобы попробовать снова.');
  }finally{
