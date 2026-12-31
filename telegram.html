@@ -275,7 +275,7 @@ el('searchLibrary').addEventListener('input',e=>{query=e.target.value;render();}
 // iOS keeps the keyboard open after a tap outside the field: hide it on a tap, on scrolling and on the Search key.
 {
  const field=el('searchLibrary');let startY=null;
- const outside=e=>document.activeElement===field&&!e.target.closest?.('#searchLibrary,#focusSearch,[data-go="search"]');
+ const outside=e=>document.activeElement===field&&!e.target.closest?.('#searchLibrary,[data-go="search"]');
  document.addEventListener('touchstart',e=>{startY=outside(e)?e.touches[0].clientY:null;},{passive:true});
  document.addEventListener('touchmove',e=>{if(startY!==null&&Math.abs(e.touches[0].clientY-startY)>10){startY=null;field.blur();}},{passive:true});
  // The short delay lets the tapped button get its click before the page moves back down.
@@ -599,7 +599,7 @@ main{max-width:560px}.brand{display:flex;align-items:center;justify-content:spac
 @media(min-width:600px){.player,.bottom-nav{max-width:560px;margin:auto}}
 </style><script>
 (()=>{const list=document.getElementById('list'),tabs=document.getElementById('tabs'),search=document.getElementById('searchLibrary'),status=document.getElementById('status'),main=document.querySelector('main');
-const brand=document.createElement('header');brand.className='brand';brand.innerHTML='<div class="brand-logo"><span class="brand-mark">♫</span><span>VIBE.</span></div><div class="brand-tools"><button id="focusSearch" aria-label="Поиск"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg></button></div>';main.prepend(brand);document.getElementById('focusSearch').onclick=()=>search.focus();
+const brand=document.createElement('header');brand.className='brand';brand.innerHTML='<div class="brand-logo"><span class="brand-mark">♫</span><span>VIBE.</span></div><div class="brand-tools"></div>';main.prepend(brand);
 const heading=document.createElement('h2');heading.className='list-heading';heading.textContent='Все треки';list.before(heading);
 const welcome=document.createElement('section');welcome.className='welcome';welcome.innerHTML='<small>ТВОЯ МУЗЫКА · TELEGRAM</small><h2>Собери свою волну.</h2><p>Перешли песню боту — она появится в твоей библиотеке.</p><button type="button">Открыть бота ↗</button>';welcome.querySelector('button').onclick=()=>window.open('https://t.me/VibeCloudMusicBot','_blank');main.insertBefore(welcome,heading);
 const nav=document.createElement('nav');nav.className='bottom-nav';nav.setAttribute('aria-label','Разделы');nav.innerHTML='<button data-go="all">Главная</button><button data-go="favorites">Любимые</button><button data-go="playlists">Плейлисты</button><button data-go="search" aria-label="Поиск"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg></button>';document.body.append(nav);
@@ -640,7 +640,7 @@ nav.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return
 .art img,.wave-cover img{animation:cover-ready .22s ease-out}.art:has(img){color:transparent}@keyframes cover-ready{from{opacity:0}to{opacity:1}}@media(prefers-reduced-motion:reduce){.art img,.wave-cover img{animation:none}}
 #refresh{transition:opacity .2s}#refresh:active{transform:rotate(30deg)}#refresh:disabled{opacity:.45}
 </style><script>
-// The refresh button sits in the header next to search.
+// The refresh button sits in the header.
 (()=>{const refresh=document.getElementById('refresh');refresh.className='';refresh.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12a8 8 0 1 1-2.6-5.9L20 8.5"/><path d="M20 3.5v5h-5"/></svg>';document.querySelector('.brand-tools').prepend(refresh);})();
 </script><style>
 /* VIBE — decorative equalizer; no audio routing or playback changes */
