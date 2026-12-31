@@ -17,15 +17,16 @@ async function tg(token,method,payload){const r=await fetch('https://api.telegra
 // Bot API refuses to hand bots files above this size, so such a track could never play.
 const MAX_FILE=20*1024*1024;
 // Isolate-local cache only; bounded and short-lived because Telegram file URLs expire.
+// It holds finished values, never promises: if the player skips a song, Cloudflare cancels that request,
+// and a promise it left behind would break every later request in the same isolate.
 const streamMetaCache=new Map();
+function cached(key){const entry=streamMetaCache.get(key);return entry&&entry.until>Date.now()?entry.value:null;}
+function keep(key,value){streamMetaCache.set(key,{value,until:Date.now()+15*60*1000});while(streamMetaCache.size>100)streamMetaCache.delete(streamMetaCache.keys().next().value);return value;}
 async function streamMeta(token,id){
- const key=token+':'+id,now=Date.now();let entry=streamMetaCache.get(key);
- if(entry&&entry.until>now)return entry.promise;
- entry={until:now+15*60*1000};
- entry.promise=tg(token,'getFile',{file_id:id});
- streamMetaCache.set(key,entry);
- try{const file=await entry.promise;if(!file.file_path||file.file_path.split('/').includes('..'))throw Error('file');while(streamMetaCache.size>100)streamMetaCache.delete(streamMetaCache.keys().next().value);return file;}
- catch(e){if(streamMetaCache.get(key)===entry)streamMetaCache.delete(key);throw e;}
+ const key=token+':'+id,known=cached(key);if(known)return known;
+ const file=await tg(token,'getFile',{file_id:id});
+ if(!file.file_path||file.file_path.split('/').includes('..'))throw Error('file');
+ return keep(key,file);
 }
 function audioMime(bytes){
  const t=(a,b)=>String.fromCharCode(...bytes.slice(a,b));
@@ -41,24 +42,22 @@ function audioMime(bytes){
 function mimeFromPath(path){const ext=path.split('?')[0].split('.').pop().toLowerCase();return ({mp3:'audio/mpeg',m4a:'audio/mp4',mp4:'audio/mp4',aac:'audio/aac',ogg:'audio/ogg',oga:'audio/ogg',opus:'audio/ogg',flac:'audio/flac',wav:'audio/wav',webm:'audio/webm'})[ext]||null;}
 async function streamMime(token,file){
  const byPath=mimeFromPath(file.file_path);if(byPath)return byPath;
- const key=token+':mime:'+file.file_path,now=Date.now();let entry=streamMetaCache.get(key);if(entry&&entry.until>now)return entry.promise;
- entry={until:now+15*60*1000};entry.promise=(async()=>{
-  const up=await fetch('https://api.telegram.org/file/bot'+token+'/'+file.file_path,{headers:{Range:'bytes=0-63'}});
-  if(!up.ok||!up.body)throw Error('Audio probe unavailable');
-  const reader=up.body.getReader();const bytes=new Uint8Array(64);let used=0;
-  try{while(used<64){const part=await reader.read();if(part.done)break;const n=Math.min(part.value.length,64-used);bytes.set(part.value.subarray(0,n),used);used+=n;}}finally{await reader.cancel();}
-  const mime=audioMime(bytes.subarray(0,used));if(!mime)throw Error('Unsupported or unknown audio format');return mime;
- })();streamMetaCache.set(key,entry);try{return await entry.promise;}catch(e){if(streamMetaCache.get(key)===entry)streamMetaCache.delete(key);throw e;}
+ const key=token+':mime:'+file.file_path,known=cached(key);if(known)return known;
+ const up=await fetch('https://api.telegram.org/file/bot'+token+'/'+file.file_path,{headers:{Range:'bytes=0-63'}});
+ if(!up.ok||!up.body)throw Error('Audio probe unavailable');
+ const reader=up.body.getReader();const bytes=new Uint8Array(64);let used=0;
+ try{while(used<64){const part=await reader.read();if(part.done)break;const n=Math.min(part.value.length,64-used);bytes.set(part.value.subarray(0,n),used);used+=n;}}finally{await reader.cancel();}
+ const mime=audioMime(bytes.subarray(0,used));if(!mime)throw Error('Unsupported or unknown audio format');
+ return keep(key,mime);
 }
-let initialized;
-// Schema check runs once per isolate, not on every request.
+let schemaReady=false;
+// Schema check runs once per isolate, not on every request. Only the result is remembered (see streamMetaCache).
 async function setup(db){
- if(!initialized)initialized=(async()=>{
-  await db.exec("CREATE TABLE IF NOT EXISTS tracks (owner TEXT NOT NULL, id TEXT NOT NULL, file_id TEXT NOT NULL, title TEXT NOT NULL, artist TEXT NOT NULL, PRIMARY KEY(owner,id));");
-  const hasCover=async()=>(await db.prepare('PRAGMA table_info(tracks)').all()).results.some(c=>c.name==='cover_id');
-  if(!await hasCover()){try{await db.exec('ALTER TABLE tracks ADD COLUMN cover_id TEXT');}catch(e){if(!await hasCover())throw e;}}
- })().catch(e=>{initialized=null;throw e;});
- await initialized;
+ if(schemaReady)return;
+ await db.exec("CREATE TABLE IF NOT EXISTS tracks (owner TEXT NOT NULL, id TEXT NOT NULL, file_id TEXT NOT NULL, title TEXT NOT NULL, artist TEXT NOT NULL, PRIMARY KEY(owner,id));");
+ const hasCover=async()=>(await db.prepare('PRAGMA table_info(tracks)').all()).results.some(c=>c.name==='cover_id');
+ if(!await hasCover()){try{await db.exec('ALTER TABLE tracks ADD COLUMN cover_id TEXT');}catch(e){if(!await hasCover())throw e;}}
+ schemaReady=true;
 }
 // Remember which Telegram file a track uses, so playback skips a database read per range.
 const trackFiles=new Map();
@@ -76,7 +75,8 @@ export default {async fetch(req,env,ctx){
  let result;try{result=await read();}catch(e){await setup(env.DB);result=await read();}
  return json({tracks:result.results});
  }
- await setup(env.DB);
+ // Playback does not wait for the schema check: every deploy calls /setup, and new songs come through /webhook.
+ if(['/setup','/webhook'].includes(u.pathname))await setup(env.DB);
  if(u.pathname==='/setup'&&req.method==='POST'){
  if(req.headers.get('X-Setup-Secret')!==env.WEBHOOK_SECRET)return json({error:'Forbidden'},403);
  await tg(env.BOT_TOKEN,'setWebhook',{url:u.origin+'/webhook',secret_token:env.WEBHOOK_SECRET,allowed_updates:['message']});return json({ok:true});
