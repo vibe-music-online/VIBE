@@ -495,10 +495,35 @@ slideSeek(document.querySelector('.player'),'.quick,.controls',()=>true);
 // after a restart does not count until it sounds: the screen then offers the wave.
 let sounded=false;audio.addEventListener('playing',()=>{if(!sounded){sounded=true;drawWave();}});
 function inWave(){return !!selected&&(queueView==='wave'||sounded);}
+// The colours keep their place and only change their pace: a new CSS duration would make them jump.
+const blob=document.querySelector('.mw-blob'),blobPaces=[2.9,2.8,2.3,2.6,5.5];
+function paceBlob(){const on=document.body.classList.contains('song-on');[...blob.children].forEach((n,i)=>{for(const a of n.getAnimations?.()||[])a.updatePlaybackRate(on?blobPaces[i]:1);});}
+blob.addEventListener('animationstart',paceBlob);
+// Switching between the wave, liked songs and other sections: the old title leaves upwards, the new one follows it,
+// the colours swell and the buttons below move to their new places.
+let waveMode=null,waveSong=null;
+function clearGhosts(){for(const n of document.querySelectorAll('.mw-ghost'))n.remove();}
+function moveWave(title,mode,change){
+ const h=el('mwTitle'),song=mode===null?null:selected?.id,live=waveSong!==null&&view==='home'&&!document.body.classList.contains('vibe-full-active')&&!matchMedia('(prefers-reduced-motion: reduce)').matches;
+ const newTitle=h.textContent!==title,newMode=waveMode!==mode,newSong=waveSong!==(song??''),pills=[...el('mwMore').children],was=pills.map(b=>b.hidden?null:b.offsetLeft);
+ if(live&&newTitle){
+  clearGhosts();const old=h.cloneNode(true);old.removeAttribute('id');old.className='mw-ghost';old.setAttribute('aria-hidden','true');old.style.top=h.offsetTop+'px';h.after(old);
+  const gone=motion(old,[{opacity:1,transform:'none'},{opacity:0,transform:'translateY(-34px) scale(.9)'}],260);old.style.opacity='0';if(gone)gone.onfinish=gone.oncancel=()=>old.remove();else old.remove();
+ }
+ if(newTitle)h.textContent=title;change();waveMode=mode;waveSong=song??'';if(!live)return;
+ if(newTitle)motion(h,[{opacity:0,transform:'translateY(38px) scale(.9)'},{opacity:1,transform:'none'}],420,60);
+ if(newSong)motion(el('mwSong'),[{opacity:0,transform:'translateY(10px)'},{opacity:1,transform:'none'}],320,60);
+ if(!newMode)return;
+ const at='translate(-50%,-50%)';motion(blob,[{transform:at},{transform:at+' scale(1.2)',offset:.35},{transform:at}],800);
+ motion(el('mwPlay'),[{transform:'none'},{transform:'scale(1.1)',offset:.35},{transform:'none'}],480);
+ pills.forEach((b,i)=>{if(b.hidden)return;if(was[i]===null)motion(b,[{opacity:0,transform:'translateY(12px) scale(.8)'},{opacity:1,transform:'none'}],380,120);else if(was[i]!==b.offsetLeft)motion(b,[{transform:'translateX('+(was[i]-b.offsetLeft)+'px)'},{transform:'none'}],380);});
+}
 function drawWave(){
  const own=inWave(),on=own&&!audio.paused,other=own&&queueView!=='wave',liked=own&&isLiked(selected.id),b=el('mwPlay'),like=el('mwLike');
- document.body.classList.toggle('wave-on',waveOn());document.body.classList.toggle('song-on',on);
- el('mwTitle').textContent=!other?'Моя волна':on?'Играет':'На паузе';el('mwWave').hidden=!other;el('mwLiked').hidden=own&&queueView==='favorites'||!tracks.some(t=>isLiked(t.id));document.body.classList.toggle('no-song',!selected);
+ document.body.classList.toggle('wave-on',waveOn());if(document.body.classList.contains('song-on')!==on){document.body.classList.toggle('song-on',on);paceBlob();}
+ // A song that is still loading has no position yet: it is about to play, not paused.
+ moveWave(!other?'Моя волна':on||!audio.currentTime&&!playbackFailed?'Играет':'На паузе',own?queueView:null,()=>{el('mwWave').hidden=!other;el('mwLiked').hidden=own&&queueView==='favorites'||!tracks.some(t=>isLiked(t.id));});
+ document.body.classList.toggle('no-song',!selected);
  b.innerHTML=on?pauseIcon:playIcon;b.setAttribute('aria-label',on?'Пауза':other?'Продолжить':'Включить мою волну');b.disabled=!tracks.length;
  el('mwPrev').disabled=el('mwNext').disabled=!own;
  if(!slide?.on)el('mwSong').textContent=own?(selected.artist?selected.artist+' — ':'')+(selected.title||'Без названия'):tracks.length?'В волне '+songsWord(tracks.length):'Перешли песню боту, и волна оживёт';
@@ -538,7 +563,7 @@ const bigHeart='<svg viewBox="-10 -3 130 130" aria-hidden="true"><defs><linearGr
 // made when the inner page opens (keepUnder) and brought up to date when it is about to be seen (showUnder).
 const page=document.querySelector('main');let under=null,gliding=false;
 function keepUnder(){
- endTabs();under=null;if(drawnAs!==drawnKey())return;
+ clearGhosts(); endTabs();under=null;if(drawnAs!==drawnKey())return;
  const box=page.getBoundingClientRect(),copy=page.cloneNode(true),hold=node('div','page-under');
  [...page.children].forEach((n,i)=>copy.children[i].style.setProperty('display',getComputedStyle(n).display,'important'));
  // These looks depend on the current section, and the copy has to keep its own.
@@ -1766,11 +1791,11 @@ body[data-view="home"] .mywave{display:flex}body[data-view="home"] .library-tool
 .mw-blob i:nth-child(3){background:radial-gradient(ellipse 29% 23% at 35% 69%,#23c4ffd9,#23c4ff00);animation-duration:21s}
 .mw-blob i:nth-child(4){background:radial-gradient(ellipse 34% 37% at 53% 48%,color-mix(in srgb,var(--mw) 78%,#fff) 0,var(--mw) 52%,transparent 100%);animation-duration:18s}
 .mw-blob i:nth-child(5){background:radial-gradient(ellipse 21% 28% at 43% 47%,color-mix(in srgb,var(--mw) 62%,#ff9df0),transparent);animation:mw-beat 5s ease-in-out infinite alternate}
-.song-on .mw-blob i{animation-duration:9s}.song-on .mw-blob i:nth-child(2){animation-duration:12s}.song-on .mw-blob i:nth-child(4){animation-duration:7s}.song-on .mw-blob i:nth-child(5){animation-duration:.9s}
+.mywave .mw-ghost{position:absolute;left:0;right:0;margin:0;pointer-events:none}
 .vibe-full-active .mw-blob i{animation-play-state:paused}
 @keyframes mw-turn{0%{transform:rotate(0) scale(1)}33%{transform:rotate(120deg) scale(1.1,.96)}66%{transform:rotate(240deg) scale(.95,1.08)}100%{transform:rotate(360deg) scale(1)}}
 @keyframes mw-beat{from{transform:scale(.9)}to{transform:scale(1.12)}}
-@media(prefers-reduced-motion:reduce){.mw-blob i,.song-on .mw-blob i{animation:none!important}body{transition:none}}
+@media(prefers-reduced-motion:reduce){.mw-blob i{animation:none!important}body{transition:none}}
 .mywave h1{position:relative;margin:0 0 30px;font-size:clamp(44px,15.6vw,78px);line-height:1;font-weight:900;letter-spacing:-.055em;white-space:nowrap;color:#fff;text-shadow:0 2px 26px #0005}
 .mw-controls{position:relative;display:flex;align-items:center;gap:22px;margin-bottom:26px}
 .mw-controls button{display:grid;place-items:center;width:52px;height:52px;padding:0;border:0;border-radius:50%;background:#0000003d;color:#fff;transition:transform .16s ease}.mw-controls button:active{transform:scale(.93)}.mw-controls button:disabled{opacity:.35}.mw-controls svg{width:22px;height:22px}
