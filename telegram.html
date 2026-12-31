@@ -24,7 +24,7 @@ showFull(false);el('openFull').addEventListener('click',()=>showFull(true));el('
 let tracks=[],selected=null,objectUrl=null,coverUrl=null,controller=null,serial=0,shuffle=false,repeat=0,history=[];const covers=new Map();const lastKey='vibe-last:'+String(tg?.initDataUnsafe?.user?.id||'local');let lastId=null;try{lastId=localStorage.getItem(lastKey);}catch(e){}
 const key='vibe-library-v1:'+String(tg?.initDataUnsafe?.user?.id||'local');
 let saved={favorites:[],playlists:{}};try{const p=JSON.parse(localStorage.getItem(key)||'null');if(p&&Array.isArray(p.favorites)&&p.playlists&&typeof p.playlists==='object')saved=p;}catch(e){}
-let view='all',query='';function persist(){try{localStorage.setItem(key,JSON.stringify(saved));}catch(e){status.textContent='Не удалось сохранить изменения на этом устройстве.';}}
+let view='all',query='';function persist(){saved.updated=Math.max(Date.now(),(saved.updated||0)+1);scheduleCloud();try{localStorage.setItem(key,JSON.stringify(saved));}catch(e){status.textContent='Не удалось сохранить изменения на этом устройстве.';}}
 function isLiked(id){return saved.favorites.includes(String(id));}
 function toggleLike(id){id=String(id);saved.favorites=isLiked(id)?saved.favorites.filter(x=>x!==id):[...saved.favorites,id];persist();render();}
 function playlistIds(){return saved.playlists[view.slice(3)]||[];}
@@ -33,6 +33,61 @@ function makePlaylist(){const name=prompt('Название плейлиста:'
 function addPlaylist(t){const names=Object.keys(saved.playlists);if(!names.length){makePlaylist();}const choices=Object.keys(saved.playlists);if(!choices.length)return;const answer=prompt('Добавить в плейлист (введи название):\n'+choices.join('\n'));if(answer==null)return;const name=choices.find(x=>x===answer.trim());if(!name){alert('Плейлист не найден');return;}const id=String(t.id);if(!saved.playlists[name].includes(id))saved.playlists[name].push(id);persist();render();}
 function trackInfo(t){alert((t.title||'Без названия')+'\n'+(t.artist||'Telegram')+'\nИсточник: Telegram');}
 async function removeTrack(t){if(!confirm('Удалить «'+t.title+'» из библиотеки VIBE? Сообщение в Telegram останется.'))return;try{const data=await(await request('/delete',{id:String(t.id)})).json();if(!data.deleted)throw Error('Не найдено');audioCache.delete(String(t.id));if(selected?.id===t.id)prefetchController?.abort();tracks=tracks.filter(x=>x.id!==t.id);saved.favorites=saved.favorites.filter(x=>x!==String(t.id));for(const ids of Object.values(saved.playlists)){const i=ids.indexOf(String(t.id));if(i>=0)ids.splice(i,1);}persist();if(selected?.id===t.id){serial++;controller?.abort();audio.pause();audio.removeAttribute('src');audio.load();if(objectUrl)URL.revokeObjectURL(objectUrl);objectUrl=null;selected=null;current.textContent='Выбери песню';artist.textContent='VIBE · Telegram';el('fullTitle').textContent=current.textContent;el('fullArtist').textContent=artist.textContent;paint(el('miniArt'),null);paint(el('fullArt'),null);}render();status.textContent='Удалено из VIBE.';}catch(e){alert('Не удалось удалить. Серверное обновление может быть ещё не развёрнуто.');}}
+// Favourites and playlists live on the phone; a copy goes to Telegram CloudStorage.
+// saved.updated = last local change, saved.synced = cloud revision this phone last matched.
+const cloud=init&&tg?.CloudStorage&&(!tg.isVersionAtLeast||tg.isVersionAtLeast('6.9'))?tg.CloudStorage:null;
+const cloudNote=document.createElement('p');cloudNote.id='cloudNote';cloudNote.style.cssText='font-size:13px;opacity:.75;margin:4px 0 10px';cloudNote.hidden=true;status.after(cloudNote);
+let cloudTimer=null,cloudBusy=false,cloudAgain=false,cloudChecked=0;
+function noteCloud(text){cloudNote.textContent=text;cloudNote.hidden=!text;}
+function cloudCall(method,...args){return new Promise((resolve,reject)=>{const timer=setTimeout(()=>reject(Error('нет ответа')),10000);try{cloud[method](...args,(error,value)=>{clearTimeout(timer);error?reject(Error(String(error))):resolve(value);});}catch(e){clearTimeout(timer);reject(e);}});}
+function cleanSaved(x){
+ const ids=a=>Array.isArray(a)?[...new Set(a.map(String))]:[],playlists={};
+ for(const [name,list] of Object.entries(x?.playlists||{}))Object.defineProperty(playlists,name,{value:ids(list),enumerable:true,writable:true,configurable:true});
+ return {favorites:ids(x?.favorites),playlists};
+}
+function mergeSaved(a,b){
+ const out=cleanSaved(a),other=cleanSaved(b);out.favorites=[...new Set([...out.favorites,...other.favorites])];
+ for(const [name,list] of Object.entries(other.playlists))Object.defineProperty(out.playlists,name,{value:[...new Set([...(Object.hasOwn(out.playlists,name)?out.playlists[name]:[]),...list])],enumerable:true,writable:true,configurable:true});
+ return out;
+}
+const isEmptySaved=x=>!x.favorites.length&&!Object.keys(x.playlists).length;
+// Values are limited to 4096 characters, so the copy is split. Parts go to the unused slot and
+// the meta record is switched last: an interrupted save leaves the previous copy readable.
+async function readCloud(){
+ const raw=await cloudCall('getItem','vibe_lib_meta');if(!raw)return null;
+ const meta=JSON.parse(raw),keys=Array.from({length:meta.parts},(_,i)=>'vibe_lib_'+meta.slot+'_'+i);
+ const values=await cloudCall('getItems',keys),text=keys.map(k=>values[k]||'').join('');
+ if(text.length!==meta.length)return {rev:meta.rev,slot:meta.slot,data:null};
+ return {rev:meta.rev,slot:meta.slot,data:cleanSaved(JSON.parse(text))};
+}
+async function writeCloud(data,rev,oldSlot){
+ const slot=oldSlot==='a'?'b':'a',text=JSON.stringify(data),parts=text.match(/[\s\S]{1,2000}/g);
+ for(let i=0;i<parts.length;i++)await cloudCall('setItem','vibe_lib_'+slot+'_'+i,parts[i]);
+ await cloudCall('setItem','vibe_lib_meta',JSON.stringify({rev,slot,parts:parts.length,length:text.length}));
+}
+function keepSaved(next){saved=next;try{localStorage.setItem(key,JSON.stringify(saved));}catch(e){}}
+function adoptSaved(data,updated,synced){keepSaved({...data,updated,synced});if(view.startsWith('pl:')&&!Object.hasOwn(saved.playlists,view.slice(3)))view='all';if(tracks.length)render();}
+async function syncCloud(){
+ if(!cloud)return;if(cloudBusy){cloudAgain=true;return;}
+ cloudBusy=true;cloudChecked=Date.now();
+ try{
+  const remote=await readCloud(),changed=saved.updated!==saved.synced||!saved.synced;let restored=false;
+  if(remote?.data&&remote.rev!==saved.synced){
+   if(isEmptySaved(saved)&&!saved.synced||!changed){adoptSaved(remote.data,remote.rev,remote.rev);restored=true;}
+   else adoptSaved(mergeSaved(remote.data,saved),Math.max(Date.now(),remote.rev+1),remote.rev);
+  }
+  if(saved.updated!==saved.synced||!remote?.data){
+   if(isEmptySaved(saved)&&!remote)return;
+   const rev=saved.updated||Date.now(),data=cleanSaved(saved);
+   if(!saved.updated)saved.updated=rev;
+   await writeCloud(data,rev,remote?.slot);saved.synced=rev;keepSaved(saved);
+  }
+  noteCloud(restored?'☁️ Избранное загружено из облака':'☁️ Избранное сохранено в облаке');
+ }catch(e){console.debug('[VIBE cloud]',e);noteCloud('☁️ Копия в облаке не обновилась. На телефоне всё сохранено.');}
+ finally{cloudBusy=false;if(cloudAgain){cloudAgain=false;scheduleCloud();}}
+}
+function scheduleCloud(){if(!cloud)return;clearTimeout(cloudTimer);cloudTimer=setTimeout(syncCloud,800);}
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'?Date.now()-cloudChecked>60000:cloudTimer&&saved.updated!==saved.synced){clearTimeout(cloudTimer);syncCloud();}});
 // VIBE: bounded in-memory audio cache and four upcoming tracks, warmed sequentially.
 const audioCache=new Map(),audioPending=new Map();let prefetchTimer=null,prefetchController=null;
 const diskName='vibe-audio-v1-'+String(tg?.initDataUnsafe?.user?.id||'local');
@@ -476,7 +531,7 @@ if('mediaSession' in navigator){
  audio.addEventListener('timeupdate',()=>{if(nativePendingSeek?.track===serial&&!audio.seeking&&Math.abs(audio.currentTime-nativePendingSeek.value)<0.5)nativeFinishSeek('timeupdate confirmed');else nativePosition();});document.addEventListener('visibilitychange',()=>{nativeLog('visibility '+document.visibilityState+' position='+audio.currentTime+' duration='+audio.duration+' paused='+audio.paused);});
  nativePosition(true);
 }
-buttons();load();clearTimeout(startupWatch);
+buttons();load();syncCloud();clearTimeout(startupWatch);
 })();
 </script><style>
 /* VIBE compact library */
