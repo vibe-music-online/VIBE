@@ -464,6 +464,35 @@ function warmNext(){
  },3000);
 }
 audio.addEventListener('playing',warmNext);window.addEventListener('pagehide',stopPrefetch);
+// A stream needs several slow round trips before the first sound, a saved file needs none. So every song
+// is saved on the phone once, one at a time. Switching songs does not interrupt it, unlike warmNext().
+let saving=false;const saveTries=new Map();
+async function saveLibrary(){
+ if(saving||!init)return;saving=true;
+ const pause=ms=>new Promise(done=>setTimeout(done,ms));
+ try{
+  for(;;){
+   const c=await diskCache();if(!c)return;
+   const have=new Set((await c.keys()).map(r=>r.url));if(have.size>=diskSongs)return;
+   const t=[selected,...ordered()].find(t=>t&&!have.has(diskKey(t.id))&&(saveTries.get(t.id)||0)<2);if(!t)return;
+   // A song that is starting right now goes first.
+   while(!audio.paused&&audio.readyState<3)await pause(300);
+   const key=String(t.id),inMemory=audioCache.has(key),ctl=new AbortController(),timer=setTimeout(()=>ctl.abort(),90000);
+   try{
+    await writeDisk(key,await getAudio(key,ctl.signal,false,true));
+    // No room on the phone: stop, or the same songs would be downloaded again and again.
+    if(!await c.match(diskKey(key))){nativeLog('save: no room on the phone');return;}
+    if(!inMemory&&String(selected?.id)!==key)audioCache.delete(key);
+   }catch(e){
+    // warmNext() may own the download and drop it on a switch: that is not a failure of the song.
+    if(e.name!=='AbortError'||ctl.signal.aborted){saveTries.set(t.id,(saveTries.get(t.id)||0)+1);nativeLog('save '+key+': '+e.message);if(!/^HTTP 4/.test(e.message))return;}
+    await pause(1000);
+   }finally{clearTimeout(timer);}
+  }
+ }catch(e){nativeLog('save: '+e.message);}
+ finally{saving=false;}
+}
+audio.addEventListener('playing',()=>setTimeout(saveLibrary,3000));
 async function request(path,data,signal,fresh=false){
  const r=await fetch(api+path,{cache:fresh?'no-store':'default',method:'POST',headers:{'Content-Type':'application/json','X-Telegram-Init-Data':init},body:JSON.stringify(data),signal});
  if(!r.ok)throw Error('HTTP '+r.status);return r;
@@ -520,6 +549,7 @@ async function load(attempt=0){
   const first=tracks.find(t=>String(t.id)===lastId)||tracks[0];
   for(const t of new Set([first,...tracks.slice(0,3)]))if(t)getStreamTicket(t.id).catch(()=>{});
   if(changed){showTracks();if(selected)retryArt(selected);}else status.textContent='';
+  setTimeout(saveLibrary,3000);
  }catch(e){
   if(seq!==librarySeq)return;
   const retryable=e.name==='AbortError'||e.name==='TypeError'||/HTTP 5\d\d/.test(e.message);
