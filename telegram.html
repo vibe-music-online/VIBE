@@ -350,7 +350,7 @@ function drawSection(){
  put('▶\uFE0E Слушать',null,()=>playSection(false)).disabled=!songs.length;put('Перемешать',plIcons.mix,()=>playSection(true)).disabled=!songs.length;
  if(view.startsWith('ar:')){
   const hero=node('section','pl-hero'),back=node('button','pl-back');back.type='button';back.innerHTML=plIcons.back;back.setAttribute('aria-label','На главную');back.onclick=closeArtist;
-  hero.append(back,artistArt(name),node('h2','',name),node('small','',songsWord(songs.length)),bar);list.append(hero);return;
+  hero.append(back,artistArt(name),node('h2','',name),node('small','',[songsWord(songs.length),soundText(artistTime(name))].filter(Boolean).join(' · ')),bar);list.append(hero);return;
  }
  put('Добавить песни',plIcons.plus,()=>pickSongs(name));put('Изменить плейлист',plIcons.edit,()=>editPlaylist(name));
  const hero=node('section','pl-hero'),back=node('button','pl-back'),about=playlistInfo(name).about;back.type='button';back.innerHTML=plIcons.back;back.setAttribute('aria-label','Все плейлисты');back.onclick=closePlaylist;
@@ -361,6 +361,29 @@ const heardKey='vibe-heard:'+String(tg?.initDataUnsafe?.user?.id||'local');
 let heard={recent:[],plays:{}};try{const h=JSON.parse(localStorage.getItem(heardKey)||'null');if(Array.isArray(h?.recent)&&h.plays&&typeof h.plays==='object')heard=h;}catch(e){}
 const artistKey=n=>n.trim().toLocaleLowerCase();
 function artistNames(t){return String(t.artist||'').split(/\s*[,;](?!\s*the creator)\s*|\s+(?:feat|ft)\.?\s+/i).map(n=>n.trim()).filter(n=>n&&!/^(telegram|unknown( artist)?|неизвестный исполнитель|<unknown>)$/i.test(n));}
+if(!heard.time||typeof heard.time!=='object')heard.time={};
+function keepHeard(){try{localStorage.setItem(heardKey,JSON.stringify(heard));}catch(e){}}
+// Seconds of sound of every song. Pauses and jumps do not count. With the screen locked the events may come
+// rarely, so a step is checked against the clock and not against a fixed limit.
+let soundId=null,soundAt=0,soundClock=0,soundNew=0;
+function countSound(){
+ const at=audio.currentTime,clock=performance.now(),id=selected?String(selected.id):null,d=at-soundAt;
+ if(id&&id===soundId&&d>0&&d<=(clock-soundClock)/1000+1){heard.time[id]=(heard.time[id]||0)+d;soundNew+=d;}
+ soundId=id;soundAt=at;soundClock=clock;
+}
+function saveSound(){if(soundNew<=0)return;soundNew=0;for(const k in heard.time)heard.time[k]=Math.round(heard.time[k]*10)/10;keepHeard();showSound();}
+audio.addEventListener('timeupdate',()=>{if(audio.seeking)return;countSound();if(soundNew>=10)saveSound();});
+for(const ev of ['pause','ended'])audio.addEventListener(ev,()=>{if(!audio.seeking)countSound();saveSound();});
+for(const ev of ['seeking','seeked','emptied'])audio.addEventListener(ev,()=>{soundId=null;});
+audio.addEventListener('emptied',saveSound);
+addEventListener('pagehide',saveSound);document.addEventListener('visibilitychange',()=>{if(document.hidden)saveSound();});
+function soundText(seconds){const m=Math.floor(seconds/60),h=Math.floor(m/60);return m<1?'':h<1?m+' мин':h+' ч'+(m%60&&h<100?' '+m%60+' мин':'');}
+function timesWord(n){const a=n%10,b=n%100;return n+' '+(a>1&&a<5&&(b<12||b>14)?'раза':'раз');}
+function artistTime(name){return viewTracks('ar:'+name,tracks).reduce((n,t)=>n+(heard.time[t.id]||0),0);}
+// Time under favourite artists. It was not counted at first, so until a minute is collected the number of plays is shown.
+function showSound(){
+ for(const [k,b] of shelves.artists?.nodes||[]){const a=b.artist,line=b.querySelector('small'),text=soundText(artistTime(a.name))||timesWord(topArtists().find(x=>x.key===k)?.plays||a.plays);if(line.textContent!==text)line.textContent=text;b.setAttribute('aria-label','Исполнитель '+a.name+', слушали '+text);}
+}
 // A song counts as heard after 10 seconds (or half of a very short one); jumps along the song do not count.
 let heardSerial=0,heardDone=0,heardTime=0,heardAt=0;
 audio.addEventListener('timeupdate',()=>{
@@ -371,8 +394,8 @@ audio.addEventListener('timeupdate',()=>{
  if(heardTime<Math.min(10,(audio.duration||20)/2))return;
  heardDone=serial;const id=String(selected.id),known=new Set(tracks.map(t=>String(t.id)));
  heard.recent=[id,...heard.recent.filter(x=>x!==id&&known.has(x))].slice(0,20);
- heard.plays[id]=(heard.plays[id]||0)+1;for(const k of Object.keys(heard.plays))if(!known.has(k))delete heard.plays[k];
- try{localStorage.setItem(heardKey,JSON.stringify(heard));}catch(e){}
+ heard.plays[id]=(heard.plays[id]||0)+1;for(const k of Object.keys(heard.plays))if(!known.has(k))delete heard.plays[k];for(const k of Object.keys(heard.time))if(!known.has(k))delete heard.time[k];
+ keepHeard();
  drawHome();
 });
 // Favourite artists are the ones played often: at least oftenPlays times in all. Likes only settle a tie.
@@ -440,7 +463,8 @@ function drawHome(force){
  const home=el('home');home.hidden=view!=='home'||!tracks.length;if(home.hidden&&force!==true)return;
  const byId=new Map(tracks.map(t=>[String(t.id),t]));
  drawShelf('recent','Недавно слушали',heard.recent.map(id=>byId.get(id)).filter(Boolean).map(t=>[JSON.stringify([t.id,t.title,t.artist,t.cover]),t]),songTile);
- drawShelf('artists','Любимые исполнители',topArtists().map(a=>[a.key,a]),a=>{const art=artistArt(a.name),b=shelfTile(art,a.name,'','Исполнитель '+a.name);b.onclick=()=>openArtist(a.name,art);return b;});
+ drawShelf('artists','Любимые исполнители',topArtists().map(a=>[a.key,a]),a=>{const art=artistArt(a.name),b=shelfTile(art,a.name,' ','Исполнитель '+a.name);b.artist=a;b.onclick=()=>openArtist(a.name,art);return b;});
+ showSound();
 }
 const heartLine=lineIcon('M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1.1-1.1a5.5 5.5 0 0 0-7.8 7.8L12 21l8.8-8.6a5.5 5.5 0 0 0 0-7.8z'),heartFull=heartLine.replace('fill="none"','fill="currentColor"');
 const solid=d=>'<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="'+d+'"/></svg>',playIcon=solid('M7.5 4.6v14.8c0 .8.9 1.3 1.5.8l10.6-7.4a1 1 0 0 0 0-1.6L9 3.8c-.6-.5-1.5 0-1.5.8z'),pauseIcon=solid('M7 4h3.2v16H7zM13.8 4H17v16h-3.2z');
@@ -1771,7 +1795,7 @@ body[data-playlist="true"] .list-heading{display:none}
 .shelf-tile{flex:none;display:flex;flex-direction:column;width:132px;padding:0;border:0;background:transparent;text-align:left;transition:transform .16s ease}.shelf-tile:active{transform:scale(.97)}
 .shelf-tile .pl-art{width:132px;border-radius:18px;margin-bottom:8px;font-size:34px}.shelf-tile .pl-art.round,.pl-hero .pl-art.round{border-radius:50%}
 .shelf-tile strong,.shelf-tile small{display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.shelf-tile strong{font-size:14px;font-weight:600}.shelf-tile small{margin-top:2px;font-size:12px;color:#85858e}
-.shelf-tile:has(.round) strong{width:100%;text-align:center}
+.shelf-tile:has(.round) :is(strong,small){width:100%;text-align:center}
 .menu.closing{pointer-events:none}.menu button{transition:background .15s ease}.menu button:active{background:#ffffff14}.more{transition:background .2s ease,color .2s ease}.more[aria-expanded=true]{background:#172d47;color:#55a9ff}
 .track.queued .meta small::before{content:'Далее · ';color:#55a9ff}
 #vibeToast{position:fixed;left:50%;bottom:calc(180px + env(safe-area-inset-bottom,0px));z-index:21000;box-sizing:border-box;width:max-content;max-width:calc(100% - 48px);padding:11px 18px;border-radius:20px;background:#26282f;border:1px solid #ffffff20;color:#f2f4f8;font-size:14px;text-align:center;overflow-wrap:anywhere;box-shadow:0 10px 34px #000a;pointer-events:none;opacity:0;transform:translate(-50%,10px);transition:opacity .22s ease,transform .22s ease}
