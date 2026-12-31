@@ -400,6 +400,32 @@ function toggleWave(){
 el('mwPrev').innerHTML=solid('M5 5h2v14H5zM19 5v14L8 12z');el('mwNext').innerHTML=solid('M17 5h2v14h-2zM5 5l11 7-11 7z');
 el('mwPrev').onclick=()=>step(-1);el('mwNext').onclick=()=>step(1);
 el('mwPlay').onclick=toggleWave;el('mwLike').onclick=()=>{if(selected)toggleLike(selected.id);};
+// Sliding along the song line of the wave seeks. It moves from the current place, so a plain tap changes nothing.
+let waveSeek=null;
+{
+ const line=el('mwNow'),time=v=>Math.floor(v/60)+':'+String(Math.floor(v%60)).padStart(2,'0');
+ const stop=()=>{waveSeek=null;line.classList.remove('seeking');drawWave();};
+ line.addEventListener('pointerdown',e=>{
+  if(waveSeek||!e.isPrimary||e.button||!inWave()||e.target.closest('.mw-like')||!(audio.duration>0&&Number.isFinite(audio.duration)))return;
+  waveSeek={pointer:e.pointerId,x:e.clientX,y:e.clientY,id:selected.id,on:false,to:0};
+ });
+ addEventListener('pointermove',e=>{
+  const g=waveSeek;if(!g||e.pointerId!==g.pointer)return;
+  const all=audio.duration;if(selected?.id!==g.id||!(all>0&&Number.isFinite(all))){stop();return;}
+  if(!g.on){
+   const dx=Math.abs(e.clientX-g.x),dy=Math.abs(e.clientY-g.y);if(dy>10&&dy>dx){waveSeek=null;return;}if(dx<7)return;
+   g.on=true;g.x=e.clientX;g.from=audio.currentTime;line.classList.add('seeking');try{line.setPointerCapture(g.pointer);tg?.HapticFeedback?.selectionChanged();}catch(e){}
+  }
+  g.to=Math.max(0,Math.min(all,g.from+(e.clientX-g.x)/line.offsetWidth*all));
+  line.style.setProperty('--at',String(g.to/all));el('mwSong').textContent=time(g.to)+' / '+time(all);
+ });
+ addEventListener('pointerup',e=>{
+  const g=waveSeek;if(!g||e.pointerId!==g.pointer)return;
+  if(g.on&&selected?.id===g.id&&audio.duration>0)try{audio.currentTime=Math.min(g.to,Math.max(0,audio.duration-.5));}catch(e){}
+  stop();
+ });
+ addEventListener('pointercancel',e=>{if(waveSeek?.pointer===e.pointerId)stop();});
+}
 // A song started from another section stays in the mini player; the wave screen then offers to start the wave.
 function inWave(){return !!selected&&queueView==='wave';}
 function drawWave(){
@@ -407,11 +433,11 @@ function drawWave(){
  document.body.classList.toggle('wave-on',on);document.body.classList.toggle('no-song',!selected);
  b.innerHTML=on?pauseIcon:playIcon;b.setAttribute('aria-label',on?'Пауза':'Включить мою волну');b.disabled=!tracks.length;
  el('mwPrev').disabled=el('mwNext').disabled=!own;
- el('mwSong').textContent=own?(selected.artist?selected.artist+' — ':'')+(selected.title||'Без названия'):tracks.length?'В волне '+songsWord(tracks.length):'Перешли песню боту, и волна оживёт';
+ if(!waveSeek?.on)el('mwSong').textContent=own?(selected.artist?selected.artist+' — ':'')+(selected.title||'Без названия'):tracks.length?'В волне '+songsWord(tracks.length):'Перешли песню боту, и волна оживёт';
  like.hidden=!own;waveFill();like.innerHTML=liked?heartFull:heartLine;like.classList.toggle('liked',liked);like.setAttribute('aria-label',liked?'Убрать из любимых':'Добавить в любимые');
  const banner=list.querySelector('.col-wave');if(banner)paintBanner(banner);
 }
-function waveFill(){const at=audio.duration>0&&Number.isFinite(audio.duration)?Math.min(1,audio.currentTime/audio.duration):0;el('mwNow').style.setProperty('--at',String(inWave()?at:0));document.querySelector('.player').style.setProperty('--at',String(at));}
+function waveFill(){const at=audio.duration>0&&Number.isFinite(audio.duration)?Math.min(1,audio.currentTime/audio.duration):0;if(!waveSeek?.on)el('mwNow').style.setProperty('--at',String(inWave()?at:0));document.querySelector('.player').style.setProperty('--at',String(at));}
 for(const ev of ['timeupdate','seeked','emptied','loadedmetadata'])audio.addEventListener(ev,waveFill);
 // The wave takes the colour of the current cover.
 {const paintWave=()=>{const c=el('full').style.getPropertyValue('--album-rgb'),v=c?'rgb('+c+')':'';if(document.body.style.getPropertyValue('--mw')!==v)document.body.style.setProperty('--mw',v);};new MutationObserver(paintWave).observe(el('full'),{attributes:true,attributeFilter:['style']});paintWave();}
@@ -1659,8 +1685,8 @@ body[data-view="home"] .mywave{display:flex}body[data-view="home"] .library-tool
 .mw-controls{position:relative;display:flex;align-items:center;gap:22px;margin-bottom:26px}
 .mw-controls button{display:grid;place-items:center;width:52px;height:52px;padding:0;border:0;border-radius:50%;background:#0000003d;color:#fff;transition:transform .16s ease}.mw-controls button:active{transform:scale(.93)}.mw-controls button:disabled{opacity:.35}.mw-controls svg{width:22px;height:22px}
 .mw-controls .mw-play{width:96px;height:96px;background:#fff;color:#0b0c10;box-shadow:0 10px 40px #0006}.mw-play svg{width:40px;height:40px}
-.mw-now{position:relative;display:flex;align-items:center;width:100%;max-width:430px;min-height:58px;border-radius:30px;background:#ffffff1c;overflow:hidden}
-.mw-fill{position:absolute;inset:0;background:#ffffff1f;transform-origin:0 50%;transform:scaleX(var(--at,0));transition:transform .3s linear}
+.mw-now{touch-action:pan-y;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;position:relative;display:flex;align-items:center;width:100%;max-width:430px;min-height:58px;border-radius:30px;background:#ffffff1c;overflow:hidden}
+.mw-fill{position:absolute;inset:0;background:#ffffff1f;transform-origin:0 50%;transform:scaleX(var(--at,0));transition:transform .3s linear}.mw-now.seeking .mw-fill{background:#ffffff4d;transition:none}.mw-now.seeking .mw-song{font-size:18px;font-variant-numeric:tabular-nums}
 .mw-song{position:relative;flex:1;min-width:0;min-height:58px;padding:9px 6px 9px 22px;border:0;background:transparent;color:#fff;font-size:15px;font-weight:700;line-height:1.25;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;align-content:center;overflow-wrap:anywhere}
 .mw-like{position:relative;flex:none;display:grid;place-items:center;width:56px;height:58px;padding:0;border:0;background:transparent;color:#fff}.mw-like[hidden]{display:none}.mw-like svg{width:25px;height:25px}.mw-like.liked{color:#ff5f8f}.mw-song:last-child,.mw-song:has(+[hidden]){padding-right:22px}
 body[data-view="home"].no-song:not(.vibe-full-active) .player:not(:has(#playerStatus:not(:empty))){visibility:hidden!important;opacity:0!important;pointer-events:none!important}
