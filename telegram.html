@@ -1965,7 +1965,19 @@ html body #full.full.open .close{
 (()=>{const full=document.getElementById('full');if(!full)return;
 const layers=[0,1].map(()=>{const d=document.createElement('div');d.className='vibe-glow';d.setAttribute('aria-hidden','true');full.prepend(d);return d;});
 let active=0,last='';
-function sync(){const color=full.style.getPropertyValue('--album-rgb')||'35,92,170';if(color===last)return;last=color;const next=1-active;layers[next].style.setProperty('--glow-rgb',color);layers[next].classList.add('visible');layers[active].classList.remove('visible');active=next;}
+// Buttons of the big player take the colour of the glow, lighter, so that they are seen on black. A grey glow gives white buttons.
+function paintButtons(color){
+ let c=color.split(',').map(Number);const hi=Math.max(...c),lo=Math.min(...c),light=c=>c.reduce((n,v,i)=>n+[.2126,.7152,.0722][i]*Math.pow(v/255,2.2),0);
+ if(!(hi>0)||(hi-lo)/hi<.2)c=[244,244,247];
+ else{
+  const cut=lo*.15;c=c.map(v=>(v-cut)/(hi-cut)*232);
+  for(let i=0;i<20&&light(c)<.24;i++)c=c.map(v=>v+(255-v)*.05);
+  const y=light(c);if(y>.46)c=c.map(v=>v*Math.pow(.46/y,1/2.2)); // no neon green
+ }
+ full.style.setProperty('--tint','rgb('+c.map(Math.round).join(',')+')');
+ full.style.setProperty('--on-tint',light(c)>.38?'#0b0c10':'#fff');
+}
+function sync(){const color=full.style.getPropertyValue('--album-rgb')||'35,92,170';if(color===last)return;last=color;paintButtons(color);const next=1-active;layers[next].style.setProperty('--glow-rgb',color);layers[next].classList.add('visible');layers[active].classList.remove('visible');active=next;}
 new MutationObserver(sync).observe(full,{attributes:true,attributeFilter:['style']});sync();
 })();
 </script><style id="vibe-live-art">
@@ -2061,9 +2073,9 @@ html body #full.full.open #closeFull svg{width:22px;height:22px;display:block}
 /* Sleep timer: opposite the collapse button, at the same height. */
 html body #full.full.open #sleepOpen{position:absolute;top:max(108px,calc(env(safe-area-inset-top,0px) + 64px));right:24px;height:44px;min-width:44px;display:flex;align-items:center;justify-content:center;gap:7px;margin:0;padding:0 11px;border:1px solid rgba(255,255,255,.14);border-radius:22px;background:rgba(15,18,26,.76);color:#fff;font-size:14px;font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap;z-index:10001;touch-action:manipulation}
 #sleepOpen svg{flex:none;width:20px;height:20px;display:block}#sleepOpen span:empty{display:none}
-html body #full.full.open #sleepOpen.on{color:#70b7ff;border-color:#1687ff66}
+html body #full.full.open #sleepOpen.on{color:var(--tint);border-color:color-mix(in srgb,var(--tint) 40%,transparent)}
 </style><style id="vibe-seek-wave">
-/* The seek bar is a wave: bars before the current moment are blue. The real range input lies on top of it. */
+/* The seek bar is a wave: bars before the current moment take the colour of the cover. The real range input lies on top of it. */
 #audioHome .midnight-seek{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:4px}
 #audioHome .midnight-seek>*{grid-row:1}
 #audioHome .midnight-seek>span:first-of-type{grid-column:1}#audioHome .midnight-seek>span:last-of-type{grid-column:3}
@@ -2076,7 +2088,14 @@ html body #full.full.open #sleepOpen.on{color:#70b7ff;border-color:#1687ff66}
 /* 14px is half of the thumb: the bars start exactly where the thumb can stand. */
 .seek-wave{grid-column:2;display:flex;align-items:center;gap:2px;height:36px;margin:0 14px;pointer-events:none}
 .seek-wave i{flex:1;min-width:0;height:calc(var(--h)*1%);border-radius:3px;background:#ffffff38;transition:height .45s cubic-bezier(.22,.8,.25,1),background .18s ease}
-.seek-wave i.on{background:#1687ff}
+.seek-wave i.on{background:var(--tint)}
+/* --tint and --on-tint are set by paintButtons(). */
+@property --tint{syntax:'<color>';inherits:true;initial-value:#1687ff}
+#full{transition:--tint .65s ease}
+#full .play{background:var(--tint);color:var(--on-tint,#fff)}
+#full .heart{color:var(--tint)}
+#full .ctrl.on{color:color-mix(in srgb,var(--tint) 80%,#fff);background:color-mix(in srgb,var(--tint) 14%,transparent)}
+#full .notice{color:color-mix(in srgb,var(--tint) 60%,#fff)}
 .vibe-playing .seek-wave i{animation:seek-wave var(--s) var(--d) ease-in-out infinite alternate}
 @keyframes seek-wave{from{transform:scaleY(1)}to{transform:scaleY(.62)}}
 @media(prefers-reduced-motion:reduce){.vibe-playing .seek-wave i{animation:none}.seek-wave i{transition:none}}
