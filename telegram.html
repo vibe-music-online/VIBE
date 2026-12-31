@@ -173,6 +173,8 @@ function warmNext(){
  stopPrefetch();prefetchKey=key;
  const signal=(prefetchController=new AbortController()).signal;
  for(const t of targets)if(t!==selected&&!cachedAudio(t.id))getStreamTicket(t.id).catch(()=>{});
+ // Covers of the neighbours are small: have them ready before the switch.
+ for(const t of targets)if(t!==selected)retryArt(t);
  // Let the current stream fill its buffer first, then download one file at a time.
  prefetchTimer=setTimeout(async()=>{
   for(const t of targets){
@@ -320,7 +322,7 @@ function vibePaintFull(node,src,id){
  }
  function show(img,visualKey){
   if(token!==state.token||selected?.id!==id||state.visibleKey===visualKey)return;
-  state.visibleKey=visualKey;stop();
+  state.visibleKey=visualKey;stop();node.classList.add('vibe-has-art');
   const next=state.active<0?0:1-state.active,old=state.active<0?null:state.layers[state.active],layer=state.layers[next];
   layer.replaceChildren();if(img)layer.append(img);else fallbackArt(layer,id);
   const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -335,7 +337,7 @@ function vibePaintFull(node,src,id){
   Promise.all([incoming.finished,outgoing.finished]).then(()=>{if(state.animations[0]===incoming)stop();}).catch(()=>{});
  }
  if(!src){
-  if(!selected){stop();state.layers.forEach(l=>{l.style.opacity='0';l.replaceChildren();});state.active=-1;state.visibleKey=null;return;}
+  if(!selected){stop();state.layers.forEach(l=>{l.style.opacity='0';l.replaceChildren();});state.active=-1;state.visibleKey=null;node.classList.remove('vibe-has-art');return;}
   if(state.active<0)show(null,key);else state.timer=setTimeout(()=>show(null,key),900);
   return;
  }
@@ -344,7 +346,18 @@ function vibePaintFull(node,src,id){
  img.onerror=()=>{clearTimeout(state.timer);show(null,key+'|error');if(token===state.token)theme(id,null);};
  img.src=src;
 }
-function paint(node,src,id=selected?.id||'vibe'){if(node.id==='fullArt'){vibePaintFull(node,src,id);return;}node.replaceChildren();if(src){const img=document.createElement('img');img.alt='';img.onload=()=>{node.style.textShadow='none';node.replaceChildren(img);};img.onerror=()=>{img.remove();if(!node.childNodes.length)fallbackArt(node,id);if(selected?.id===id)theme(id,null);};img.src=src;if(!node.childNodes.length)fallbackArt(node,id);}else fallbackArt(node,id);}
+// The mini player keeps the previous cover until the new one is ready; the note is only for songs without a cover.
+let miniArtToken=0,miniArtTimer=null;
+function vibePaintMini(node,src,id){
+ const token=++miniArtToken;clearTimeout(miniArtTimer);
+ const none=()=>{if(token===miniArtToken)fallbackArt(node,id);};
+ if(!src){if(selected&&node.querySelector('img'))miniArtTimer=setTimeout(none,900);else none();return;}
+ const img=new Image();img.alt='';
+ img.onload=()=>{if(token!==miniArtToken)return;node.style.textShadow='none';node.replaceChildren(img);};
+ img.onerror=()=>{none();if(token===miniArtToken&&selected?.id===id)theme(id,null);};
+ img.src=src;
+}
+function paint(node,src,id=selected?.id||'vibe'){if(node.id==='fullArt'){vibePaintFull(node,src,id);return;}if(node.id==='miniArt'){vibePaintMini(node,src,id);return;}node.replaceChildren();if(src){const img=document.createElement('img');img.alt='';img.onload=()=>{node.style.textShadow='none';node.replaceChildren(img);};img.onerror=()=>{img.remove();if(!node.childNodes.length)fallbackArt(node,id);if(selected?.id===id)theme(id,null);};img.src=src;if(!node.childNodes.length)fallbackArt(node,id);}else fallbackArt(node,id);}
 function setCover(id,src){nativeMetadata(id,src);if(selected?.id===id){paint(el('miniArt'),src,id);paint(el('fullArt'),src,id);if(src)theme(id,src);else{++toneToken;el('full').style.setProperty('--album-rgb',fallbackTone(id).join(','));}}for(const b of list.querySelectorAll('.track'))if(b.dataset.id===String(id))paint(b.querySelector('.art'),src,id);}function rememberCover(id,blob,version=''){if(covers.has(id))return covers.get(id);if(version!==null)keepCover(id,blob,version);const url=URL.createObjectURL(blob);covers.set(id,url);while(covers.size>60){const oldest=covers.keys().next().value;if(oldest===id)break;const old=covers.get(oldest);covers.delete(oldest);if(selected?.id!==oldest)URL.revokeObjectURL(old);}return url;}function embedded(blob,id,ticket){if(!window.jsmediatags||covers.has(id))return Promise.resolve(false);return new Promise(resolve=>{let done=false;const finish=v=>{if(!done){done=true;resolve(v);}};const timer=setTimeout(()=>finish(false),12000);try{window.jsmediatags.read(blob,{onSuccess:tag=>{try{const p=tag.tags.picture;if(done||!p?.data?.length){clearTimeout(timer);finish(false);return;}if(!covers.has(id)){const url=rememberCover(id,new Blob([new Uint8Array(p.data)],{type:p.format||'image/jpeg'}));setCover(id,url);}clearTimeout(timer);finish(true);}catch(e){clearTimeout(timer);finish(false);}},onError:()=>{clearTimeout(timer);finish(false);}});}catch(e){clearTimeout(timer);finish(false);}});}
 let tagLoader=null;
 function loadTags(){if(window.jsmediatags)return Promise.resolve(true);if(tagLoader)return tagLoader;tagLoader=new Promise(resolve=>{const urls=['https://unpkg.com/jsmediatags@3.9.7/dist/jsmediatags.min.js','https://cdnjs.cloudflare.com/ajax/libs/jsmediatags/3.9.7/jsmediatags.min.js'];let i=0;function next(){if(window.jsmediatags){resolve(true);return;}if(i===urls.length){resolve(false);return;}const script=document.createElement('script');script.src=urls[i++];script.onload=next;script.onerror=next;document.head.append(script);}next();});return tagLoader;}
@@ -887,7 +900,7 @@ html body #full.full.open #fullArt .vibe-art-layer.vibe-art-visible{transform:sc
  }
  for(const node of [title,artist]){change(node);states.get(node).previous=node.textContent;new MutationObserver(()=>{const st=states.get(node),old=st.value;change(node);st.previous=old;}).observe(node,{childList:true,characterData:true,subtree:true});}
 })();
-</script><style id="vibe-album-transition-v7">html body #full.full.open #fullArt{background:#10141c!important;overflow:hidden}html body #full.full.open #fullArt .vibe-art-layer:has(img){background:none!important}html body #full.full.open #fullArt .vibe-art-layer{border-radius:inherit}@media(prefers-reduced-motion:reduce){html body #full.full.open #fullArt .vibe-art-layer{transform:none!important}}</style><style id="vibe-telegram-header-v8">
+</script><style id="vibe-album-transition-v7">html body #full.full.open #fullArt{background:#10141c!important;overflow:hidden}html body #full.full.open #fullArt.vibe-has-art{color:transparent!important}html body #full.full.open #fullArt .vibe-art-layer:has(img){background:none!important}html body #full.full.open #fullArt .vibe-art-layer{border-radius:inherit}@media(prefers-reduced-motion:reduce){html body #full.full.open #fullArt .vibe-art-layer{transform:none!important}}</style><style id="vibe-telegram-header-v8">
 /* Keep our collapse button below Telegram's native header, not behind it. */
 html body #full.full.open #closeFull{
  position:absolute!important;
