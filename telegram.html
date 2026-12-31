@@ -82,7 +82,7 @@ async function syncCloud(){
    if(!saved.updated)saved.updated=rev;
    await writeCloud(data,rev,remote?.slot);saved.synced=rev;keepSaved(saved);
   }
-  noteCloud(restored?'☁️ Избранное загружено из облака':'☁️ Избранное сохранено в облаке');
+  noteCloud(restored?'☁️ Избранное загружено из облака':'');
  }catch(e){console.debug('[VIBE cloud]',e);noteCloud('☁️ Копия в облаке не обновилась. На телефоне всё сохранено.');}
  finally{cloudBusy=false;if(cloudAgain){cloudAgain=false;scheduleCloud();}}
 }
