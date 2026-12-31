@@ -25,13 +25,10 @@ let tracks=[],selected=null,objectUrl=null,coverUrl=null,controller=null,serial=
 const key='vibe-library-v1:'+String(tg?.initDataUnsafe?.user?.id||'local');
 let saved={favorites:[],playlists:{}};try{const p=JSON.parse(localStorage.getItem(key)||'null');if(p&&Array.isArray(p.favorites)&&p.playlists&&typeof p.playlists==='object')saved=p;}catch(e){}
 let view='home',query='';function persist(){saved.updated=Math.max(Date.now(),(saved.updated||0)+1);scheduleCloud();try{localStorage.setItem(key,JSON.stringify(saved));}catch(e){status.textContent='Не удалось сохранить изменения на этом устройстве.';}}
-// Every song of the library is liked by itself; saved.unliked keeps the ones whose heart was taken off.
-// saved.favorites is the older list of hearts: it is still written, but no longer decides anything.
-function isLiked(id){return !saved.unliked?.includes(String(id));}
+function isLiked(id){return saved.favorites.includes(String(id));}
 function toggleLike(id){
- id=String(id);const off=isLiked(id);saved.unliked=(saved.unliked||[]).filter(x=>x!==id);saved.favorites=saved.favorites.filter(x=>x!==id);
- if(off)saved.unliked.push(id);else saved.favorites.push(id);
- persist();render();if(off)toast('Песня теперь в списке «Без сердечка»');
+ id=String(id);const off=isLiked(id);saved.favorites=off?saved.favorites.filter(x=>x!==id):[...saved.favorites,id];
+ persist();render();toast(off?'Убрано из «Мне нравится»':'Добавлено в «Мне нравится»');
 }
 function playlistIds(){return Object.hasOwn(saved.playlists,view.slice(3))?saved.playlists[view.slice(3)]:[];}
 function filtered(){const q=query.trim().toLocaleLowerCase();if((view==='playlists'||view==='home')&&!q)return [];return viewTracks(view).filter(t=>(!q||((t.title||'')+' '+(t.artist||'')).toLocaleLowerCase().includes(q)));}
@@ -369,13 +366,13 @@ for(const ev of ['timeupdate','seeked','emptied','loadedmetadata'])audio.addEven
 {const paintWave=()=>{const c=el('full').style.getPropertyValue('--album-rgb'),v=c?'rgb('+c+')':'';if(document.body.style.getPropertyValue('--mw')!==v)document.body.style.setProperty('--mw',v);};new MutationObserver(paintWave).observe(el('full'),{attributes:true,attributeFilter:['style']});paintWave();}
 // The main screen already shows the current song, so while the wave plays the mini player waits until that line is scrolled away.
 new IntersectionObserver(e=>{document.body.dataset.mini=e[e.length-1].isIntersecting?'off':'on';},{rootMargin:'0px 0px -90px 0px'}).observe(el('mwNow'));
-// Collection: the wave, then all songs. Songs without a heart go last, under their own title (see render).
+// Collection: the wave, songs with a heart, then the other songs under their own title (see render).
 function paintBanner(b){const on=waveOn();b.querySelector('strong').innerHTML=(on?pauseIcon:playIcon)+'<span>'+(on?'Играет':'Моя волна')+'</span>';b.setAttribute('aria-label',on?'Поставить волну на паузу':'Включить мою волну');}
 function drawCollection(){
  if(!tracks.length)return;
  const wave=node('button','col-wave');wave.type='button';wave.append(node('small','','Все мои песни вперемешку'),node('strong'));wave.onclick=toggleWave;paintBanner(wave);list.append(wave);
- const box=node('section','col-head'),art=node('span','liked-art'),text=node('span','col-text');art.innerHTML=heartFull;
- text.append(node('strong','','Мне нравится'),node('small','',songsWord(viewTracks('favorites').length)));box.append(art,text);list.append(box);
+ const box=node('section','col-head'),art=node('span','liked-art'),text=node('span','col-text'),liked=viewTracks('favorites').length;art.innerHTML=heartFull;
+ text.append(node('strong','','Мне нравится'),node('small','',liked?songsWord(liked):'Нажми на сердечко у песни, и она появится здесь'));box.append(art,text);list.append(box);
 }
 let homeScroll=0;
 function openArtist(name,art){
@@ -447,7 +444,7 @@ function queueStep(direction){
 }
 function playFrom(v,t){queueAt=null;setQueue(v==='playlists'||v==='home'?'all':v);played.clear();select(t,true);}
 function trackInfo(t){alert((t.title||'Без названия')+'\n'+(t.artist||'Telegram')+'\nИсточник: Telegram');}
-async function removeTrack(t){if(!confirm('Удалить «'+t.title+'» из библиотеки VIBE? Сообщение в Telegram останется.'))return;try{const data=await(await request('/delete',{id:String(t.id)})).json();if(!data.deleted)throw Error('HTTP 404');audioCache.delete(String(t.id));dropCover(t.id);if(selected?.id===t.id)prefetchController?.abort();tracks=tracks.filter(x=>x.id!==t.id);keepTracks();saved.favorites=saved.favorites.filter(x=>x!==String(t.id));if(saved.unliked)saved.unliked=saved.unliked.filter(x=>x!==String(t.id));for(const ids of Object.values(saved.playlists)){const i=ids.indexOf(String(t.id));if(i>=0)ids.splice(i,1);}persist();if(selected?.id===t.id){serial++;controller?.abort();audio.pause();audio.removeAttribute('src');audio.load();if(objectUrl)URL.revokeObjectURL(objectUrl);objectUrl=null;selected=null;current.textContent='Выбери песню';artist.textContent='VIBE · Telegram';el('fullTitle').textContent=current.textContent;el('fullArtist').textContent=artist.textContent;paint(el('miniArt'),null);paint(el('fullArt'),null);}render();status.textContent='Удалено из VIBE.';}catch(e){alert('Песня не удалилась. '+explainError(e,'Попробуй ещё раз.'));}}
+async function removeTrack(t){if(!confirm('Удалить «'+t.title+'» из библиотеки VIBE? Сообщение в Telegram останется.'))return;try{const data=await(await request('/delete',{id:String(t.id)})).json();if(!data.deleted)throw Error('HTTP 404');audioCache.delete(String(t.id));dropCover(t.id);if(selected?.id===t.id)prefetchController?.abort();tracks=tracks.filter(x=>x.id!==t.id);keepTracks();saved.favorites=saved.favorites.filter(x=>x!==String(t.id));for(const ids of Object.values(saved.playlists)){const i=ids.indexOf(String(t.id));if(i>=0)ids.splice(i,1);}persist();if(selected?.id===t.id){serial++;controller?.abort();audio.pause();audio.removeAttribute('src');audio.load();if(objectUrl)URL.revokeObjectURL(objectUrl);objectUrl=null;selected=null;current.textContent='Выбери песню';artist.textContent='VIBE · Telegram';el('fullTitle').textContent=current.textContent;el('fullArtist').textContent=artist.textContent;paint(el('miniArt'),null);paint(el('fullArt'),null);}render();status.textContent='Удалено из VIBE.';}catch(e){alert('Песня не удалилась. '+explainError(e,'Попробуй ещё раз.'));}}
 // Favourites and playlists live on the phone; a copy goes to Telegram CloudStorage.
 // saved.updated = last local change, saved.synced = cloud revision this phone last matched.
 const cloud=init&&tg?.CloudStorage&&(!tg.isVersionAtLeast||tg.isVersionAtLeast('6.9'))?tg.CloudStorage:null;
@@ -459,15 +456,15 @@ function cleanSaved(x){
  const ids=a=>Array.isArray(a)?[...new Set(a.map(String))]:[],playlists={},info={};
  for(const [name,list] of Object.entries(x?.playlists||{}))Object.defineProperty(playlists,name,{value:ids(list),enumerable:true,writable:true,configurable:true});
  for(const [name,v] of Object.entries(x?.info||{}))if(Object.hasOwn(playlists,name)&&v)setOwn(info,name,{about:String(v.about||'').slice(0,180),pic:/^[a-z0-9]{1,24}\.\d{1,2}$/.test(v.pic)?v.pic:''});
- return {favorites:ids(x?.favorites),unliked:ids(x?.unliked),playlists,info};
+ return {favorites:ids(x?.favorites),playlists,info};
 }
 function mergeSaved(a,b){
- const out=cleanSaved(a),other=cleanSaved(b);for(const k of ['favorites','unliked'])out[k]=[...new Set([...out[k],...other[k]])];
+ const out=cleanSaved(a),other=cleanSaved(b);out.favorites=[...new Set([...out.favorites,...other.favorites])];
  for(const [name,list] of Object.entries(other.playlists))Object.defineProperty(out.playlists,name,{value:[...new Set([...(Object.hasOwn(out.playlists,name)?out.playlists[name]:[]),...list])],enumerable:true,writable:true,configurable:true});
  for(const [name,v] of Object.entries(other.info))setOwn(out.info,name,v);
  return out;
 }
-const isEmptySaved=x=>!x.favorites.length&&!x.unliked?.length&&!Object.keys(x.playlists).length;
+const isEmptySaved=x=>!x.favorites.length&&!Object.keys(x.playlists).length;
 // Values are limited to 4096 characters, so the copy is split. Parts go to the unused slot and
 // the meta record is switched last: an interrupted save leaves the previous copy readable.
 async function readCloud(){
@@ -731,7 +728,7 @@ function render(){
   bar.append(node('small','',(view==='all'||/^(pl|ar):/.test(view))&&!query.trim()?'':songsWord(songs.length)),b);list.append(bar);
  }
  for(const t of songs){
-  if(t===plain[0])list.append(node('h2','col-title','Без сердечка'));
+  if(t===plain[0])list.append(node('h2','col-title',plain.length<songs.length?'Остальные песни':'Все песни'));
   const b=document.createElement('button');b.type='button';b.className='track';b.dataset.id=String(t.id);
   const art=document.createElement('span');art.className='art';art.textContent='♫';
   const meta=document.createElement('span');meta.className='meta';
