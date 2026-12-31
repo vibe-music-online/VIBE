@@ -72,7 +72,7 @@ export default {async fetch(req,env,ctx){
  // The database is far away, so the list is read first and the schema is checked only if that fails.
  if(u.pathname==='/library'&&req.method==='POST'){
  const id=await identity(req.headers.get('X-Telegram-Init-Data')||'',env.BOT_TOKEN);if(id!==env.OWNER_ID)return json({error:'Forbidden'},403);
- const read=()=>env.DB.prepare('SELECT id,title,artist,cover_id IS NOT NULL AS has_cover FROM tracks WHERE owner=? ORDER BY rowid DESC LIMIT 100').bind(id).all();
+ const read=()=>env.DB.prepare('SELECT id,title,artist,cover_id IS NOT NULL AS has_cover FROM tracks WHERE owner=? ORDER BY rowid DESC').bind(id).all();
  let result;try{result=await read();}catch(e){await setup(env.DB);result=await read();}
  return json({tracks:result.results});
  }
