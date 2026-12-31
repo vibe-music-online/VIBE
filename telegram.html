@@ -267,14 +267,15 @@ audio.addEventListener('timeupdate',()=>{
  try{localStorage.setItem(heardKey,JSON.stringify(heard));}catch(e){}
  drawHome();
 });
-// Favourite artists: a liked song weighs most, then plays, then the number of songs in the library.
+// Favourite artists are the ones played often: at least oftenPlays times in all. Likes only settle a tie.
+const oftenPlays=3;
 function topArtists(){
  const found=new Map(),liked=new Set(saved.favorites);
  for(const t of tracks){
-  const score=(liked.has(String(t.id))?3:0)+(heard.plays[t.id]||0)+.5;
-  for(const name of artistNames(t)){const k=artistKey(name),a=found.get(k)||{name,key:k,track:t,score:0};a.score+=score;found.set(k,a);}
+  const plays=heard.plays[t.id]||0,likes=liked.has(String(t.id))?1:0;
+  for(const name of artistNames(t)){const k=artistKey(name),a=found.get(k)||{name,key:k,plays:0,likes:0};a.plays+=plays;a.likes+=likes;found.set(k,a);}
  }
- return [...found.values()].sort((a,b)=>b.score-a.score).slice(0,12);
+ return [...found.values()].filter(a=>a.plays>=oftenPlays).sort((a,b)=>b.plays-a.plays||b.likes-a.likes).slice(0,12);
 }
 // Photos of artists: memory, then the phone, then the server. An empty answer means there is no photo,
 // it is asked again in a week. Until then (and with no photo at all) the cover of a song is shown.
