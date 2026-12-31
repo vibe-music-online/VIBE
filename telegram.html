@@ -396,8 +396,20 @@ if(!heard.time||typeof heard.time!=='object')heard.time={};
 if(!heard.at||typeof heard.at!=='object'){heard.at={};heard.recent.forEach((id,i)=>{heard.at[id]=heard.recent.length-i;});}
 const othersKey='vibe-heard-others:'+heardKey.slice(12);
 let others={};try{const o=JSON.parse(localStorage.getItem(othersKey)||'null');if(o&&typeof o==='object')others=o;}catch(e){}
+// For the smart wave: how many times a song was switched off at once, and when it was last heard (seconds).
+if(!heard.skips||typeof heard.skips!=='object')heard.skips={};
+if(!heard.last||typeof heard.last!=='object'){heard.last={};for(const [id,at] of Object.entries(heard.at))if(at>1e9)heard.last[id]=at;}
+// Seconds of every song by calendar month, for the month and year recaps. Songs deleted later stay in the sums.
+const monthsKey='vibe-months:'+heardKey.slice(12),farMonthsKey='vibe-months-others:'+heardKey.slice(12);
+const monthNow=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0');};
+let months=null,farMonths={};
+try{const m=JSON.parse(localStorage.getItem(monthsKey)||'null');if(m&&typeof m==='object')months=m;const o=JSON.parse(localStorage.getItem(farMonthsKey)||'null');if(o&&typeof o==='object')farMonths=o;}catch(e){}
+// Months are counted later than the totals: what was there before belongs to the month of the first start.
+if(!months)months=Object.keys(heard.time).length?{[monthNow()]:{songs:{...heard.time},fresh:true}}:{};
+function keepMonths(){try{localStorage.setItem(monthsKey,JSON.stringify(months));}catch(e){}}
 const ofOthers=(id,i)=>Object.values(others).reduce((n,o)=>n+(Number(o.songs?.[id]?.[i])||0),0);
-const timeOf=id=>(heard.time[id]||0)+ofOthers(id,0),playsOf=id=>(heard.plays[id]||0)+ofOthers(id,1);
+const timeOf=id=>(heard.time[id]||0)+ofOthers(id,0),playsOf=id=>(heard.plays[id]||0)+ofOthers(id,1),skipsOf=id=>(heard.skips[id]||0)+ofOthers(id,2);
+const lastOf=id=>Object.values(others).reduce((n,o)=>Math.max(n,Number(o.songs?.[id]?.[3])||0),heard.last[id]||0);
 function recentIds(){
  const at={...heard.at};for(const o of Object.values(others))for(const [id,when] of o.recent||[])at[id]=Math.max(at[id]||0,when);
  return Object.keys(at).sort((a,b)=>at[b]-at[a]).slice(0,20);
@@ -408,10 +420,10 @@ function keepHeard(){try{localStorage.setItem(heardKey,JSON.stringify(heard));}c
 let soundId=null,soundAt=0,soundClock=0,soundNew=0;
 function countSound(){
  const at=audio.currentTime,clock=performance.now(),id=selected?String(selected.id):null,d=at-soundAt;
- if(id&&id===soundId&&d>0&&d<=(clock-soundClock)/1000+1){heard.time[id]=(heard.time[id]||0)+d;soundNew+=d;}
+ if(id&&id===soundId&&d>0&&d<=(clock-soundClock)/1000+1){heard.time[id]=(heard.time[id]||0)+d;soundNew+=d;const m=months[monthNow()]??={songs:{}};m.songs[id]=(m.songs[id]||0)+d;m.fresh=true;}
  soundId=id;soundAt=at;soundClock=clock;
 }
-function saveSound(){if(soundNew<=0)return;soundNew=0;heard.fresh=true;for(const k in heard.time)heard.time[k]=Math.round(heard.time[k]*10)/10;keepHeard();showSound();scheduleStats();}
+function saveSound(){if(soundNew<=0)return;soundNew=0;heard.fresh=true;for(const k in heard.time)heard.time[k]=Math.round(heard.time[k]*10)/10;keepHeard();for(const m of Object.values(months))if(m.fresh)for(const k in m.songs)m.songs[k]=Math.round(m.songs[k]*10)/10;keepMonths();showSound();scheduleStats();}
 audio.addEventListener('timeupdate',()=>{if(audio.seeking)return;countSound();if(soundNew>=10)saveSound();});
 for(const ev of ['pause','ended'])audio.addEventListener(ev,()=>{if(!audio.seeking)countSound();saveSound();});
 for(const ev of ['seeking','seeked','emptied'])audio.addEventListener(ev,()=>{soundId=null;});
@@ -422,7 +434,7 @@ function artistTime(name){return viewTracks('ar:'+name,tracks).reduce((n,t)=>n+t
 // Time under favourite artists: always minutes and hours, also at zero.
 function showSound(){
  for(const b of shelves.artists?.nodes.values()||[]){const a=b.artist,line=b.querySelector('small'),text=soundText(artistTime(a.name));if(line.textContent!==text)line.textContent=text;b.setAttribute('aria-label','Исполнитель '+a.name+', слушали '+text);}
- drawTop();
+ drawTop();drawRecap();
 }
 // Chart of artists by listening time, below the shelves. The bar compares an artist with the first one.
 const topBox=node('section','top');topBox.append(node('h2','','Топ исполнителей'),node('div','top-list'));const topRows=new Map();
@@ -444,6 +456,93 @@ function drawTop(){
  // Rows are moved only when the order changes, so the pictures do not blink.
  const box=topBox.lastChild;if(rows.length!==box.children.length||rows.some((b,i)=>box.children[i]!==b))box.replaceChildren(...rows);
 }
+// Recap of a month ('2027-01') or a year ('2027'): a card on the main screen, a panel and a picture to share.
+const monthNames=['Январь','Февраль','Март','Апрель','Май','Июнь','Июль','Август','Сентябрь','Октябрь','Ноябрь','Декабрь'];
+function recapName(period){const [y,m]=period.split('-');return m?monthNames[m-1]+(y===monthNow().slice(0,4)?'':' '+y):y+' год';}
+function recapSongs(period){
+ const sum=new Map(),add=(month,songs)=>{if(month.startsWith(period))for(const [id,time] of Object.entries(songs))sum.set(id,(sum.get(id)||0)+time);};
+ for(const [month,m] of Object.entries(months))add(month,m.songs);for(const m of Object.values(farMonths))add(m.month,m.songs);return sum;
+}
+function recapOf(period){
+ const sum=recapSongs(period),songs=[],artists=new Map();let time=0;for(const v of sum.values())time+=v;
+ for(const t of tracks){
+  const v=sum.get(String(t.id));if(!v)continue;songs.push({t,time:v});
+  for(const name of artistNames(t)){const k=artistKey(name),a=artists.get(k)||{name,key:k,time:0};a.time+=v;artists.set(k,a);}
+ }
+ const best=(a,b)=>b.time-a.time;return {time,count:[...sum.values()].filter(v=>v>=10).length,songs:songs.sort(best),artists:[...artists.values()].sort(best)};
+}
+// The first counted day is 31.12.2026, so there is no recap of the year 2026.
+function recapPeriods(){
+ const all=[...new Set([...Object.keys(months),...Object.values(farMonths).map(m=>m.month)])].sort().reverse(),years=[...new Set(all.map(m=>m.slice(0,4)))].filter(y=>y>'2026');
+ return [...years,...all].filter(p=>{let n=0;for(const v of recapSongs(p).values())n+=v;return n>=60;});
+}
+// In the first ten days of a month the finished month is offered, in January the finished year.
+function recapNow(periods){
+ const d=new Date(),now=monthNow();
+ if(d.getDate()<=10){const y=d.getFullYear(),m=d.getMonth(),past=m?y+'-'+String(m).padStart(2,'0'):String(y-1);if(periods.includes(past))return past;}
+ return periods.includes(now)?now:periods.find(p=>p.includes('-'));
+}
+const recapCard=node('button','recap-card');recapCard.type='button';recapCard.append(node('span','recap-spark'),node('span','top-text'),node('span','pl-mark','›'));
+recapCard.firstChild.innerHTML='<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M4 13h3.4v7H4zM10.3 4h3.4v16h-3.4zM16.6 9H20v11h-3.4z"/></svg>';recapCard.children[1].append(node('strong'),node('small'));
+recapCard.onclick=()=>openRecap();
+function drawRecap(){
+ if(view!=='home')return;
+ const period=recapNow(recapPeriods());recapCard.hidden=!period;if(!recapCard.isConnected)el('home').append(recapCard);if(!period)return;
+ const [title,note]=recapCard.children[1].children,name='Итоги: '+recapName(period).toLowerCase(),text='Музыка звучала '+soundText(recapOf(period).time);
+ if(title.textContent!==name)title.textContent=name;if(note.textContent!==text)note.textContent=text;
+}
+function openRecap(){
+ const periods=recapPeriods();let period=recapNow(periods);if(!period)return;
+ const {box,close}=openPanel('Итоги'),chips=node('div','recap-chips'),body=node('div','sheet-items recap'),share=node('button','sheet-done','Поделиться картинкой');share.type='button';box.classList.add('tall');
+ const row=(i,art,name,sub,time,first,play)=>{
+  const b=node(play?'button':'div','top-row'),text=node('span','top-text');if(play){b.type='button';b.onclick=play;}
+  b.dataset.place=String(i+1);text.append(node('strong','',name));if(sub)text.append(node('span','recap-by',sub));text.append(node('span','top-bar'));
+  b.style.setProperty('--part',String(time/first));b.append(node('span','top-place',String(i+1)),art,text,node('small','',soundText(time)));return b;
+ };
+ const draw=()=>{
+  for(const b of chips.children){const on=b.dataset.period===period;b.classList.toggle('on',on);b.setAttribute('aria-pressed',String(on));}
+  const r=recapOf(period),hero=node('div','recap-hero');hero.append(node('small','',recapName(period)),node('strong','',soundText(r.time)),node('small','',songsWord(r.count)));body.replaceChildren(hero);body.scrollTop=0;
+  const part=(title,rows)=>{if(!rows.length)return;const l=node('div','top-list');l.append(...rows);body.append(node('h3','',title),l);};
+  part('Главные песни',r.songs.slice(0,5).map(({t,time},i)=>{
+   const art=node('span','pl-art'),tile=node('span','pl-tile');tile.dataset.art=String(t.id);paintTile(tile,covers.get(t.id)||null,t.id);if(!covers.has(t.id))queueEmbedded(t);art.append(tile);
+   return row(i,art,t.title||'Без названия',t.artist||'Telegram',time,r.songs[0].time,()=>{close();if(selected?.id!==t.id)playFrom('all',t);else if(audio.paused)el('play').click();});
+  }));
+  part('Главные исполнители',r.artists.slice(0,5).map((a,i)=>row(i,artistArt(a.name),a.name,'',a.time,r.artists[0].time)));
+ };
+ for(const p of periods){const b=node('button','',recapName(p));b.type='button';b.dataset.period=p;b.onclick=()=>{period=p;draw();};chips.append(b);}
+ share.onclick=async()=>{share.disabled=true;try{showPicture(await recapPicture(period),period);}catch(e){console.debug('[VIBE recap]',e);toast('Картинка не получилась. Попробуй ещё раз.');}finally{share.disabled=false;}};
+ box.append(chips,body,share);draw();chips.querySelector('.on')?.scrollIntoView({block:'nearest',inline:'center'});
+}
+function loadPicture(src){return new Promise(done=>{const img=new Image();img.onload=()=>done(img);img.onerror=()=>done(null);img.src=src;});}
+async function recapPicture(period){
+ const r=recapOf(period),W=1080,H=1350,cv=document.createElement('canvas'),c=cv.getContext('2d'),top=r.songs[0]?.t,font=(size,weight)=>{c.font=weight+' '+size+'px -apple-system,system-ui,sans-serif';};cv.width=W;cv.height=H;
+ const line=(text,x,y,width)=>{let s=text;while(s.length>1&&c.measureText(s).width>width)s=s.slice(0,-1);if(s!==text){while(s.length>1&&c.measureText(s+'…').width>width)s=s.slice(0,-1);s=s.trimEnd()+'…';}c.fillText(s,x,y);};
+ c.fillStyle='#0b0914';c.fillRect(0,0,W,H);
+ for(const [x,y,size,color] of [[120,140,760,'255,79,216'],[1000,420,800,'122,61,255'],[260,1330,780,'35,140,255']]){const g=c.createRadialGradient(x,y,0,x,y,size);g.addColorStop(0,'rgba('+color+',.5)');g.addColorStop(1,'rgba('+color+',0)');c.fillStyle=g;c.fillRect(0,0,W,H);}
+ const mark=document.querySelector('.brand-mark svg')?.cloneNode(true);
+ if(mark){if(!document.documentElement.classList.contains('winter'))mark.querySelector('.cat-hat')?.remove();mark.setAttribute('xmlns','http://www.w3.org/2000/svg');mark.setAttribute('viewBox','0 -7 48 55');mark.setAttribute('width','96');mark.setAttribute('height','110');const img=await loadPicture('data:image/svg+xml,'+encodeURIComponent(mark.outerHTML));if(img)c.drawImage(img,W-72-96,56,96,110);}
+ const [y,m]=period.split('-');c.fillStyle='#ffffffc8';font(42,600);c.fillText(m?'Мой '+monthNames[m-1].toLowerCase()+' '+y:'Мой '+y+' год',72,112);
+ c.fillStyle='#fff';font(112,800);line(soundText(r.time),72,240,W-144);c.fillStyle='#ffffffb0';font(38,500);c.fillText('музыки · '+songsWord(r.count),72,302);
+ if(top){
+  const disk=covers.has(top.id)?null:await readCover(top),url=disk&&URL.createObjectURL(disk),img=covers.has(top.id)||url?await loadPicture(covers.get(top.id)||url):null;
+  c.save();c.beginPath();c.roundRect(72,366,340,340,44);c.clip();c.fillStyle='#ffffff1c';c.fillRect(72,366,340,340);
+  if(img){const side=Math.min(img.naturalWidth,img.naturalHeight);c.drawImage(img,(img.naturalWidth-side)/2,(img.naturalHeight-side)/2,side,side,72,366,340,340);}else{c.fillStyle='#ffffff90';font(150,600);c.textAlign='center';c.fillText('♫',242,590);c.textAlign='left';}
+  c.restore();if(url)URL.revokeObjectURL(url);
+  c.fillStyle='#ffffffa0';font(32,600);c.fillText('Главная песня',456,470);c.fillStyle='#fff';font(54,800);line(top.title||'Без названия',456,542,W-456-72);c.fillStyle='#ffffffc0';font(38,500);line(top.artist||'Telegram',456,600,W-456-72);
+ }
+ if(r.artists.length){
+  c.fillStyle='#ffffffa0';font(32,600);c.fillText('Главные исполнители',72,796);
+  r.artists.slice(0,5).forEach((a,i)=>{const at=872+i*88,time=soundText(a.time);c.fillStyle=['#ffcf4a','#c9d1dc','#d98f55'][i]||'#ffffff70';font(46,800);c.fillText(String(i+1),72,at);c.fillStyle='#ffffffa8';font(34,500);const w=c.measureText(time).width;c.fillText(time,W-72-w,at);c.fillStyle='#fff';font(46,700);line(a.name,136,at,W-136-72-w-36);});
+ }
+ return cv.toDataURL('image/jpeg',.92);
+}
+// iOS shares a picture only right after a tap, so it is shown first and sent by a second button.
+function showPicture(data,period){
+ const {box}=openPanel('Картинка'),img=node('img','recap-picture'),bytes=Uint8Array.from(atob(data.split(',')[1]),x=>x.charCodeAt(0)),file=new File([bytes],'vibe-'+period+'.jpg',{type:'image/jpeg'});
+ img.src=data;img.alt='Итоги: '+recapName(period);box.append(img,node('p','recap-hint','Удерживай картинку, чтобы сохранить её.'));
+ let can=false;try{can=!!navigator.canShare?.({files:[file]});}catch(e){}
+ if(can){const b=node('button','sheet-done','Отправить');b.type='button';b.onclick=()=>navigator.share({files:[file]}).catch(e=>{if(e.name!=='AbortError')toast('Не отправилось. Сохрани картинку удержанием.');});box.append(b);}
+}
 // A song counts as heard after 10 seconds (or half of a very short one); jumps along the song do not count.
 let heardSerial=0,heardDone=0,heardTime=0,heardAt=0;
 audio.addEventListener('timeupdate',()=>{
@@ -455,10 +554,16 @@ audio.addEventListener('timeupdate',()=>{
  heardDone=serial;const id=String(selected.id),known=new Set(tracks.map(t=>String(t.id)));
  heard.recent=[id,...heard.recent.filter(x=>x!==id&&known.has(x))].slice(0,20);
  heard.at[id]=Math.floor(Date.now()/1000);heard.at=Object.fromEntries(heard.recent.map(k=>[k,heard.at[k]||0]));
- heard.plays[id]=(heard.plays[id]||0)+1;heard.fresh=true;for(const k of Object.keys(heard.plays))if(!known.has(k))delete heard.plays[k];for(const k of Object.keys(heard.time))if(!known.has(k))delete heard.time[k];
+ heard.plays[id]=(heard.plays[id]||0)+1;heard.fresh=true;heard.last[id]=heard.at[id];
+ for(const box of [heard.plays,heard.time,heard.skips,heard.last])for(const k of Object.keys(box))if(!known.has(k))delete box[k];
  keepHeard();scheduleStats();
  drawHome();
 });
+// ⏭ in the first seconds, before the song counts as heard. A song continued from its middle does not count.
+function noteSkip(){
+ if(!selected||heardSerial!==serial||heardDone===serial||heardTime<1||audio.currentTime>30)return;
+ const id=String(selected.id);heard.skips[id]=(heard.skips[id]||0)+1;heard.fresh=true;keepHeard();scheduleStats();
+}
 // Favourite artists are the ones played often: at least oftenPlays times in all. Likes only settle a tie.
 const oftenPlays=3;
 function topArtists(){
@@ -533,8 +638,7 @@ function waveOn(){return queueView==='wave'&&!audio.paused;}
 function toggleWave(){
  if(!tracks.length)return;
  if(queueView==='wave'&&selected){el('play').click();return;}
- const pool=tracks.length>1?tracks.filter(t=>t.id!==selected?.id):tracks;
- history=[];playFrom('wave',pool[Math.floor(Math.random()*pool.length)]);
+ history=[];playFrom('wave',pickWave()||tracks[0]);
 }
 el('mwPrev').innerHTML=solid('M5 5h2v14H5zM19 5v14L8 12z');el('mwNext').innerHTML=solid('M17 5h2v14h-2zM5 5l11 7-11 7z');
 el('mwPrev').onclick=()=>step(-1);el('mwNext').onclick=()=>step(1);
@@ -848,8 +952,8 @@ async function readCloud(name='vibe_lib',clean=cleanSaved){
  if(text.length!==meta.length)return {rev:meta.rev,slot:meta.slot,data:null};
  return {rev:meta.rev,slot:meta.slot,data:clean(JSON.parse(text))};
 }
-async function writeCloud(data,rev,oldSlot,name='vibe_lib'){
- const slot=oldSlot==='a'?'b':'a',text=JSON.stringify(data),parts=text.match(/[\s\S]{1,2000}/g);
+async function writeCloud(data,rev,oldSlot,name='vibe_lib',size=2000){
+ const slot=oldSlot==='a'?'b':'a',text=JSON.stringify(data),parts=text.match(new RegExp('[\\s\\S]{1,'+size+'}','g'));
  for(let i=0;i<parts.length;i++)await cloudCall('setItem',name+'_'+slot+'_'+i,parts[i]);
  await cloudCall('setItem',name+'_meta',JSON.stringify({rev,slot,parts:parts.length,length:text.length}));
 }
@@ -882,11 +986,11 @@ document.addEventListener('visibilitychange',()=>{if(document.visibilityState===
 const statsEvery=180000;let statsTimer=null,statsBusy=false,statsAt=0;
 function cleanStats(x){
  const songs={},num=v=>Number.isFinite(v)&&v>0?v:0;
- for(const [id,v] of Object.entries(x?.songs||{}))if(Array.isArray(v))setOwn(songs,id,[num(v[0]),num(v[1])]);
+ for(const [id,v] of Object.entries(x?.songs||{}))if(Array.isArray(v))setOwn(songs,id,[0,1,2,3].map(i=>num(v[i])));
  return {songs,recent:(Array.isArray(x?.recent)?x.recent:[]).filter(v=>Array.isArray(v)&&Number.isFinite(v[1])).map(v=>[String(v[0]),v[1]]).slice(0,20)};
 }
 function myStats(){
- const songs={};for(const id of new Set([...Object.keys(heard.time),...Object.keys(heard.plays)]))setOwn(songs,id,[Math.round(heard.time[id]||0),heard.plays[id]||0]);
+ const songs={};for(const id of new Set([heard.time,heard.plays,heard.skips].flatMap(Object.keys)))setOwn(songs,id,[Math.round(heard.time[id]||0),heard.plays[id]||0,heard.skips[id]||0,heard.last[id]||0]);
  return {songs,recent:heard.recent.map(id=>[id,heard.at[id]||0])};
 }
 async function syncStats(){
@@ -896,7 +1000,7 @@ async function syncStats(){
   // Without a name that survives a restart every launch would look like a new phone.
   if(!heard.phone){heard.phone=Date.now().toString(36)+Math.random().toString(36).slice(2,6);keepHeard();}
   if(JSON.parse(localStorage.getItem(heardKey)||'null')?.phone!==heard.phone)return;
-  const phones=(await cloudCall('getKeys')).map(k=>/^vibe_stat_([a-z0-9]+)_meta$/.exec(k)?.[1]).filter(Boolean),far=phones.filter(p=>p!==heard.phone);
+  const keys=await cloudCall('getKeys'),phones=keys.map(k=>/^vibe_stat_([a-z0-9]+)_meta$/.exec(k)?.[1]).filter(Boolean),far=phones.filter(p=>p!==heard.phone);
   const metas=far.length?await cloudCall('getItems',far.map(p=>'vibe_stat_'+p+'_meta')):{},next={};let changed=far.length!==Object.keys(others).length;
   for(const p of far){
    let rev=0;try{rev=JSON.parse(metas['vibe_stat_'+p+'_meta']).rev;}catch(e){}
@@ -909,16 +1013,42 @@ async function syncStats(){
   const name='vibe_stat_'+heard.phone,mine=phones.includes(heard.phone)?await readCloud(name,cleanStats):null;
   // The phone may have failed to keep the latest numbers: they only grow, so the larger one is right.
   if(mine?.data&&mine.rev!==heard.synced){
-   for(const [id,[time,plays]] of Object.entries(mine.data.songs)){if(time>(heard.time[id]||0))heard.time[id]=time;if(plays>(heard.plays[id]||0))heard.plays[id]=plays;}
+   for(const [id,v] of Object.entries(mine.data.songs))[heard.time,heard.plays,heard.skips,heard.last].forEach((box,i)=>{if(v[i]>(box[id]||0))box[id]=v[i];});
    heard.fresh=true;keepHeard();drawHome();
   }
   const data=myStats();
   if((heard.fresh||!mine?.data)&&Object.keys(data.songs).length){
    heard.fresh=false;const rev=Math.max(Date.now(),(mine?.rev||0)+1);
-   try{await writeCloud(data,rev,mine?.slot,name);heard.synced=rev;}catch(e){heard.fresh=true;throw e;}finally{keepHeard();}
+   try{await writeCloud(data,rev,mine?.slot,name,4000);heard.synced=rev;}catch(e){heard.fresh=true;throw e;}finally{keepHeard();}
   }
+  await syncMonths(keys);
  }catch(e){console.debug('[VIBE stats]',e);}
- finally{statsBusy=false;if(heard.fresh)scheduleStats();}
+ finally{statsBusy=false;if(heard.fresh||months[monthNow()]?.fresh)scheduleStats();}
+}
+// Every month of every phone is a record of its own, vibe_month_<phone>_<month>: only the current one is written again and again.
+function cleanMonth(x){const songs={};for(const [id,v] of Object.entries(x?.songs||{}))if(Number.isFinite(v)&&v>0)setOwn(songs,id,v);return {songs};}
+async function syncMonths(keys){
+ const found=keys.map(k=>/^(vibe_month_([a-z0-9]+)_(\d{4}-\d\d))_meta$/.exec(k)).filter(Boolean),metas=found.length?await cloudCall('getItems',found.map(f=>f[0])):{};
+ const next={},slots={};let changed=false;
+ for(const [key,name,phone,month] of found){
+  let meta={};try{meta=JSON.parse(metas[key]);}catch(e){}
+  if(phone===heard.phone){
+   slots[month]=meta;if(meta.rev&&meta.rev===months[month]?.synced)continue;
+   const got=await readCloud(name,cleanMonth);if(!got?.data)continue;
+   const m=months[month]??={songs:{}};for(const [id,time] of Object.entries(got.data.songs))if(time>(m.songs[id]||0))m.songs[id]=time;
+   m.fresh=true;changed=true;continue;
+  }
+  const id=phone+'/'+month,old=farMonths[id];
+  if(old&&old.rev===meta.rev){next[id]=old;continue;}
+  const got=await readCloud(name,cleanMonth).catch(()=>null);
+  if(got?.data){next[id]={rev:got.rev,month,...got.data};changed=true;}else if(old)next[id]=old;
+ }
+ if(changed||Object.keys(next).length!==Object.keys(farMonths).length){farMonths=next;try{localStorage.setItem(farMonthsKey,JSON.stringify(farMonths));}catch(e){}drawRecap();}
+ for(const [month,m] of Object.entries(months)){
+  if(!m.fresh)continue;
+  m.fresh=false;const rev=Math.max(Date.now(),(slots[month]?.rev||0)+1),songs={};for(const [id,time] of Object.entries(m.songs))if(time>=1)setOwn(songs,id,Math.round(time));
+  try{await writeCloud({songs},rev,slots[month]?.slot,'vibe_month_'+heard.phone+'_'+month,4000);m.synced=rev;}catch(e){m.fresh=true;throw e;}finally{keepMonths();}
+ }
 }
 function scheduleStats(){if(cloud&&!statsTimer&&!statsBusy)statsTimer=setTimeout(syncStats,Math.max(5000,statsAt+statsEvery-Date.now()));}
 document.addEventListener('visibilitychange',()=>{if(document.hidden?heard.fresh:Date.now()-statsAt>60000)syncStats();});
@@ -991,10 +1121,23 @@ async function getStreamTicket(id,signal){
 let prefetchKey='',shuffleNext=null;
 // Shuffle plays every song of the section once before any of them repeats.
 const played=new Set();
-// The wave is every song of the library in random order, without an end. Its order does not touch the shuffle button of other sections.
+// The wave is every song of the library, without an end (pickWave). Its order does not touch the shuffle button of other sections.
 function mixing(){return shuffle||queueView==='wave';}
 function shuffleLeft(){return queue().filter(t=>t.id!==selected?.id&&!played.has(t.id));}
+// The wave is smart: liked and long forgotten songs come more often, the ones switched off at once come less often.
+// No song is left out for good. The songs played just now (up to half of the library) wait for their turn.
+function waveWeight(t){
+ const id=String(t.id),plays=playsOf(id),skips=skipsOf(id),last=lastOf(id),days=last?(Date.now()/1000-last)/86400:null;
+ const kept=1-skips/(plays+skips+2);
+ return (isLiked(id)?2.5:1)*(days===null?(plays?1:1.5):days<.5?.25:days<2?.6:days<30?1:2)*Math.max(.1,kept*kept);
+}
+function pickWave(){
+ const all=tracks.filter(t=>t.id!==selected?.id),wait=Math.min(60,Math.floor((tracks.length-1)/2)),late=new Set(wait>0?history.slice(-wait):[]),pool=all.filter(t=>!late.has(t.id));
+ const weights=pool.map(waveWeight);let at=Math.random()*weights.reduce((a,b)=>a+b,0);
+ return pool.find((t,i)=>(at-=weights[i])<0)||pool[pool.length-1]||null;
+}
 function pickShuffle(){
+ if(queueView==='wave'){if(!tracks.includes(shuffleNext)||shuffleNext.id===selected?.id)shuffleNext=pickWave();return shuffleNext;}
  const left=shuffleLeft(),pool=left.length?left:queue().filter(t=>t.id!==selected?.id);
  if(!pool.includes(shuffleNext))shuffleNext=pool.length?pool[Math.floor(Math.random()*pool.length)]:null;
  return shuffleNext;
@@ -1346,6 +1489,7 @@ function pumpCovers(){while(coverWorkers<2&&coverQueue.length){const t=coverQueu
 function retryArt(t){if(!t||covers.has(t.id))return;queueEmbedded(t);}
 async function artwork(t){if(!t.has_cover||covers.has(t.id)||coverPending.has(t.id)||!init)return;coverPending.add(t.id);try{const blob=await(await request('/art',{id:t.id})).blob();if(!blob.type.startsWith('image/'))return;const u=rememberCover(t.id,blob,t.cover||'');setCover(t.id,u);}catch(e){}finally{coverPending.delete(t.id);}}function step(direction,automatic=false){
  if(!tracks.length)return;
+ if(direction>0&&!automatic)noteSkip();
  if(direction>0&&playNextUp())return;
  if(mixing()){
   if(direction<0){const id=history.pop();const t=tracks.find(t=>t.id===id);if(t)select(t,false);else if(selected)select(selected,true);return;}
@@ -1945,6 +2089,12 @@ body[data-playlist="true"] .list-heading{display:none}
 .top-row .pl-art{flex:none;width:50px;border-radius:50%;font-size:18px}.top-text{flex:1;min-width:0}.top-text strong{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:15px;font-weight:600}
 .top-bar{display:block;height:4px;margin-top:8px;border-radius:4px;background:#ffffff12;overflow:hidden}.top-bar::after{content:'';display:block;height:100%;border-radius:4px;background:#1687ff;transform-origin:0 50%;transform:scaleX(var(--part,0));transition:transform .4s ease}
 .top-row small{flex:none;min-width:80px;text-align:right;font-size:13px;color:#a0a0a9}@media(prefers-reduced-motion:reduce){.top-row,.top-bar::after{transition:none}}
+.recap-card{display:flex;align-items:center;gap:13px;width:100%;margin-top:22px;padding:14px 16px;border:1px solid #ffffff1a;border-radius:22px;background:linear-gradient(110deg,#ff4fd838,#7a3dff40 52%,#23c4ff30),#141417;color:inherit;text-align:left;transition:transform .16s ease}.recap-card[hidden]{display:none}.recap-card:active{transform:scale(.98)}
+.recap-spark{flex:none;display:grid;place-items:center;width:44px;height:44px;border-radius:14px;background:#ffffff1c}.recap-spark svg{width:24px;height:24px}.recap-card small{display:block;margin-top:3px;font-size:13px;color:#b9bac6}.recap-card .top-text strong{font-size:17px;font-weight:700}.recap-card .pl-mark{color:#fff}
+.recap-chips{flex:none;display:flex;gap:8px;margin:0 -16px;padding:0 16px;overflow-x:auto;scrollbar-width:none}.recap-chips::-webkit-scrollbar{display:none}.recap-chips button{flex:none;min-height:40px;padding:0 16px;border:0;border-radius:20px;background:#26282f;color:#c5cad4;font-size:15px}.recap-chips button.on{background:#1687ff;color:#fff;font-weight:600}
+.recap-hero{display:grid;gap:4px;padding:20px;border-radius:22px;background:linear-gradient(125deg,#ff4fd870,#7a3dff80 50%,#23c4ff60),#141417}.recap-hero strong{font-size:38px;line-height:1.1;font-weight:800;letter-spacing:-1px}.recap-hero small{font-size:15px;color:#ffffffd0}
+.recap h3{margin:16px 2px 4px;font-size:18px}.recap .top-row small{min-width:66px}.recap .top-row .pl-art:not(.round){border-radius:12px}.recap-by{display:block;margin-top:2px;font-size:13px;color:#a0a0a9;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.recap-picture{display:block;min-height:0;max-width:100%;max-height:62vh;margin:0 auto;border-radius:20px;-webkit-touch-callout:default}.recap-hint{margin:0;text-align:center;font-size:14px;color:#a0a0a9}
 .shelf[hidden]{display:none}.shelf h2{margin:22px 2px 11px;font-size:21px;font-weight:750;letter-spacing:-.6px}
 .shelf-row{display:flex;gap:13px;margin:0 -15px;padding:0 17px;overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:none;-webkit-overflow-scrolling:touch}.shelf-row::-webkit-scrollbar{display:none}
 .shelf-tile{flex:none;display:flex;flex-direction:column;width:132px;padding:0;border:0;background:transparent;text-align:left;transition:transform .16s ease}.shelf-tile:active{transform:scale(.97)}
