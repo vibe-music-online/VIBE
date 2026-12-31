@@ -402,9 +402,9 @@ el('mwPrev').onclick=()=>step(-1);el('mwNext').onclick=()=>step(1);
 el('mwPlay').onclick=toggleWave;el('mwLike').onclick=()=>{if(selected)toggleLike(selected.id);};
 // Sliding along the song line of the wave or along the mini player seeks. It moves from the current place, so a plain tap changes nothing.
 let slide=null;
-function slideSeek(line,skip,allowed,show){
+function slideSeek(line,skip,allowed){
  const time=v=>Math.floor(v/60)+':'+String(Math.floor(v%60)).padStart(2,'0'),known=()=>audio.duration>0&&Number.isFinite(audio.duration);let slidAt=0;
- const stop=()=>{slide=null;line.classList.remove('seeking');drawWave();};
+ const stop=()=>{slide=null;showSlide('');drawWave();};
  line.addEventListener('pointerdown',e=>{
   slidAt=0;if(slide||!e.isPrimary||e.button||!selected||!allowed()||e.target.closest(skip)||!known())return;
   slide={line,pointer:e.pointerId,x:e.clientX,y:e.clientY,id:selected.id,on:false,to:0};
@@ -414,10 +414,10 @@ function slideSeek(line,skip,allowed,show){
   if(!mine(e))return;const g=slide,all=audio.duration;if(selected?.id!==g.id||!known()){stop();return;}
   if(!g.on){
    const dx=Math.abs(e.clientX-g.x),dy=Math.abs(e.clientY-g.y);if(dy>10&&dy>dx){slide=null;return;}if(dx<7)return;
-   g.on=true;g.x=e.clientX;g.from=audio.currentTime;line.classList.add('seeking');try{line.setPointerCapture(g.pointer);tg?.HapticFeedback?.selectionChanged();}catch(e){}
+   g.on=true;g.x=e.clientX;g.from=audio.currentTime;try{line.setPointerCapture(g.pointer);tg?.HapticFeedback?.selectionChanged();}catch(e){}
   }
   g.to=Math.max(0,Math.min(all,g.from+(e.clientX-g.x)/line.offsetWidth*all));
-  fillLines(g.to/all);show(time(g.to)+' / '+time(all));
+  fillLines(g.to/all);showSlide(time(g.to)+' / '+time(all));
  });
  addEventListener('pointerup',e=>{
   if(!mine(e))return;const g=slide;
@@ -428,8 +428,13 @@ function slideSeek(line,skip,allowed,show){
  // The end of a slide is not a tap.
  line.addEventListener('click',e=>{if(Date.now()-slidAt<400){slidAt=0;e.preventDefault();e.stopPropagation();}},true);
 }
-slideSeek(el('mwNow'),'.mw-like',inWave,text=>{el('mwSong').textContent=text;});
-slideSeek(document.querySelector('.player'),'.quick,.controls',()=>true,text=>{document.querySelector('.player .meta').dataset.time=text;});
+// Both lines show the same song, so they move and show the time together.
+function showSlide(text){
+ const player=document.querySelector('.player');player.classList.toggle('seeking',!!text);player.querySelector('.meta').dataset.time=text;
+ el('mwNow').classList.toggle('seeking',!!text&&inWave());if(text&&inWave())el('mwSong').textContent=text;
+}
+slideSeek(el('mwNow'),'.mw-like',inWave);
+slideSeek(document.querySelector('.player'),'.quick,.controls',()=>true);
 // A song started from another section stays in the mini player; the wave screen then offers to start the wave.
 function inWave(){return !!selected&&queueView==='wave';}
 function drawWave(){
@@ -1672,7 +1677,7 @@ body[data-playlist="true"] .list-heading{display:none}
 /* The wave: soft gradients that only move and turn, so the phone draws them without effort (no blur filters). */
 @property --mw{syntax:'<color>';inherits:true;initial-value:#235caa}
 body{transition:--mw 1.2s ease}
-.mywave{display:none;position:relative;margin:0 -15px;padding:0 22px;min-height:min(500px,57svh);flex-direction:column;align-items:center;justify-content:center;overflow-x:clip;overflow-y:visible;text-align:center}.brand{position:relative;z-index:1}
+.mywave{display:none;position:relative;margin:0 -15px;padding:0 15px;min-height:min(500px,57svh);flex-direction:column;align-items:center;justify-content:center;overflow-x:clip;overflow-y:visible;text-align:center}.brand{position:relative;z-index:1}
 body[data-view="home"] .mywave{display:flex}body[data-view="home"] .library-tools,body[data-view="home"] .list-heading{display:none}
 .mw-blob{position:absolute;left:50%;top:43%;width:min(122vw,520px);aspect-ratio:1;transform:translate(-50%,-50%);pointer-events:none}
 .mw-blob i{position:absolute;inset:0;border-radius:50%;will-change:transform;animation:mw-turn 26s linear infinite}
@@ -1691,7 +1696,7 @@ body[data-view="home"] .mywave{display:flex}body[data-view="home"] .library-tool
 .mw-controls button{display:grid;place-items:center;width:52px;height:52px;padding:0;border:0;border-radius:50%;background:#0000003d;color:#fff;transition:transform .16s ease}.mw-controls button:active{transform:scale(.93)}.mw-controls button:disabled{opacity:.35}.mw-controls svg{width:22px;height:22px}
 .mw-controls .mw-play{width:96px;height:96px;background:#fff;color:#0b0c10;box-shadow:0 10px 40px #0006}.mw-play svg{width:40px;height:40px}
 .mw-now{touch-action:pan-y;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;position:relative;display:flex;align-items:center;width:100%;max-width:430px;min-height:58px;border-radius:30px;background:#ffffff1c;overflow:hidden}
-.mw-fill{position:absolute;inset:0;background:#ffffff1f;transform-origin:0 50%;transform:scaleX(var(--at,0));transition:transform .3s linear}.mw-now.seeking .mw-fill{background:#ffffff4d;transition:none}.mw-now.seeking .mw-song{font-size:18px;font-variant-numeric:tabular-nums}
+.mw-fill{position:absolute;inset:0;background:#ffffff1f;transform-origin:0 50%;transform:scaleX(var(--at,0))}.mw-now.seeking .mw-fill{background:#ffffff4d}.mw-now.seeking .mw-song{font-size:18px;font-variant-numeric:tabular-nums}
 .mw-song{position:relative;flex:1;min-width:0;min-height:58px;padding:9px 6px 9px 22px;border:0;background:transparent;color:#fff;font-size:15px;font-weight:700;line-height:1.25;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;align-content:center;overflow-wrap:anywhere}
 .mw-like{position:relative;flex:none;display:grid;place-items:center;width:56px;height:58px;padding:0;border:0;background:transparent;color:#fff}.mw-like[hidden]{display:none}.mw-like svg{width:25px;height:25px}.mw-like.liked{color:#ff5f8f}.mw-song:last-child,.mw-song:has(+[hidden]){padding-right:22px}
 body[data-view="home"].no-song:not(.vibe-full-active) .player:not(:has(#playerStatus:not(:empty))){visibility:hidden!important;opacity:0!important;pointer-events:none!important}
