@@ -174,7 +174,7 @@ export default {async fetch(req,env,ctx){
  await tg(env.BOT_TOKEN,'setWebhook',{url:u.origin+'/webhook',secret_token:env.WEBHOOK_SECRET,allowed_updates:['message']});
  // The commands behind the menu button next to the message field.
  try{
-  await tg(env.BOT_TOKEN,'setMyCommands',{commands:[{command:'start',description:'Открыть VIBE'},{command:'clean',description:'Очистить чат, песни останутся'}],scope:{type:'chat',chat_id:Number(env.OWNER_ID)}});
+  await tg(env.BOT_TOKEN,'setMyCommands',{commands:[{command:'start',description:'🎵 Открыть VIBE'},{command:'clean',description:'🧹 Очистить чат'}],scope:{type:'chat',chat_id:Number(env.OWNER_ID)}});
   await tg(env.BOT_TOKEN,'setChatMenuButton',{chat_id:Number(env.OWNER_ID),menu_button:{type:'commands'}});
  }catch(e){console.log('menu',e.message);}
  return json({ok:true});
