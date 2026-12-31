@@ -1,5 +1,5 @@
 <!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#100d18"><title>VIBE · Telegram · build art-swipe-v4</title><script src="https://telegram.org/js/telegram-web-app.js"></script><script defer src="https://cdn.jsdelivr.net/npm/jsmediatags@3.9.7/dist/jsmediatags.min.js"></script><style>
-*{box-sizing:border-box}body{margin:0;background:#100d18;color:#f8f5ff;font:16px system-ui;padding:24px 18px calc(110px + env(safe-area-inset-bottom))}main{max-width:640px;margin:auto}h1{font-size:38px;letter-spacing:-2px;margin:12px 0}h1 span{color:#c394ff}p{color:#b9a8cc}button{font:inherit;color:inherit;cursor:pointer}.track{display:flex;width:100%;text-align:left;gap:12px;align-items:center;border:1px solid #ffffff18;background:#1a1424;padding:14px;border-radius:16px;margin:8px 0}.art{background:#332344;border-radius:10px;padding:12px;color:#c394ff}.meta{display:grid;gap:4px;overflow:hidden}.meta strong{overflow-wrap:anywhere}.meta small{color:#b9a8cc}.player{position:fixed;bottom:0;left:0;right:0;background:#1b1426;border-top:1px solid #c394ff55;padding:14px 20px calc(14px + env(safe-area-inset-bottom))}audio{width:100%;height:44px}.badge{color:#9ed7ff;font-size:12px}a{color:#b9ddff}.track.active{border-color:#c394ff;background:#2c1d3d}.track.active .art{background:#7446a4;color:white}.player{z-index:2;background:#1b1426f5;backdrop-filter:blur(20px)}.now{display:flex;align-items:center;gap:12px;margin-bottom:8px}.now .art{width:48px;height:48px;display:grid;place-items:center;flex:none}.now .meta{flex:1}.controls{display:flex;justify-content:center;align-items:center;gap:16px;margin:6px 0}.ctrl{border:0;background:transparent;border-radius:12px;padding:8px 12px;color:#d9c8e9;min-width:42px}.ctrl.on{color:#d1a2ff;background:#7446a455}.ctrl:disabled{opacity:.35}.play{background:#c394ff;color:#160e20;border-radius:50%;width:48px;height:48px;font-size:23px;padding:0}.ctrl:focus-visible,.track:focus-visible{outline:2px solid #c394ff}#current{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#artist{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.notice{font-size:13px;margin:4px 0}.refresh{justify-content:center}body{padding-bottom:calc(230px + env(safe-area-inset-bottom))}audio{display:block}.now{cursor:pointer}.now .meta{min-width:0}.art{overflow:hidden;position:relative;display:grid;place-items:center}.art img{width:100%;height:100%;object-fit:cover;position:absolute;inset:0}.full{display:none;position:fixed;inset:0;z-index:5;overflow:auto;background:radial-gradient(ellipse at 50% 20%,#69449b,#21152f 55%,#100d18 100%);padding:calc(18px + env(safe-area-inset-top)) 24px calc(24px + env(safe-area-inset-bottom))}.full.open{display:flex;flex-direction:column;justify-content:center;gap:18px}.full .art{width:min(78vw,360px);aspect-ratio:1;margin:auto;border-radius:26px;font-size:80px;background:linear-gradient(145deg,#8c5cc2,#35224f);box-shadow:0 24px 70px #080510aa;flex:none}.full h2{margin:0;font-size:28px;overflow-wrap:anywhere}.full p{margin:0}.close{position:absolute;top:calc(14px + env(safe-area-inset-top));left:20px;border:0;background:#ffffff18;color:white;border-radius:50%;width:44px;height:44px;font-size:24px}.full .audio-slot{min-height:44px}.full .controls{gap:12px}.full .ctrl{font-size:22px;min-width:40px;padding:8px}.full .play{width:60px;height:60px}.track .art{width:46px;height:46px;flex:none;padding:0}.track .art img{border-radius:8px}.player .art{padding:0}.now:focus-visible{outline:2px solid #c394ff}.full .notice{color:#e1caff}.full .nowinfo{display:grid;gap:8px}.full .ctrl:not(.play){color:#e4caff}.full .ctrl.on{color:white;background:#9c65d4}.full audio{width:100%}.full .play{color:#160e20}@media(max-height:680px){.full.open{justify-content:flex-start;padding-top:calc(70px + env(safe-area-inset-top))}.full .art{width:min(58vw,280px)}}.library-tools{display:grid;gap:12px;margin:16px 0}.library-tools input{width:100%;background:#1a1424;border:1px solid #ffffff25;border-radius:12px;padding:12px;color:inherit;font:inherit}.tabs{display:flex;gap:8px;overflow:auto;scrollbar-width:none}.chip{white-space:nowrap;background:#1a1424;border:1px solid #ffffff20;border-radius:20px;padding:8px 13px}.chip.active{background:#7446a4;border-color:#c394ff}.row{display:flex;gap:8px;align-items:center}.row .track{flex:1;min-width:0}.heart,.more{border:0;background:transparent;color:#c394ff;padding:8px;font-size:23px}.heart.liked{color:#ff83b7}.menu{background:#261b35;border:1px solid #ffffff25;border-radius:14px;padding:8px;margin-bottom:8px;display:grid;gap:4px}.menu button{background:transparent;border:0;text-align:left;padding:10px;border-radius:8px}.menu button:hover{background:#ffffff12}.full .nowinfo{position:relative}.full .heart{position:absolute;right:0;top:0}.full h2,.full p{padding-right:44px}.empty{padding:18px 4px;color:#b9a8cc}.track .meta{flex:1;min-width:0}</style><style>#openFull{cursor:pointer;touch-action:manipulation;pointer-events:auto;position:relative;z-index:2}#openFull>*{pointer-events:none}#full[hidden]{display:none!important}#full:not([hidden]){position:fixed;inset:0;z-index:10000;overflow:auto;pointer-events:auto}#full .close{position:relative;z-index:10001;pointer-events:auto;touch-action:manipulation} .art{display:grid;place-items:center}</style></head><body><main><p class="badge">VIBE × TELEGRAM</p><h1>Твой звук<span>.</span></h1><p>Перешли песню боту @VibeCloudMusicBot — она появится здесь.</p><div class="library-tools"><input id="searchLibrary" type="search" enterkeyhint="search" placeholder="Поиск по названию или исполнителю…" aria-label="Поиск"><nav class="tabs" id="tabs" aria-label="Медиатека"></nav></div><p id="status" role="status">Загружаем медиатеку…</p><section id="home" hidden></section><div id="list"></div><button id="refresh" class="track" type="button">↻ Обновить список</button></main><footer class="player"><div class="now" id="openFull" role="button" tabindex="0" aria-label="Открыть полноэкранный плеер"><span class="art" id="miniArt">♫</span><div class="meta"><strong id="current">Выбери песню</strong><small id="artist">VIBE · Telegram</small></div></div><audio id="audio" controls playsinline preload="metadata"></audio><div class="controls"><button id="shuffle" class="ctrl" aria-label="Перемешать" aria-pressed="false" title="Перемешать">⤨</button><button id="prev" class="ctrl" aria-label="Предыдущий трек">⏮</button><button id="play" class="ctrl play" aria-label="Воспроизвести">▶</button><button id="next" class="ctrl" aria-label="Следующий трек">⏭</button><button id="repeat" class="ctrl" aria-label="Повтор выключен" aria-pressed="false" title="Повтор">↻</button></div><p id="playerStatus" class="notice" role="status"></p></footer><section class="full" id="full" role="dialog" aria-modal="true" aria-label="Сейчас играет"><button class="close" id="closeFull" aria-label="Закрыть"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9.5l6 6 6-6"/></svg></button><div class="art" id="fullArt">♫</div><div class="nowinfo"><h2 id="fullTitle">Выбери песню</h2><p id="fullArtist">VIBE · Telegram</p><button id="fullHeart" class="heart" aria-label="Добавить в любимые">♡</button></div><div id="audioHome"></div><div id="controlsHome"></div><div id="statusHome"></div></section><script>
+*{box-sizing:border-box}body{margin:0;background:#100d18;color:#f8f5ff;font:16px system-ui;padding:24px 18px calc(110px + env(safe-area-inset-bottom))}main{max-width:640px;margin:auto}h1{font-size:38px;letter-spacing:-2px;margin:12px 0}h1 span{color:#c394ff}p{color:#b9a8cc}button{font:inherit;color:inherit;cursor:pointer}.track{display:flex;width:100%;text-align:left;gap:12px;align-items:center;border:1px solid #ffffff18;background:#1a1424;padding:14px;border-radius:16px;margin:8px 0}.art{background:#332344;border-radius:10px;padding:12px;color:#c394ff}.meta{display:grid;gap:4px;overflow:hidden}.meta strong{overflow-wrap:anywhere}.meta small{color:#b9a8cc}.player{position:fixed;bottom:0;left:0;right:0;background:#1b1426;border-top:1px solid #c394ff55;padding:14px 20px calc(14px + env(safe-area-inset-bottom))}audio{width:100%;height:44px}.badge{color:#9ed7ff;font-size:12px}a{color:#b9ddff}.track.active{border-color:#c394ff;background:#2c1d3d}.track.active .art{background:#7446a4;color:white}.player{z-index:2;background:#1b1426f5;backdrop-filter:blur(20px)}.now{display:flex;align-items:center;gap:12px;margin-bottom:8px}.now .art{width:48px;height:48px;display:grid;place-items:center;flex:none}.now .meta{flex:1}.controls{display:flex;justify-content:center;align-items:center;gap:16px;margin:6px 0}.ctrl{border:0;background:transparent;border-radius:12px;padding:8px 12px;color:#d9c8e9;min-width:42px}.ctrl.on{color:#d1a2ff;background:#7446a455}.ctrl:disabled{opacity:.35}.play{background:#c394ff;color:#160e20;border-radius:50%;width:48px;height:48px;font-size:23px;padding:0}.ctrl:focus-visible,.track:focus-visible{outline:2px solid #c394ff}#current{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#artist{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.notice{font-size:13px;margin:4px 0}.refresh{justify-content:center}body{padding-bottom:calc(230px + env(safe-area-inset-bottom))}audio{display:block}.now{cursor:pointer}.now .meta{min-width:0}.art{overflow:hidden;position:relative;display:grid;place-items:center}.art img{width:100%;height:100%;object-fit:cover;position:absolute;inset:0}.full{display:none;position:fixed;inset:0;z-index:5;overflow:auto;background:radial-gradient(ellipse at 50% 20%,#69449b,#21152f 55%,#100d18 100%);padding:calc(18px + env(safe-area-inset-top)) 24px calc(24px + env(safe-area-inset-bottom))}.full.open{display:flex;flex-direction:column;justify-content:center;gap:18px}.full .art{width:min(78vw,360px);aspect-ratio:1;margin:auto;border-radius:26px;font-size:80px;background:linear-gradient(145deg,#8c5cc2,#35224f);box-shadow:0 24px 70px #080510aa;flex:none}.full h2{margin:0;font-size:28px;overflow-wrap:anywhere}.full p{margin:0}.close{position:absolute;top:calc(14px + env(safe-area-inset-top));left:20px;border:0;background:#ffffff18;color:white;border-radius:50%;width:44px;height:44px;font-size:24px}.full .audio-slot{min-height:44px}.full .controls{gap:12px}.full .ctrl{font-size:22px;min-width:40px;padding:8px}.full .play{width:60px;height:60px}.track .art{width:46px;height:46px;flex:none;padding:0}.track .art img{border-radius:8px}.player .art{padding:0}.now:focus-visible{outline:2px solid #c394ff}.full .notice{color:#e1caff}.full .nowinfo{display:grid;gap:8px}.full .ctrl:not(.play){color:#e4caff}.full .ctrl.on{color:white;background:#9c65d4}.full audio{width:100%}.full .play{color:#160e20}@media(max-height:680px){.full.open{justify-content:flex-start;padding-top:calc(70px + env(safe-area-inset-top))}.full .art{width:min(58vw,280px)}}.library-tools{display:grid;gap:12px;margin:16px 0}.library-tools input{width:100%;background:#1a1424;border:1px solid #ffffff25;border-radius:12px;padding:12px;color:inherit;font:inherit}.tabs{display:flex;gap:8px;overflow:auto;scrollbar-width:none}.chip{white-space:nowrap;background:#1a1424;border:1px solid #ffffff20;border-radius:20px;padding:8px 13px}.chip.active{background:#7446a4;border-color:#c394ff}.row{display:flex;gap:8px;align-items:center}.row .track{flex:1;min-width:0}.heart,.more{border:0;background:transparent;color:#c394ff;padding:8px;font-size:23px}.heart.liked{color:#ff83b7}.menu{background:#261b35;border:1px solid #ffffff25;border-radius:14px;padding:8px;margin-bottom:8px;display:grid;gap:4px}.menu button{background:transparent;border:0;text-align:left;padding:10px;border-radius:8px}.menu button:hover{background:#ffffff12}.full .nowinfo{position:relative}.full .heart{position:absolute;right:0;top:0}.full h2,.full p{padding-right:44px}.empty{padding:18px 4px;color:#b9a8cc}.track .meta{flex:1;min-width:0}</style><style>#openFull{cursor:pointer;touch-action:manipulation;pointer-events:auto;position:relative;z-index:2}#openFull>*{pointer-events:none}#full[hidden]{display:none!important}#full:not([hidden]){position:fixed;inset:0;z-index:10000;overflow:auto;pointer-events:auto}#full .close{position:relative;z-index:10001;pointer-events:auto;touch-action:manipulation} .art{display:grid;place-items:center}</style></head><body><main><p class="badge">VIBE × TELEGRAM</p><h1>Твой звук<span>.</span></h1><p>Перешли песню боту @VibeCloudMusicBot — она появится здесь.</p><section class="mywave" aria-label="Моя волна"><div class="mw-blob" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div><h1>Моя волна</h1><div class="mw-controls"><button type="button" id="mwPrev" aria-label="Предыдущая песня"></button><button type="button" id="mwPlay" class="mw-play"></button><button type="button" id="mwNext" aria-label="Следующая песня"></button></div><div class="mw-now" id="mwNow"><i class="mw-fill"></i><button type="button" class="mw-song" id="mwSong"></button><button type="button" class="mw-like" id="mwLike"></button></div></section><div class="library-tools"><input id="searchLibrary" type="search" enterkeyhint="search" placeholder="Поиск по названию или исполнителю…" aria-label="Поиск"><nav class="tabs" id="tabs" aria-label="Медиатека"></nav></div><p id="status" role="status">Загружаем медиатеку…</p><section id="home" hidden></section><div id="list"></div><button id="refresh" class="track" type="button">↻ Обновить список</button></main><footer class="player"><div class="now" id="openFull" role="button" tabindex="0" aria-label="Открыть полноэкранный плеер"><span class="art" id="miniArt">♫</span><div class="meta"><strong id="current">Выбери песню</strong><small id="artist">VIBE · Telegram</small></div></div><audio id="audio" controls playsinline preload="metadata"></audio><div class="controls"><button id="shuffle" class="ctrl" aria-label="Перемешать" aria-pressed="false" title="Перемешать">⤨</button><button id="prev" class="ctrl" aria-label="Предыдущий трек">⏮</button><button id="play" class="ctrl play" aria-label="Воспроизвести">▶</button><button id="next" class="ctrl" aria-label="Следующий трек">⏭</button><button id="repeat" class="ctrl" aria-label="Повтор выключен" aria-pressed="false" title="Повтор">↻</button></div><p id="playerStatus" class="notice" role="status"></p></footer><section class="full" id="full" role="dialog" aria-modal="true" aria-label="Сейчас играет"><button class="close" id="closeFull" aria-label="Закрыть"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9.5l6 6 6-6"/></svg></button><div class="art" id="fullArt">♫</div><div class="nowinfo"><h2 id="fullTitle">Выбери песню</h2><p id="fullArtist">VIBE · Telegram</p><button id="fullHeart" class="heart" aria-label="Добавить в любимые">♡</button></div><div id="audioHome"></div><div id="controlsHome"></div><div id="statusHome"></div></section><script>
 (()=>{'use strict';
 const nativeDebug={events:[],actions:{},mode:'browser'}; function nativeLog(message){nativeDebug.events.push(new Date().toLocaleTimeString()+' '+message);if(nativeDebug.events.length>60)nativeDebug.events.shift();console.debug('[VIBE native]',message);} const startupWatch=setTimeout(()=>{const n=document.getElementById('status');if(n&&n.textContent.includes('Загружаем'))n.textContent='Плеер не запустился. Закрой и открой через новую кнопку бота (/start).';},12000);
 const api='https://vibe-telegram.djeban903.workers.dev',tg=window.Telegram?.WebApp;
@@ -24,11 +24,11 @@ showFull(false);el('openFull').addEventListener('click',()=>showFull(true));el('
 let tracks=[],selected=null,objectUrl=null,coverUrl=null,controller=null,serial=0,shuffle=false,repeat=0,history=[];const covers=new Map();const lastKey='vibe-last:'+String(tg?.initDataUnsafe?.user?.id||'local');let lastId=null;try{lastId=localStorage.getItem(lastKey);}catch(e){}
 const key='vibe-library-v1:'+String(tg?.initDataUnsafe?.user?.id||'local');
 let saved={favorites:[],playlists:{}};try{const p=JSON.parse(localStorage.getItem(key)||'null');if(p&&Array.isArray(p.favorites)&&p.playlists&&typeof p.playlists==='object')saved=p;}catch(e){}
-let view='all',query='';function persist(){saved.updated=Math.max(Date.now(),(saved.updated||0)+1);scheduleCloud();try{localStorage.setItem(key,JSON.stringify(saved));}catch(e){status.textContent='Не удалось сохранить изменения на этом устройстве.';}}
+let view='home',query='';function persist(){saved.updated=Math.max(Date.now(),(saved.updated||0)+1);scheduleCloud();try{localStorage.setItem(key,JSON.stringify(saved));}catch(e){status.textContent='Не удалось сохранить изменения на этом устройстве.';}}
 function isLiked(id){return saved.favorites.includes(String(id));}
 function toggleLike(id){id=String(id);saved.favorites=isLiked(id)?saved.favorites.filter(x=>x!==id):[...saved.favorites,id];persist();render();}
 function playlistIds(){return Object.hasOwn(saved.playlists,view.slice(3))?saved.playlists[view.slice(3)]:[];}
-function filtered(){const q=query.trim().toLocaleLowerCase();if(view==='playlists'&&!q)return [];return viewTracks(view).filter(t=>(!q||((t.title||'')+' '+(t.artist||'')).toLocaleLowerCase().includes(q)));}
+function filtered(){const q=query.trim().toLocaleLowerCase();if((view==='playlists'||view==='home')&&!q)return [];return viewTracks(view).filter(t=>(!q||((t.title||'')+' '+(t.artist||'')).toLocaleLowerCase().includes(q)));}
 function setOwn(box,name,value){Object.defineProperty(box,name,{value,enumerable:true,writable:true,configurable:true});}
 function setPlaylist(name,ids){setOwn(saved.playlists,name,ids);}
 // saved.info[name]={about,pic}: the description and the picture chosen by the owner, both optional.
@@ -137,7 +137,7 @@ function slideMenu(menu,open){
  const end=()=>{if(!menu.classList.contains('closing'))return;menu.classList.remove('closing');menu.hidden=true;buttons();};
  const a=motion(menu,[box(tall,1),{...box(0,0),...slim}],200);if(a)a.finished.then(end,()=>{});else end();
 }
-function showView(v){const changed=v!==view;view=v;render();if(changed)appear([...list.querySelectorAll('.section-actions,.pl-hero,.pl-row,.pl-new,.sort-bar,.row,.empty')],8);}
+function showView(v){const changed=v!==view;view=v;if(v==='home')query=el('searchLibrary').value='';render();if(changed)appear([...list.querySelectorAll('.section-actions,.col-wave,.col-liked,.pl-hero,.pl-row,.pl-new,.sort-bar,.row,.empty')],8);}
 function openPlaylist(name,art){
  const from=art?.getBoundingClientRect();if(view==='playlists')playlistsScroll=window.scrollY;
  view='pl:'+name;render();window.scrollTo({top:0});
@@ -235,11 +235,15 @@ function drawSection(){
   if(!q){if(!names.length)box.append(node('p','empty','Собери песни под настроение: в дорогу, на тренировку, на вечер.'));const add=node('button','pl-new','+ Новый плейлист');add.type='button';add.onclick=makePlaylist;box.append(add);}
   if(box.childNodes.length)list.append(box);return;
  }
- if(view==='all'||q)return;
+ if(view==='home'||q)return;
+ if(view==='all'){drawCollection();return;}
  const bar=node('nav','section-actions'),songs=viewTracks(view),name=view.slice(3);
  const put=(label,icon,fn)=>{const b=node('button',icon?'round':'main',icon?'':label);b.type='button';if(icon){b.innerHTML=icon;b.setAttribute('aria-label',label);}b.onclick=fn;bar.append(b);return b;};
  put('▶\uFE0E Слушать',null,()=>playSection(false)).disabled=!songs.length;put('Перемешать',plIcons.mix,()=>playSection(true)).disabled=!songs.length;
- if(view==='favorites'){if(songs.length)list.append(bar);return;}
+ if(view==='favorites'){
+  const hero=node('section','pl-hero'),back=node('button','pl-back'),art=node('span','pl-art liked-art');back.type='button';back.innerHTML=plIcons.back;back.setAttribute('aria-label','Коллекция');back.onclick=()=>{view='all';render();window.scrollTo({top:0});appear([...list.children],0);};art.innerHTML=heartFull;
+  hero.append(back,art,node('h2','','Мне нравится'),node('small','',songsWord(songs.length)),bar);list.append(hero);return;
+ }
  if(view.startsWith('ar:')){
   const hero=node('section','pl-hero'),back=node('button','pl-back');back.type='button';back.innerHTML=plIcons.back;back.setAttribute('aria-label','На главную');back.onclick=closeArtist;
   hero.append(back,artistArt(name),node('h2','',name),node('small','',songsWord(songs.length)),bar);list.append(hero);return;
@@ -329,10 +333,61 @@ function songTile(t){
  return b;
 }
 function drawHome(){
- const home=el('home');home.hidden=view!=='all'||!!query.trim()||!tracks.length;if(home.hidden)return;
+ const home=el('home');home.hidden=view!=='home'||!tracks.length;if(home.hidden)return;
  const byId=new Map(tracks.map(t=>[String(t.id),t]));
  drawShelf('recent','Недавно слушали',heard.recent.map(id=>byId.get(id)).filter(Boolean).map(t=>[JSON.stringify([t.id,t.title,t.artist,t.cover]),t]),songTile);
  drawShelf('artists','Любимые исполнители',topArtists().map(a=>[a.key,a]),a=>{const art=artistArt(a.name),b=shelfTile(art,a.name,'','Исполнитель '+a.name);b.onclick=()=>openArtist(a.name,art);return b;});
+}
+const heartLine=lineIcon('M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1.1-1.1a5.5 5.5 0 0 0-7.8 7.8L12 21l8.8-8.6a5.5 5.5 0 0 0 0-7.8z'),heartFull=heartLine.replace('fill="none"','fill="currentColor"');
+const solid=d=>'<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="'+d+'"/></svg>',playIcon=solid('M7.5 4.6v14.8c0 .8.9 1.3 1.5.8l10.6-7.4a1 1 0 0 0 0-1.6L9 3.8c-.6-.5-1.5 0-1.5.8z'),pauseIcon=solid('M7 4h3.2v16H7zM13.8 4H17v16h-3.2z');
+function waveOn(){return queueView==='wave'&&!audio.paused;}
+function toggleWave(){
+ if(!tracks.length)return;
+ if(queueView==='wave'&&selected){el('play').click();return;}
+ const pool=tracks.length>1?tracks.filter(t=>t.id!==selected?.id):tracks;
+ history=[];playFrom('wave',pool[Math.floor(Math.random()*pool.length)]);
+}
+el('mwPrev').innerHTML=solid('M5 5h2v14H5zM19 5v14L8 12z');el('mwNext').innerHTML=solid('M17 5h2v14h-2zM5 5l11 7-11 7z');
+el('mwPrev').onclick=()=>step(-1);el('mwNext').onclick=()=>step(1);
+el('mwPlay').onclick=toggleWave;el('mwSong').onclick=()=>{if(inWave())showFull(true);else toggleWave();};el('mwLike').onclick=()=>{if(selected)toggleLike(selected.id);};
+// A song started from another section stays in the mini player; the wave screen then offers to start the wave.
+function inWave(){return !!selected&&queueView==='wave';}
+function drawWave(){
+ const on=waveOn(),own=inWave(),liked=own&&isLiked(selected.id),b=el('mwPlay'),like=el('mwLike');
+ document.body.classList.toggle('wave-on',on);document.body.classList.toggle('wave-idle',!own&&!!selected);
+ b.innerHTML=on?pauseIcon:playIcon;b.setAttribute('aria-label',on?'Пауза':'Включить мою волну');b.disabled=!tracks.length;
+ el('mwPrev').disabled=el('mwNext').disabled=!own;
+ el('mwSong').textContent=own?(selected.artist?selected.artist+' — ':'')+(selected.title||'Без названия'):tracks.length?'В волне '+songsWord(tracks.length):'Перешли песню боту, и волна оживёт';
+ like.hidden=!own;waveFill();like.innerHTML=liked?heartFull:heartLine;like.classList.toggle('liked',liked);like.setAttribute('aria-label',liked?'Убрать из любимых':'Добавить в любимые');
+ const banner=list.querySelector('.col-wave');if(banner)paintBanner(banner);
+}
+function waveFill(){el('mwNow').style.setProperty('--at',String(inWave()&&audio.duration>0&&Number.isFinite(audio.duration)?Math.min(1,audio.currentTime/audio.duration):0));}
+for(const ev of ['timeupdate','seeked','emptied','loadedmetadata'])audio.addEventListener(ev,waveFill);
+// The wave takes the colour of the current cover.
+{const paintWave=()=>{const c=el('full').style.getPropertyValue('--album-rgb'),v=c?'rgb('+c+')':'';if(document.body.style.getPropertyValue('--mw')!==v)document.body.style.setProperty('--mw',v);};new MutationObserver(paintWave).observe(el('full'),{attributes:true,attributeFilter:['style']});paintWave();}
+// The main screen already shows the current song, so while the wave plays the mini player waits until that line is scrolled away.
+new IntersectionObserver(e=>{document.body.dataset.mini=e[e.length-1].isIntersecting?'off':'on';},{rootMargin:'0px 0px -90px 0px'}).observe(el('mwNow'));
+// Collection: the wave, liked songs, then every song of the library.
+function paintBanner(b){const on=waveOn();b.querySelector('strong').innerHTML=(on?pauseIcon:playIcon)+'<span>'+(on?'Играет':'Моя волна')+'</span>';b.setAttribute('aria-label',on?'Поставить волну на паузу':'Включить мою волну');}
+let likedAt=0;
+function drawCollection(){
+ if(!tracks.length)return;
+ const wave=node('button','col-wave');wave.type='button';wave.append(node('small','','Все мои песни вперемешку'),node('strong'));wave.onclick=toggleWave;paintBanner(wave);list.append(wave);
+ const byId=new Map(tracks.map(t=>[String(t.id),t])),songs=saved.favorites.map(id=>byId.get(id)).filter(Boolean).reverse();
+ const box=node('section','col-liked'),head=node('button','col-head'),art=node('span','liked-art'),text=node('span','col-text'),title=node('strong','','Мне нравится');
+ head.type='button';art.innerHTML=heartFull;title.insertAdjacentHTML('beforeend',lineIcon('M9 5l7 7-7 7'));text.append(title,node('small','',songs.length?songsWord(songs.length):'Нажми на сердечко у песни, и она появится здесь'));head.append(art,text);head.disabled=!songs.length;
+ head.onclick=()=>{view='favorites';render();window.scrollTo({top:0});appear([...list.querySelectorAll('.pl-hero>*,.sort-bar,.row')]);};box.append(head);
+ if(songs.length){
+  const row=node('div','col-row');
+  for(const t of songs.slice(0,15)){
+   const b=node('button','col-song'),pic=node('span','pl-art'),tile=node('span','pl-tile'),names=node('span','pl-text');b.type='button';
+   tile.dataset.art=String(t.id);paintTile(tile,covers.get(t.id)||null,t.id);if(!covers.has(t.id))queueEmbedded(t);
+   pic.append(tile);names.append(node('strong','',t.title||'Без названия'),node('small','',t.artist||'Telegram'));b.append(pic,names);
+   b.onpointerdown=()=>{if(init&&!cachedAudio(t.id))getStreamTicket(t.id).catch(()=>{});};b.onclick=()=>playFrom('favorites',t);row.append(b);
+  }
+  row.onscroll=()=>{likedAt=row.scrollLeft;};box.append(row);
+ }
+ list.append(box,node('h2','col-title','Все треки'));const row=box.querySelector('.col-row');if(row)row.scrollLeft=likedAt;
 }
 let homeScroll=0;
 function openArtist(name,art){
@@ -341,7 +396,7 @@ function openArtist(name,art){
  const hero=list.querySelector('.pl-hero'),cover=hero.querySelector('.pl-art');
  travel(cover,from);appear([...hero.children].filter(n=>n!==cover).concat([...list.querySelectorAll('.sort-bar,.row')]));
 }
-function closeArtist(){view='all';render();window.scrollTo({top:homeScroll});appear([...el('home').children],0);}
+function closeArtist(){view='home';render();window.scrollTo({top:homeScroll});appear([...el('home').children],0);}
 // The section a song was started from: next, previous and shuffle stay inside it.
 const queueKey='vibe-queue:'+String(tg?.initDataUnsafe?.user?.id||'local');
 let queueView='all';try{queueView=localStorage.getItem(queueKey)||'all';}catch(e){}
@@ -368,7 +423,7 @@ function chooseSort(){
  box.append(items);
 }
 function viewTracks(v,from=ordered()){
- if(v==='all'||v==='playlists')return from;
+ if(['all','home','wave','playlists'].includes(v))return from;
  if(v.startsWith('ar:')){const k=artistKey(v.slice(3));return from.filter(t=>artistNames(t).some(n=>artistKey(n)===k));}
  const name=v.slice(3),ids=new Set(v==='favorites'?saved.favorites:Object.hasOwn(saved.playlists,name)?saved.playlists[name]:[]);
  return from.filter(t=>ids.has(String(t.id)));
@@ -401,7 +456,7 @@ function queueStep(direction){
  if(direction<0&&queueAt!==null){const t=tracks.find(t=>t.id===queueAt);if(t)return {track:t,wrapped:false};}
  const to=i+direction;return {track:q[(to+n)%n],wrapped:to<0||to>=n};
 }
-function playFrom(v,t){queueAt=null;setQueue(v==='playlists'?'all':v);played.clear();select(t,true);}
+function playFrom(v,t){queueAt=null;setQueue(v==='playlists'||v==='home'?'all':v);played.clear();select(t,true);}
 function trackInfo(t){alert((t.title||'Без названия')+'\n'+(t.artist||'Telegram')+'\nИсточник: Telegram');}
 async function removeTrack(t){if(!confirm('Удалить «'+t.title+'» из библиотеки VIBE? Сообщение в Telegram останется.'))return;try{const data=await(await request('/delete',{id:String(t.id)})).json();if(!data.deleted)throw Error('HTTP 404');audioCache.delete(String(t.id));dropCover(t.id);if(selected?.id===t.id)prefetchController?.abort();tracks=tracks.filter(x=>x.id!==t.id);keepTracks();saved.favorites=saved.favorites.filter(x=>x!==String(t.id));for(const ids of Object.values(saved.playlists)){const i=ids.indexOf(String(t.id));if(i>=0)ids.splice(i,1);}persist();if(selected?.id===t.id){serial++;controller?.abort();audio.pause();audio.removeAttribute('src');audio.load();if(objectUrl)URL.revokeObjectURL(objectUrl);objectUrl=null;selected=null;current.textContent='Выбери песню';artist.textContent='VIBE · Telegram';el('fullTitle').textContent=current.textContent;el('fullArtist').textContent=artist.textContent;paint(el('miniArt'),null);paint(el('fullArt'),null);}render();status.textContent='Удалено из VIBE.';}catch(e){alert('Песня не удалилась. '+explainError(e,'Попробуй ещё раз.'));}}
 // Favourites and playlists live on the phone; a copy goes to Telegram CloudStorage.
@@ -531,6 +586,8 @@ async function getStreamTicket(id,signal){
 let prefetchKey='',shuffleNext=null;
 // Shuffle plays every song of the section once before any of them repeats.
 const played=new Set();
+// The wave is every song of the library in random order, without an end. Its order does not touch the shuffle button of other sections.
+function mixing(){return shuffle||queueView==='wave';}
 function shuffleLeft(){return queue().filter(t=>t.id!==selected?.id&&!played.has(t.id));}
 function pickShuffle(){
  const left=shuffleLeft(),pool=left.length?left:queue().filter(t=>t.id!==selected?.id);
@@ -540,7 +597,7 @@ function pickShuffle(){
 function neighbours(){
  if(repeat===2&&!nextUp())return [selected];
  if(!tracks.some(t=>t.id===selected.id))return [];
- const next=nextUp()||(shuffle?pickShuffle():queueStep(1).track),prev=shuffle?tracks.find(t=>t.id===history[history.length-1]):queueStep(-1).track;
+ const next=nextUp()||(mixing()?pickShuffle():queueStep(1).track),prev=mixing()?tracks.find(t=>t.id===history[history.length-1]):queueStep(-1).track;
  // The current file is kept too: it becomes "previous" after the next switch.
  return [...new Set([next,selected,prev].filter(Boolean))];
 }
@@ -663,9 +720,10 @@ function buttons(){
  const has=tracks.length>0,liked=!!selected&&isLiked(selected.id),heart=el('fullHeart');
  heart.textContent=liked?'♥':'♡';heart.classList.toggle('liked',liked);heart.disabled=!selected;heart.setAttribute('aria-label',liked?'Убрать из любимых':'Добавить в любимые');
  el('prev').disabled=!has;el('next').disabled=!has;el('play').disabled=!has;
- el('shuffle').classList.toggle('on',shuffle);el('shuffle').setAttribute('aria-pressed',String(shuffle));
+ el('shuffle').classList.toggle('on',mixing());el('shuffle').setAttribute('aria-pressed',String(mixing()));
  el('repeat').classList.toggle('on',repeat!==0);el('repeat').setAttribute('aria-pressed',String(repeat!==0));
  el('repeat').textContent=repeat===2?'↻¹':'↻';el('repeat').setAttribute('aria-label',['Повтор выключен','Повтор списка','Повтор трека'][repeat]);
+ drawWave();
  el('play').textContent=audio.paused?'▶':'Ⅱ';el('play').setAttribute('aria-label',audio.paused?'Воспроизвести':'Пауза');
  for(const b of list.querySelectorAll('.track')){const active=b.dataset.id===String(selected?.id);b.classList.toggle('active',active);if(active)b.setAttribute('aria-current','true');else b.removeAttribute('aria-current');const queued=upNext.some(id=>String(id)===b.dataset.id),action=b.closest('.row')?.nextElementSibling?.querySelector('.next-action');b.classList.toggle('queued',queued);if(action&&!action.closest('.closing'))action.textContent=queued?'Убрать из очереди':'Играть следующей';}
 }
@@ -675,12 +733,12 @@ const coverWatch=new IntersectionObserver(entries=>{
 },{rootMargin:'400px 0px'});
 function render(){
  coverWatch.disconnect();list.replaceChildren();
- const tabs=el('tabs');tabs.replaceChildren();for(const [id,label] of [['all','Все'],['favorites','♡ Любимые'],['playlists','Плейлисты']]){const b=document.createElement('button');b.dataset.view=id;b.className='chip'+(view===id||id==='playlists'&&view.startsWith('pl:')||id==='all'&&view.startsWith('ar:')?' active':'');b.textContent=label;b.onclick=()=>showView(id);tabs.append(b);}document.body.dataset.playlist=String(/^(pl|ar):/.test(view)&&!query.trim());document.body.dataset.artist=String(view.startsWith('ar:'));drawHome();
+ const tabs=el('tabs');tabs.replaceChildren();for(const [id,label] of [['home','Главная'],['all','Коллекция'],['playlists','Плейлисты']]){const b=document.createElement('button');b.dataset.view=id;b.className='chip'+(view===id||id==='playlists'&&view.startsWith('pl:')||id==='home'&&view.startsWith('ar:')||id==='all'&&view==='favorites'?' active':'');b.textContent=label;b.onclick=()=>showView(id);tabs.append(b);}document.body.dataset.playlist=String((view==='favorites'||/^(pl|ar):/.test(view))&&!query.trim());document.body.dataset.view=view.split(':')[0];document.body.dataset.artist=String(view.startsWith('ar:'));drawHome();
  drawSection();
  const songs=filtered();
  if(songs.length>1){
   const bar=node('nav','sort-bar'),b=node('button');b.type='button';b.innerHTML=lineIcon('M8 5v14m-3-3 3 3 3-3M16 19V5m-3 3 3-3 3 3');b.append(node('span','',sorts[sortMode]));b.setAttribute('aria-label','Порядок песен: '+sorts[sortMode]);b.onclick=chooseSort;
-  bar.append(node('small','',/^(pl|ar):/.test(view)&&!query.trim()?'':songsWord(songs.length)),b);list.append(bar);
+  bar.append(node('small','',(view==='favorites'||/^(pl|ar):/.test(view))&&!query.trim()?'':songsWord(songs.length)),b);list.append(bar);
  }
  for(const t of songs){
   const b=document.createElement('button');b.type='button';b.className='track';b.dataset.id=String(t.id);
@@ -690,7 +748,7 @@ function render(){
   const sub=document.createElement('small');sub.textContent=t.artist||'Telegram';
   meta.append(title,sub);b.append(art,meta);b.onpointerdown=()=>{if(init&&!cachedAudio(t.id))getStreamTicket(t.id).catch(()=>{});};b.onclick=()=>playFrom(view,t);const row=document.createElement('div');row.className='row';const heart=document.createElement('button');heart.className='heart'+(isLiked(t.id)?' liked':'');heart.textContent=isLiked(t.id)?'♥':'♡';heart.setAttribute('aria-label',isLiked(t.id)?'Убрать из любимых':'Добавить в любимые');heart.onclick=()=>toggleLike(t.id);const more=document.createElement('button');more.className='more';more.textContent='⋯';more.setAttribute('aria-label','Меню трека');row.append(b,heart,more);list.append(row);const menu=document.createElement('div');menu.className='menu';menu.hidden=true;more.onclick=()=>{const open=menu.hidden||menu.classList.contains('closing');for(const m of list.querySelectorAll('.menu'))if(m!==menu)slideMenu(m,false);slideMenu(menu,open);};for(const [label,fn] of [['Играть следующей',()=>toggleNext(t)],['Добавить в плейлист',()=>addPlaylist(t)],['Информация',()=>trackInfo(t)],['Удалить из VIBE',()=>removeTrack(t)]]){const action=document.createElement('button');action.textContent=label;if(label==='Играть следующей')action.className='next-action';action.onclick=()=>{slideMenu(menu,false);fn();};menu.append(action);}if(view.startsWith('pl:')){const action=document.createElement('button');action.textContent='Убрать из плейлиста';action.onclick=()=>{saved.playlists[view.slice(3)]=playlistIds().filter(x=>x!==String(t.id));persist();render();};menu.append(action);}list.append(menu);paint(art,covers.get(t.id)||null,t.id);if(!covers.has(t.id))coverWatch.observe(b);
  }
- if(!songs.length&&(view!=='playlists'||query.trim()&&!list.childNodes.length)){const empty=document.createElement('p');empty.className='empty';empty.textContent=query?'Ничего не найдено.':view.startsWith('pl:')?'Плейлист пуст. Нажми + и отметь песни.':'Здесь пока нет песен.';list.append(empty);}buttons();
+ if(!songs.length&&view!=='home'&&(view!=='playlists'||query.trim()&&!list.childNodes.length)){const empty=document.createElement('p');empty.className='empty';empty.textContent=query?'Ничего не найдено.':view.startsWith('pl:')?'Плейлист пуст. Нажми + и отметь песни.':'Здесь пока нет песен.';list.append(empty);}buttons();
 }
 el('searchLibrary').addEventListener('input',e=>{query=e.target.value;render();});
 // iOS keeps the keyboard open after a tap outside the field: hide it on a tap, on scrolling and on the Search key.
@@ -833,11 +891,11 @@ function retryArt(t){if(!t||covers.has(t.id))return;queueEmbedded(t);}
 async function artwork(t){if(!t.has_cover||covers.has(t.id)||coverPending.has(t.id)||!init)return;coverPending.add(t.id);try{const blob=await(await request('/art',{id:t.id})).blob();if(!blob.type.startsWith('image/'))return;const u=rememberCover(t.id,blob,t.cover||'');setCover(t.id,u);}catch(e){}finally{coverPending.delete(t.id);}}function step(direction,automatic=false){
  if(!tracks.length)return;
  if(direction>0&&playNextUp())return;
- if(shuffle){
+ if(mixing()){
   if(direction<0){const id=history.pop();const t=tracks.find(t=>t.id===id);if(t)select(t,false);else if(selected)select(selected,true);return;}
   const last=!shuffleLeft().length,pick=pickShuffle();
   if(last)played.clear();
-  if(last&&automatic&&repeat===0){if(selected)played.add(selected.id);return;}
+  if(last&&automatic&&repeat===0&&queueView!=='wave'){if(selected)played.add(selected.id);return;}
   select(pick||queue()[0],true);return;
  }
  const {track,wrapped}=queueStep(direction);
@@ -922,7 +980,7 @@ async function select(t,remember,autoplay=true,fresh=false){
 }
 el('refresh').onclick=()=>load();el('refresh').setAttribute('aria-label','Обновить медиатеку');el('refresh').title='Обновить медиатеку';
 const icons={shuffle:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h2c5 0 7 12 12 12h4m-4-4 4 4-4 4M3 18h2c5 0 7-12 12-12h4m-4-4 4 4-4 4"/></svg>',prev:'<svg viewBox="0 0 24 24" fill="currentColor"><path d="M5 5h2v14H5zM19 5v14L8 12z"/></svg>',next:'<svg viewBox="0 0 24 24" fill="currentColor"><path d="M17 5h2v14h-2zM5 5l11 7-11 7z"/></svg>',repeat:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M17 2l4 4-4 4M21 6H7a4 4 0 0 0-4 4v2m4 10-4-4 4-4m-4 4h14a4 4 0 0 0 4-4v-2"/></svg>'};for(const [id,icon] of Object.entries(icons))el(id).innerHTML=icon;const style=document.createElement('style');style.textContent='.ctrl svg{width:24px;height:24px;display:block;margin:auto}';document.head.append(style);el('prev').onclick=()=>step(-1);el('next').onclick=()=>step(1);
-el('shuffle').onclick=()=>{shuffle=!shuffle;history=[];played.clear();if(selected)played.add(selected.id);buttons();warmNext();};
+el('shuffle').onclick=()=>{const on=!mixing();if(queueView==='wave')setQueue('all');shuffle=on;history=[];played.clear();if(selected)played.add(selected.id);buttons();warmNext();};
 el('repeat').onclick=()=>{repeat=(repeat+1)%3;buttons();warmNext();};
 el('play').onclick=async()=>{
  const clickTicket=serial;
@@ -1060,10 +1118,10 @@ main{max-width:560px}.brand{display:flex;align-items:center;justify-content:spac
 const brand=document.createElement('header');brand.className='brand';brand.innerHTML='<div class="brand-logo"><span class="brand-mark"><svg viewBox="0 0 48 48" fill="none" aria-hidden="true"><defs><linearGradient id="vibeMark" x1="6" y1="8" x2="42" y2="40" gradientUnits="userSpaceOnUse"><stop stop-color="#ff5fd2"/><stop offset=".5" stop-color="#b06bff"/><stop offset="1" stop-color="#43d9ff"/></linearGradient></defs><path d="M8 27v-4a16 16 0 0 1 32 0v4" stroke="url(#vibeMark)" stroke-width="3" stroke-linecap="round"/><rect x="4" y="25" width="8" height="14" rx="3.6" fill="url(#vibeMark)"/><rect x="36" y="25" width="8" height="14" rx="3.6" fill="url(#vibeMark)"/><path d="M17 19l7 18 7-18" stroke="#fff" stroke-width="4.6" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span>VIBE.</span></div><div class="brand-tools"></div>';main.prepend(brand);
 const heading=document.createElement('h2');heading.className='list-heading';heading.textContent='Все треки';list.before(heading);
 const welcome=document.createElement('section');welcome.className='welcome';welcome.innerHTML='<small>ТВОЯ МУЗЫКА · TELEGRAM</small><h2>Собери свою волну.</h2><p>Перешли песню боту — она появится в твоей библиотеке.</p><button type="button">Открыть бота ↗</button>';welcome.querySelector('button').onclick=()=>window.open('https://t.me/VibeCloudMusicBot','_blank');main.insertBefore(welcome,heading);
-const nav=document.createElement('nav');nav.className='bottom-nav';nav.setAttribute('aria-label','Разделы');nav.innerHTML='<button data-go="all">Главная</button><button data-go="favorites">Любимые</button><button data-go="playlists">Плейлисты</button><button data-go="search" aria-label="Поиск"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg></button>';document.body.append(nav);
+const nav=document.createElement('nav');nav.className='bottom-nav';nav.setAttribute('aria-label','Разделы');nav.innerHTML='<button data-go="home">Главная</button><button data-go="all">Коллекция</button><button data-go="playlists">Плейлисты</button><button data-go="search" aria-label="Поиск"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg></button>';document.body.append(nav);
 const heart='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1.1-1.1a5.5 5.5 0 0 0-7.8 7.8L12 21l8.8-8.6a5.5 5.5 0 0 0 0-7.8z"/></svg>',more='<svg viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>';
-let mode='all';function sync(){const active=tabs.querySelector('.chip.active');if(active)mode=active.dataset.view.startsWith('pl:')?'playlists':active.dataset.view;nav.querySelectorAll('button').forEach(b=>b.classList.toggle('active',b.dataset.go===mode));heading.textContent=search.value.trim()?'Результаты':mode==='favorites'?'Любимые':mode==='playlists'?(active?.textContent||'Плейлисты'):'Все треки';welcome.classList.toggle('show',mode==='favorites'&&!list.querySelector('.row')&&!search.value.trim());for(const row of list.querySelectorAll('.row')){const h=row.querySelector('.heart'),m=row.querySelector('.more');if(h){h.innerHTML=heart;h.setAttribute('aria-pressed',String(h.classList.contains('liked')));}if(m)m.innerHTML=more;if(!row.querySelector('.duration')){const d=document.createElement('span');d.className='duration';row.querySelector('.track')?.after(d);}}}
-nav.onclick=e=>{const b=e.target.closest('button');if(!b)return;const go=b.dataset.go;if(go==='search'){search.focus();return;}const target=tabs.querySelector('[data-view="'+go+'"]');target?.click();window.scrollTo({top:0,behavior:'smooth'});};
+let mode='home';function sync(){const active=tabs.querySelector('.chip.active');if(active)mode=active.dataset.view.startsWith('pl:')?'playlists':active.dataset.view;nav.querySelectorAll('button').forEach(b=>b.classList.toggle('active',b.dataset.go===mode));heading.textContent=search.value.trim()?'Результаты':mode==='all'?'Коллекция':mode==='playlists'?(active?.textContent||'Плейлисты'):'';welcome.classList.toggle('show',mode==='all'&&!list.querySelector('.row')&&!search.value.trim());for(const row of list.querySelectorAll('.row')){const h=row.querySelector('.heart'),m=row.querySelector('.more');if(h){h.innerHTML=heart;h.setAttribute('aria-pressed',String(h.classList.contains('liked')));}if(m)m.innerHTML=more;if(!row.querySelector('.duration')){const d=document.createElement('span');d.className='duration';row.querySelector('.track')?.after(d);}}}
+nav.onclick=e=>{const b=e.target.closest('button');if(!b)return;const go=b.dataset.go;if(go==='search'){if(document.body.dataset.view==='home')tabs.querySelector('[data-view="all"]').click();search.focus();return;}const target=tabs.querySelector('[data-view="'+go+'"]');target?.click();window.scrollTo({top:0,behavior:'smooth'});};
 tabs.addEventListener('click',()=>requestAnimationFrame(sync));search.addEventListener('input',()=>requestAnimationFrame(sync));new MutationObserver(sync).observe(list,{childList:true});sync();})();
 </script><style>
 /* VIBE 1.0 Midnight — full player */
@@ -1075,27 +1133,25 @@ tabs.addEventListener('click',()=>requestAnimationFrame(sync));search.addEventLi
 /* VIBE 1.1 — wave */
 body{padding:16px 15px calc(180px + env(safe-area-inset-bottom));background:radial-gradient(ellipse at 50% 0,#102b50 0,#080b11 29%,#050506 65%);color:#f5f5f7}
 main{max-width:560px}.brand{margin:0 0 15px;justify-content:space-between}.brand-logo{font-size:0}.brand-logo:after{content:'VIBE';font-size:15px;letter-spacing:1.6px}.brand-mark{width:39px;height:39px;background:radial-gradient(circle,#2c1748,#0b0912 72%);border-color:#a86bff;box-shadow:0 0 17px #a04bff66}.brand-mark svg{width:29px;height:29px;display:block}.brand-tools button{width:39px;height:39px}.badge,main>h1,main>h1+p{display:none}
-.wave{display:none;position:relative;text-align:center;padding:8px 0 12px}.wave.show{display:block}.wave h1{display:block;margin:4px 0 12px;font-size:21px;letter-spacing:-.4px}.wave-cover{display:grid;place-items:center;width:min(64vw,280px);aspect-ratio:1;margin:0 auto 15px;border-radius:20px;overflow:hidden;background:linear-gradient(145deg,#173b65,#11131a);box-shadow:0 12px 45px #0009;color:#65b2ff;font-size:70px;position:relative}.wave-cover img{position:absolute;width:100%;height:100%;object-fit:cover}.wave-title{font-size:17px;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin:0 0 3px}.wave-artist{font-size:13px;color:#92939b;margin:0 0 12px}.wave-actions{display:flex;justify-content:center;align-items:center;gap:12px}.wave-actions button{border:1px solid #ffffff19;background:#15191f;color:#dce7f7;border-radius:50%;width:40px;height:40px;display:grid;place-items:center}.wave-actions .wave-play{width:auto;height:43px;padding:0 24px;border:0;border-radius:24px;background:#fff;color:#0a0a0c;font-weight:700;display:flex;gap:8px}.wave-actions .wave-play svg{width:17px;height:17px}.wave-actions svg{width:21px;height:21px}.wave-actions .liked{color:#1687ff}
+
 .library-tools{margin:8px 0;gap:8px}.tabs{gap:6px}.chip{padding:7px 12px}.list-heading{font-size:21px;margin:17px 2px 9px}#status{font-size:12px;margin:6px 2px}#status:empty{display:none}.row{min-height:70px;padding:5px 7px}.row .track{min-height:59px}.track .art{width:50px;height:50px}.refresh{margin-top:8px}.welcome{margin:15px 0 22px;padding:20px;background:linear-gradient(120deg,#0755c7,#1687ff 72%,#39b9f4)}
-body[data-section="favorites"] .wave,body[data-section="playlists"] .wave{display:none}body[data-section="favorites"] .brand,body[data-section="playlists"] .brand{margin-bottom:20px}body[data-section="favorites"] .list-heading,body[data-section="playlists"] .list-heading{text-align:center;font-size:32px;margin:18px 0 8px}body[data-section="favorites"] #list:has(.row) .row:first-of-type,body[data-section="playlists"] #list:has(.row) .row:first-of-type{margin-top:15px}
+body[data-section="favorites"] .brand,body[data-section="playlists"] .brand{margin-bottom:20px}body[data-section="favorites"] .list-heading,body[data-section="playlists"] .list-heading{text-align:center;font-size:32px;margin:18px 0 8px}body[data-section="favorites"] #list:has(.row) .row:first-of-type,body[data-section="playlists"] #list:has(.row) .row:first-of-type{margin-top:15px}
 .bottom-nav{grid-template-columns:repeat(3,minmax(0,1fr)) 44px;gap:2px;bottom:calc(8px + env(safe-area-inset-bottom));padding:4px;left:15px;right:15px}.bottom-nav button{font-size:12px;padding:9px 2px}.bottom-nav button:last-child{border-radius:50%;margin-left:3px}
 .player{bottom:calc(65px + env(safe-area-inset-bottom));left:15px;right:15px;padding:7px 10px;border-radius:23px}.player .now{min-height:46px}.player .mini-seek{display:none}.player .controls{display:none}.player .now .meta{padding-right:105px}.quick{position:absolute;right:8px;top:10px;display:flex;align-items:center;gap:1px}.quick button{width:32px;height:38px;border:0;background:transparent;color:#e3e3e7;padding:6px;display:grid;place-items:center}.quick button:disabled{opacity:.35}.quick svg{width:18px;height:18px}.quick .qplay svg{width:22px;height:22px}.quick .qplay{color:#fff}.player .notice{margin:2px 0 0 53px}.full .quick{display:none}.full .controls{display:flex}.full{z-index:10}
 @media(min-width:600px){.player,.bottom-nav{max-width:560px;margin:auto}}
-@media(prefers-reduced-motion:no-preference){.wave.show{animation:wave-in .22s ease-out}@keyframes wave-in{from{opacity:0;transform:translateY(5px)}to{opacity:1;transform:translateY(0)}}}
 </style><script>
 (()=>{const $=id=>document.getElementById(id),main=document.querySelector('main'),list=$('list'),tabs=$('tabs'),nav=document.querySelector('.bottom-nav'),search=$('searchLibrary'),audio=$('audio'),footer=document.querySelector('.player');
 const play='<svg viewBox="0 0 24 24" fill="currentColor"><path d="M7 4v16l13-8z"/></svg>',pause='<svg viewBox="0 0 24 24" fill="currentColor"><path d="M6 4h4v16H6zm8 0h4v16h-4z"/></svg>',prev='<svg viewBox="0 0 24 24" fill="currentColor"><path d="M5 5h2v14H5zM19 5v14L8 12z"/></svg>',next='<svg viewBox="0 0 24 24" fill="currentColor"><path d="M17 5h2v14h-2zM5 5l11 7-11 7z"/></svg>',heart='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1.1-1.1a5.5 5.5 0 0 0-7.8 7.8L12 21l8.8-8.6a5.5 5.5 0 0 0 0-7.8z"/></svg>';
-const wave=document.createElement('section');wave.className='wave';wave.innerHTML='<h1>Моя волна</h1><div class="wave-cover">♫</div><p class="wave-title">Твоя музыка</p><p class="wave-artist">VIBE · Telegram</p><div class="wave-actions"><button class="wave-like" aria-label="Любимый трек">'+heart+'</button><button class="wave-play" aria-label="Воспроизвести">'+play+'<span>Слушать</span></button></div>';main.insertBefore(wave,main.querySelector('.library-tools'));
 const quick=document.createElement('div');quick.className='quick';quick.innerHTML='<button data-q="prev" aria-label="Предыдущий">'+prev+'</button><button class="qplay" data-q="play" aria-label="Воспроизвести">'+play+'</button><button data-q="next" aria-label="Следующий">'+next+'</button>';footer.append(quick);
-quick.onclick=e=>{const b=e.target.closest('button');if(b){e.stopPropagation();$(b.dataset.q).click();}};wave.querySelector('.wave-play').onclick=()=>$('play').click();wave.querySelector('.wave-like').onclick=()=>$('fullHeart').click();
-function sync(){const active=tabs.querySelector('.chip.active'),shown=active?.dataset.view||'all',q=search.value.trim();let section=shown==='favorites'?'favorites':shown==='all'?'home':'playlists';document.body.dataset.section=section;wave.classList.toggle('show',section==='home'&&!q);const title=$('current').textContent,artist=$('artist').textContent;wave.querySelector('.wave-title').textContent=title==='Выбери песню'?'Твоя музыка':title;wave.querySelector('.wave-artist').textContent=artist;wave.querySelector('.wave-like').classList.toggle('liked',$('fullHeart').classList.contains('liked'));const source=$('miniArt'),dest=wave.querySelector('.wave-cover');const img=source.querySelector('img');if(img){if(dest.querySelector('img')?.src!==img.src){dest.replaceChildren();const copy=img.cloneNode();dest.append(copy);}}else if(dest.querySelector('img'))dest.textContent='♫';const playing=!audio.paused;quick.querySelector('.qplay').innerHTML=playing?pause:play;wave.querySelector('.wave-play').innerHTML=(playing?pause:play)+'<span>'+(playing?'Пауза':'Слушать')+'</span>';quick.querySelectorAll('button').forEach(b=>b.disabled=$('play').disabled);nav.querySelectorAll('button').forEach(b=>{const go=b.dataset.go;b.classList.toggle('active',go==='all'?section==='home'&&!q:go==='favorites'?section==='favorites':go==='playlists'?section==='playlists'&&!q:!!q);});}
-nav.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.go==='search'){window.scrollTo({top:0,behavior:'smooth'});setTimeout(()=>search.focus(),250);}});tabs.addEventListener('click',()=>requestAnimationFrame(sync));search.addEventListener('input',()=>requestAnimationFrame(sync));new MutationObserver(sync).observe(list,{childList:true});new MutationObserver(sync).observe($('miniArt'),{childList:true,subtree:true,attributes:true,attributeFilter:['src']});new MutationObserver(sync).observe($('current'),{childList:true});new MutationObserver(sync).observe($('artist'),{childList:true});for(const ev of ['play','pause','loadedmetadata','emptied'])audio.addEventListener(ev,sync);$('fullHeart').addEventListener('click',()=>requestAnimationFrame(sync));sync();})();
+quick.onclick=e=>{const b=e.target.closest('button');if(b){e.stopPropagation();$(b.dataset.q).click();}};
+function sync(){const shown=tabs.querySelector('.chip.active')?.dataset.view||'home',q=search.value.trim(),section=shown==='all'?'favorites':shown;document.body.dataset.section=section;quick.querySelector('.qplay').innerHTML=audio.paused?play:pause;quick.querySelectorAll('button').forEach(b=>b.disabled=$('play').disabled);nav.querySelectorAll('button').forEach(b=>{const go=b.dataset.go;b.classList.toggle('active',go==='search'?!!q:go===shown&&!q);});}
+nav.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.go==='search'){window.scrollTo({top:0,behavior:'smooth'});setTimeout(()=>search.focus(),250);}});tabs.addEventListener('click',()=>requestAnimationFrame(sync));search.addEventListener('input',()=>requestAnimationFrame(sync));new MutationObserver(sync).observe(tabs,{childList:true});new MutationObserver(sync).observe($('miniArt'),{childList:true,subtree:true,attributes:true,attributeFilter:['src']});new MutationObserver(sync).observe($('current'),{childList:true});new MutationObserver(sync).observe($('artist'),{childList:true});for(const ev of ['play','pause','loadedmetadata','emptied'])audio.addEventListener(ev,sync);$('fullHeart').addEventListener('click',()=>requestAnimationFrame(sync));sync();})();
 </script><style>
 /* VIBE 1.2 — compact library and stable artwork */
 
 .row{min-height:62px;padding:4px 7px}.row .track{min-height:54px}.track .art{width:46px;height:46px}.track .meta{gap:2px}.track .meta strong{font-size:14px}.track .meta small{font-size:12px}
-.wave{padding:4px 0 8px}.wave-cover{width:min(59vw,246px);margin-bottom:11px}.wave h1{margin-bottom:9px}.wave-artist{margin-bottom:9px}
-.art img,.wave-cover img{animation:cover-ready .22s ease-out}.art:has(img){color:transparent}@keyframes cover-ready{from{opacity:0}to{opacity:1}}@media(prefers-reduced-motion:reduce){.art img,.wave-cover img{animation:none}}
+
+.art img{animation:cover-ready .22s ease-out}.art:has(img){color:transparent}@keyframes cover-ready{from{opacity:0}to{opacity:1}}@media(prefers-reduced-motion:reduce){.art img{animation:none}}
 #refresh{transition:opacity .2s}#refresh:active{transform:rotate(30deg)}#refresh:disabled{opacity:.45}
 </style><script>
 // The refresh button sits in the header.
@@ -1129,8 +1185,8 @@ html.tg-fullscreen .bottom-nav{padding-bottom:4px}
 @media(prefers-reduced-motion:reduce){#full,#full .art{transition:none!important}}
 </style><style>
 /* VIBE — smooth scrubbing and artwork */
-.art,.wave-cover{isolation:isolate}.art img,.wave-cover img{animation:none!important}.art .vibe-old{position:absolute;inset:0;pointer-events:none;z-index:1}.art .vibe-in{animation:vibe-art-in .42s ease both!important}@keyframes vibe-art-in{from{opacity:0;transform:scale(1.025)}to{opacity:1;transform:scale(1)}}
-#full .art:not(:has(img)),.wave-cover:not(:has(img)){background:radial-gradient(circle at 30% 25%,#275d9a,#142a47 55%,#101722);color:#65b2ff;font-weight:700;text-shadow:0 4px 20px #0005}
+.art{isolation:isolate}.art img{animation:none!important}.art .vibe-old{position:absolute;inset:0;pointer-events:none;z-index:1}.art .vibe-in{animation:vibe-art-in .42s ease both!important}@keyframes vibe-art-in{from{opacity:0;transform:scale(1.025)}to{opacity:1;transform:scale(1)}}
+#full .art:not(:has(img)){background:radial-gradient(circle at 30% 25%,#275d9a,#142a47 55%,#101722);color:#65b2ff;font-weight:700;text-shadow:0 4px 20px #0005}
 #full .art img{object-fit:cover}.midnight-seek input{touch-action:pan-y}.midnight-seek input::-webkit-slider-thumb{width:15px;height:15px;margin-top:-5.5px;box-shadow:0 0 12px #1687ff88}.midnight-seek input:active::-webkit-slider-thumb{transform:scale(1.18)}.mini-seek input{touch-action:pan-y}
 @media(prefers-reduced-motion:reduce){.art .vibe-in{animation:none!important}}
 </style><script>
@@ -1381,7 +1437,7 @@ html body #tabs{display:none}
 .section-actions .round{width:48px;padding:0;display:grid;place-items:center}.section-actions svg{width:21px;height:21px}
 .section-actions .main{padding:0 24px;background:#fff;border-color:#fff;color:#0b0c10;font-weight:700}
 .section-actions button:disabled{opacity:.4}
-body[data-playlist="true"] .list-heading,body[data-artist="true"] .wave{display:none}
+body[data-playlist="true"] .list-heading{display:none}
 #home[hidden],.shelf[hidden]{display:none}.shelf h2{margin:22px 2px 11px;font-size:21px;font-weight:750;letter-spacing:-.6px}
 .shelf-row{display:flex;gap:13px;margin:0 -15px;padding:0 17px;overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:none;-webkit-overflow-scrolling:touch}.shelf-row::-webkit-scrollbar{display:none}
 .shelf-tile{flex:none;display:flex;flex-direction:column;width:132px;padding:0;border:0;background:transparent;text-align:left;transition:transform .16s ease}.shelf-tile:active{transform:scale(.97)}
@@ -1424,6 +1480,43 @@ body[data-playlist="true"] .list-heading,body[data-artist="true"] .wave{display:
 .pl-field{position:relative;display:grid;gap:7px;font-size:14px;color:#dfe3ea}.pl-count{position:absolute;right:2px;top:0;color:#7c828d}
 .pl-error{margin:0;color:#ff8f8f;font-size:14px}.pl-error:empty{display:none}
 .pl-delete{min-height:44px;border:0;background:transparent;color:#ff6b6b}
+</style><style id="vibe-wave">
+/* The wave: soft gradients that only move and turn, so the phone draws them without effort (no blur filters). */
+@property --mw{syntax:'<color>';inherits:true;initial-value:#235caa}
+body{transition:--mw 1.2s ease}
+.mywave{display:none;position:relative;margin:0 -15px;padding:0 22px;min-height:min(590px,68svh);flex-direction:column;align-items:center;justify-content:center;overflow-x:clip;overflow-y:visible;text-align:center}.brand{position:relative;z-index:1}
+body[data-view="home"] .mywave{display:flex}body[data-view="home"] .library-tools,body[data-view="home"] .list-heading{display:none}
+.mw-blob{position:absolute;left:50%;top:43%;width:min(122vw,520px);aspect-ratio:1;transform:translate(-50%,-50%);pointer-events:none}
+.mw-blob i{position:absolute;inset:0;border-radius:50%;will-change:transform;animation:mw-turn 26s linear infinite}
+.mw-blob i:nth-child(1){background:radial-gradient(ellipse 30% 25% at 39% 27%,#ff4fd8e6,#ff4fd800)}
+.mw-blob i:nth-child(2){background:radial-gradient(ellipse 27% 32% at 70% 56%,#7a3dffe6,#7a3dff00);animation-duration:34s;animation-direction:reverse}
+.mw-blob i:nth-child(3){background:radial-gradient(ellipse 29% 23% at 35% 69%,#23c4ffd9,#23c4ff00);animation-duration:21s}
+.mw-blob i:nth-child(4){background:radial-gradient(ellipse 34% 37% at 53% 48%,color-mix(in srgb,var(--mw) 78%,#fff) 0,var(--mw) 52%,transparent 100%);animation-duration:18s}
+.mw-blob i:nth-child(5){background:radial-gradient(ellipse 21% 28% at 43% 47%,color-mix(in srgb,var(--mw) 62%,#ff9df0),transparent);animation:mw-beat 5s ease-in-out infinite alternate}
+.wave-on .mw-blob i{animation-duration:9s}.wave-on .mw-blob i:nth-child(2){animation-duration:12s}.wave-on .mw-blob i:nth-child(4){animation-duration:7s}.wave-on .mw-blob i:nth-child(5){animation-duration:.9s}
+.vibe-full-active .mw-blob i{animation-play-state:paused}
+@keyframes mw-turn{0%{transform:rotate(0) scale(1)}33%{transform:rotate(120deg) scale(1.1,.96)}66%{transform:rotate(240deg) scale(.95,1.08)}100%{transform:rotate(360deg) scale(1)}}
+@keyframes mw-beat{from{transform:scale(.9)}to{transform:scale(1.12)}}
+@media(prefers-reduced-motion:reduce){.mw-blob i,.wave-on .mw-blob i{animation:none!important}body{transition:none}}
+.mywave h1{position:relative;margin:0 0 30px;font-size:clamp(44px,15.6vw,78px);line-height:1;font-weight:900;letter-spacing:-.055em;white-space:nowrap;color:#fff;text-shadow:0 2px 26px #0005}
+.mw-controls{position:relative;display:flex;align-items:center;gap:22px;margin-bottom:26px}
+.mw-controls button{display:grid;place-items:center;width:52px;height:52px;padding:0;border:0;border-radius:50%;background:#0000003d;color:#fff;transition:transform .16s ease}.mw-controls button:active{transform:scale(.93)}.mw-controls button:disabled{opacity:.35}.mw-controls svg{width:22px;height:22px}
+.mw-controls .mw-play{width:96px;height:96px;background:#fff;color:#0b0c10;box-shadow:0 10px 40px #0006}.mw-play svg{width:40px;height:40px}
+.mw-now{position:relative;display:flex;align-items:center;width:100%;max-width:430px;min-height:58px;border-radius:30px;background:#ffffff1c;overflow:hidden}
+.mw-fill{position:absolute;inset:0;background:#ffffff1f;transform-origin:0 50%;transform:scaleX(var(--at,0));transition:transform .3s linear}
+.mw-song{position:relative;flex:1;min-width:0;min-height:58px;padding:9px 6px 9px 22px;border:0;background:transparent;color:#fff;font-size:15px;font-weight:700;line-height:1.25;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;align-content:center;overflow-wrap:anywhere}
+.mw-like{position:relative;flex:none;display:grid;place-items:center;width:56px;height:58px;padding:0;border:0;background:transparent;color:#fff}.mw-like[hidden]{display:none}.mw-like svg{width:25px;height:25px}.mw-like.liked{color:#ff5f8f}.mw-song:last-child,.mw-song:has(+[hidden]){padding-right:22px}
+body[data-mini="off"]:not(.vibe-full-active):not(.wave-idle) .player:not(:has(#playerStatus:not(:empty))){visibility:hidden!important;opacity:0!important;pointer-events:none!important}
+body[data-mini="off"]:not(.vibe-full-active):not(.wave-idle) .player:not(:has(#playerStatus:not(:empty))) *{pointer-events:none!important}
+.liked-art{display:grid;place-items:center;color:#fff;background:linear-gradient(145deg,#ff7aa8,#e0265f 60%,#7d1140)!important}
+.col-wave{display:grid;gap:3px;justify-items:center;width:100%;padding:17px 14px;border:0;border-radius:24px;color:#fff;background:linear-gradient(110deg,var(--mw),color-mix(in srgb,var(--mw) 60%,#b06bff) 45%,color-mix(in srgb,var(--mw) 70%,#43d9ff) 75%,var(--mw));background-size:220% 100%;transition:transform .16s ease}.col-wave:active{transform:scale(.98)}
+.wave-on .col-wave{animation:col-wave 7s linear infinite alternate}@keyframes col-wave{to{background-position:100% 0}}@media(prefers-reduced-motion:reduce){.wave-on .col-wave{animation:none}}
+.col-wave small{font-size:14px;font-weight:600;opacity:.92}.col-wave strong{display:flex;align-items:center;gap:7px;font-size:25px;letter-spacing:-.5px}.col-wave svg{width:22px;height:22px}
+.col-liked{margin:24px 0 0}.col-head{display:flex;align-items:center;gap:15px;width:100%;padding:0;border:0;background:transparent;text-align:left;color:#f5f5f7}.col-head .liked-art{flex:none;width:68px;height:68px;border-radius:21px;transform:rotate(-7deg)}.col-head .liked-art svg{width:36px}
+.col-text{display:grid;gap:3px;min-width:0}.col-text strong{display:flex;align-items:center;gap:4px;font-size:24px;letter-spacing:-.6px}.col-text strong svg{width:22px;height:22px}.col-head:disabled strong svg{display:none}.col-text small{font-size:14px;color:#85858e}
+.col-row{display:grid;grid-auto-flow:column;grid-template-rows:repeat(3,auto);grid-auto-columns:84%;gap:4px 14px;margin:16px -15px 0;padding:0 17px;overflow-x:auto;overscroll-behavior-x:contain;scroll-snap-type:x proximity;scroll-padding:0 17px;scrollbar-width:none}.col-row::-webkit-scrollbar{display:none}
+.col-song{display:flex;align-items:center;gap:13px;min-width:0;padding:6px 0;border:0;background:transparent;text-align:left;scroll-snap-align:start}.col-song:active{opacity:.6}.col-song .pl-art{width:54px;border-radius:12px}.col-song strong{font-size:15px;font-weight:650}
+.col-title{margin:26px 2px 4px;font-size:24px;letter-spacing:-.6px}
 </style><style id="vibe-mini-controls-fix">
 body:not(.vibe-full-active) .player{isolation:isolate}
 body:not(.vibe-full-active) .player .now{z-index:1!important;pointer-events:none}
