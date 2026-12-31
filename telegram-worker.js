@@ -1,5 +1,6 @@
 // VIBE Telegram private library. Separate Worker; requires DB, BOT_TOKEN,
 // WEBHOOK_SECRET and OWNER_ID (Telegram numeric user ID). No public file URLs.
+// The owner lets other people in with one-time links; everyone has a separate library.
 const enc = new TextEncoder();
 const json = (data,status=200) => Response.json(data,{status,headers:{'Cache-Control':'no-store','Access-Control-Allow-Origin':'*','Access-Control-Allow-Headers':'Content-Type, X-Telegram-Init-Data, X-Setup-Secret, Range','Access-Control-Allow-Methods':'POST, OPTIONS','Access-Control-Expose-Headers':'Accept-Ranges, Content-Range, Content-Length'}});
 async function hmac(key,data){const k=await crypto.subtle.importKey('raw',key,{name:'HMAC',hash:'SHA-256'},false,['sign']);return new Uint8Array(await crypto.subtle.sign('HMAC',k,enc.encode(data)));}
@@ -136,12 +137,50 @@ async function setup(db){
  await db.exec("CREATE TABLE IF NOT EXISTS tracks (owner TEXT NOT NULL, id TEXT NOT NULL, file_id TEXT NOT NULL, title TEXT NOT NULL, artist TEXT NOT NULL, PRIMARY KEY(owner,id));");
  const hasCover=async()=>(await db.prepare('PRAGMA table_info(tracks)').all()).results.some(c=>c.name==='cover_id');
  if(!await hasCover()){try{await db.exec('ALTER TABLE tracks ADD COLUMN cover_id TEXT');}catch(e){if(!await hasCover())throw e;}}
+ // One row per invitation; id is the person who used it. A person with a row here has access.
+ await db.exec('CREATE TABLE IF NOT EXISTS guests (code TEXT PRIMARY KEY, made INTEGER NOT NULL, id TEXT, name TEXT);');
+ // Messages of every chat, so that /clean touches only the chat it was sent from.
+ await db.exec('CREATE TABLE IF NOT EXISTS chat_log (owner TEXT NOT NULL, id INTEGER NOT NULL, at INTEGER NOT NULL, PRIMARY KEY(owner,id));');
  schemaReady=true;
 }
-// /clean: everything of the last 48 hours except the songs of the library. Telegram does not let bots delete older messages. The number of calls to Telegram is bounded.
+const now=()=>Math.floor(Date.now()/1000);
+const PLAYER='https://vibe-music-online.github.io/VIBE/telegram.html?v=seek29';
+const openButton={inline_keyboard:[[{text:'🎵 Открыть VIBE',web_app:{url:PLAYER}}]]};
+const INVITE_DAYS=7;
+// The owner never waits for the database here. Others are remembered for a minute, so removing a person works almost at once.
+const guestSeen=new Map();
+async function allowed(env,id){
+ if(id===env.OWNER_ID)return true;
+ if(guestSeen.get(id)>Date.now())return true;
+ const read=()=>env.DB.prepare('SELECT 1 AS ok FROM guests WHERE id=?').bind(id).first();
+ let row;try{row=await read();}catch(e){await setup(env.DB);row=await read();}
+ if(!row){guestSeen.delete(id);return false;}
+ guestSeen.set(id,Date.now()+60*1000);while(guestSeen.size>500)guestSeen.delete(guestSeen.keys().next().value);
+ return true;
+}
+// One link lets in one person. The single UPDATE decides who was first.
+async function useInvite(env,code,person){
+ const name=[person.first_name,person.last_name].filter(Boolean).join(' ').replace(/[\s/]+/g,' ').trim().slice(0,60)||'Без имени';
+ const used=await env.DB.prepare('UPDATE guests SET id=?,name=? WHERE code=? AND id IS NULL AND made>?').bind(String(person.id),name,code,now()-INVITE_DAYS*86400).run();
+ return used.meta.changes>0?name:null;
+}
+async function chatMenu(env,id){
+ const commands=[{command:'start',description:'🎵 Открыть VIBE'},{command:'clean',description:'🧹 Очистить чат'}];
+ if(id===env.OWNER_ID)commands.push({command:'invite',description:'👋 Пригласить друга'},{command:'friends',description:'👥 Кто пользуется'});
+ try{
+  await tg(env.BOT_TOKEN,'setMyCommands',{commands,scope:{type:'chat',chat_id:Number(id)}});
+  await tg(env.BOT_TOKEN,'setChatMenuButton',{chat_id:Number(id),menu_button:{type:'commands'}});
+ }catch(e){console.log('menu',e.message);}
+}
+// Writing the log must never stop a song from being saved.
+async function logMessage(env,chat,id,at=now()){try{await env.DB.prepare('INSERT OR IGNORE INTO chat_log(owner,id,at) VALUES(?,?,?)').bind(String(chat),id,at).run();}catch(e){console.log('log',e.message);}}
+async function say(env,chat,text,more){const sent=await tg(env.BOT_TOKEN,'sendMessage',{chat_id:chat,text,...more});await logMessage(env,chat,sent.message_id);}
+// /clean: logged messages of this chat for the last 48 hours except the songs of the library. Telegram does not let bots delete older ones.
+// Message numbers are shared by all chats of a bot, so never delete a number that is not in the log of this chat.
 async function cleanChat(env,chat,owner,last){
  const songs=new Set((await env.DB.prepare('SELECT id FROM tracks WHERE owner=?').bind(owner).all()).results.map(x=>String(x.id)));
- const ids=[];for(let id=last;id>0&&ids.length<2000;id--)if(!songs.has(String(id)))ids.push(id);
+ const logged=(await env.DB.prepare('SELECT id FROM chat_log WHERE owner=? AND id<? AND at>? ORDER BY id DESC LIMIT 2000').bind(owner,last,now()-48*3600).all()).results.map(x=>x.id);
+ const ids=[last,...logged].filter(id=>!songs.has(String(id)));
  const queue=[];for(let i=0;i<ids.length;i+=100)queue.push(ids.slice(i,i+100));
  let calls=0,refused=0,done=false;
  while(queue.length&&calls<36&&refused<3){
@@ -149,11 +188,12 @@ async function cleanChat(env,chat,owner,last){
   try{await tg(env.BOT_TOKEN,'deleteMessages',{chat_id:chat,message_ids:part});refused=0;done=true;}
   catch(e){if(part.length>6){const half=Math.ceil(part.length/2);queue.unshift(part.slice(0,half),part.slice(half));}else refused++;}
  }
+ await env.DB.prepare('DELETE FROM chat_log WHERE at<?').bind(now()-48*3600).run();
  return done;
 }
 // Remember which Telegram file a track uses, so playback skips a database read per range.
 const trackFiles=new Map();
-function rememberTrack(id,fileId){trackFiles.set(id,{fileId,until:Date.now()+15*60*1000});while(trackFiles.size>200)trackFiles.delete(trackFiles.keys().next().value);}
+function rememberTrack(owner,id,fileId){trackFiles.set(owner+':'+id,{fileId,until:Date.now()+15*60*1000});while(trackFiles.size>200)trackFiles.delete(trackFiles.keys().next().value);}
 export default {async fetch(req,env,ctx){
  const u=new URL(req.url);
  if(req.method==='OPTIONS')return new Response(null,{status:204,headers:{'Access-Control-Max-Age':'86400','Access-Control-Allow-Origin':'*','Access-Control-Allow-Headers':'Content-Type, X-Telegram-Init-Data, X-Setup-Secret, Range','Access-Control-Allow-Methods':'POST, OPTIONS','Access-Control-Expose-Headers':'Accept-Ranges, Content-Range, Content-Length'}});
@@ -162,7 +202,7 @@ export default {async fetch(req,env,ctx){
  try{
  // The database is far away, so the list is read first and the schema is checked only if that fails.
  if(u.pathname==='/library'&&req.method==='POST'){
- const id=await identity(req.headers.get('X-Telegram-Init-Data')||'',env.BOT_TOKEN);if(id!==env.OWNER_ID)return json({error:'Forbidden'},403);
+ const id=await identity(req.headers.get('X-Telegram-Init-Data')||'',env.BOT_TOKEN);if(!await allowed(env,id))return json({error:'Forbidden'},403);
  const read=()=>env.DB.prepare('SELECT id,title,artist,cover_id IS NOT NULL AS has_cover,cover_id AS cover FROM tracks WHERE owner=? ORDER BY rowid DESC').bind(id).all();
  let result;try{result=await read();}catch(e){await setup(env.DB);result=await read();}
  return json({tracks:result.results});
@@ -173,43 +213,73 @@ export default {async fetch(req,env,ctx){
  if(req.headers.get('X-Setup-Secret')!==env.WEBHOOK_SECRET)return json({error:'Forbidden'},403);
  await tg(env.BOT_TOKEN,'setWebhook',{url:u.origin+'/webhook',secret_token:env.WEBHOOK_SECRET,allowed_updates:['message']});
  // The commands behind the menu button next to the message field.
- try{
-  await tg(env.BOT_TOKEN,'setMyCommands',{commands:[{command:'start',description:'🎵 Открыть VIBE'},{command:'clean',description:'🧹 Очистить чат'}],scope:{type:'chat',chat_id:Number(env.OWNER_ID)}});
-  await tg(env.BOT_TOKEN,'setChatMenuButton',{chat_id:Number(env.OWNER_ID),menu_button:{type:'commands'}});
- }catch(e){console.log('menu',e.message);}
+ await chatMenu(env,env.OWNER_ID);
  return json({ok:true});
  }
  if(u.pathname==='/webhook'&&req.method==='POST'){
  if(req.headers.get('X-Telegram-Bot-Api-Secret-Token')!==env.WEBHOOK_SECRET)return json({error:'Forbidden'},403);
  const update=await req.json();const m=update.message;
- if(m?.chat?.type!=='private'||!m.from||String(m.from.id)!==env.OWNER_ID)return json({ok:true});
- if(m.text==='/start'){await tg(env.BOT_TOKEN,'sendMessage',{chat_id:m.chat.id,text:'VIBE Music: перешли мне аудиофайл из Telegram или открой библиотеку.',reply_markup:{inline_keyboard:[[{text:'🎵 Открыть VIBE',web_app:{url:'https://vibe-music-online.github.io/VIBE/telegram.html?v=seek29'}}]]}});return json({ok:true});}
+ if(m?.chat?.type!=='private'||!m.from||m.from.is_bot)return json({ok:true});
+ const owner=String(m.from.id),isOwner=owner===env.OWNER_ID,start=/^\/start(?: ([a-f0-9]{32}))?$/.exec(m.text||'');
+ if(!await allowed(env,owner)){
+  const name=start?.[1]?await useInvite(env,start[1],m.from):null;
+  if(!name){
+   if(m.text?.startsWith('/start'))await tg(env.BOT_TOKEN,'sendMessage',{chat_id:m.chat.id,text:start?.[1]?'Эта ссылка уже использована или устарела. Попроси новую у того, кто тебя пригласил.':'🎧 VIBE Music – личный плеер, вход по приглашению. Попроси ссылку у владельца.'}).catch(()=>{});
+   return json({ok:true});
+  }
+  guestSeen.set(owner,Date.now()+60*1000);
+  await logMessage(env,m.chat.id,m.message_id,m.date);await chatMenu(env,owner);
+  await say(env,m.chat.id,'Привет! Добро пожаловать в VIBE Music 🎧\n\nПересылай сюда песни из Telegram, и они появятся в твоём плеере. Он открывается кнопкой ниже.\n\nБиблиотека у тебя своя: другие пользователи её не видят. Список твоих песен хранится на сервере бота.',{reply_markup:openButton});
+  await say(env,Number(env.OWNER_ID),'👋 '+name+' теперь пользуется VIBE. Список: /friends').catch(()=>{});
+  return json({ok:true});
+ }
+ const logged=logMessage(env,m.chat.id,m.message_id,m.date);if(ctx?.waitUntil)ctx.waitUntil(logged);else await logged;
+ if(isOwner&&m.text==='/invite'){
+  const code=[...crypto.getRandomValues(new Uint8Array(16))].map(x=>x.toString(16).padStart(2,'0')).join('');
+  await env.DB.prepare('DELETE FROM guests WHERE id IS NULL AND made<?').bind(now()-INVITE_DAYS*86400).run();
+  await env.DB.prepare('INSERT INTO guests(code,made) VALUES(?,?)').bind(code,now()).run();
+  const link='https://t.me/'+(await tg(env.BOT_TOKEN,'getMe',{})).username+'?start='+code;
+  await say(env,m.chat.id,'👋 Приглашение для одного человека, действует '+INVITE_DAYS+' дней:\n\n'+link+'\n\nНажми «Отправить другу» или скопируй ссылку. Для каждого друга нужна новая: /invite',{link_preview_options:{is_disabled:true},reply_markup:{inline_keyboard:[[{text:'📨 Отправить другу',url:'https://t.me/share/url?url='+encodeURIComponent(link)+'&text='+encodeURIComponent('Приглашаю тебя в VIBE Music 🎧')}]]}});
+  return json({ok:true});
+ }
+ if(isOwner&&m.text==='/friends'){
+  const people=(await env.DB.prepare('SELECT id,name FROM guests WHERE id IS NOT NULL ORDER BY rowid LIMIT 40').all()).results;
+  await say(env,m.chat.id,people.length?'👥 Пользуются VIBE:\n\n'+people.map(p=>p.name+'\nзакрыть доступ: /off_'+p.id).join('\n\n'):'Пока пользуешься только ты. Пригласить друга: /invite');
+  return json({ok:true});
+ }
+ const off=isOwner&&/^\/off_(\d+)$/.exec(m.text||'');
+ if(off){
+  const gone=await env.DB.prepare('DELETE FROM guests WHERE id=?').bind(off[1]).run();guestSeen.delete(off[1]);
+  if(gone.meta.changes>0)await tg(env.BOT_TOKEN,'deleteMyCommands',{scope:{type:'chat',chat_id:Number(off[1])}}).catch(()=>{});
+  await say(env,m.chat.id,gone.meta.changes>0?'Доступ закрыт. Песни этого человека сохранены: если пригласишь снова, они вернутся.':'Этого человека уже нет в списке.');
+  return json({ok:true});
+ }
+ if(/^\/start(\s|$)/.test(m.text||'')){await say(env,m.chat.id,'VIBE Music: перешли мне аудиофайл из Telegram или открой библиотеку.',{reply_markup:openButton});return json({ok:true});}
  if(m.text==='/clean'){
-  const work=cleanChat(env,m.chat.id,String(m.from.id),m.message_id).then(done=>tg(env.BOT_TOKEN,'sendMessage',{chat_id:m.chat.id,text:done?'🧹 Чат очищен, песни на месте.':'Не получилось очистить чат. Попробуй ещё раз позже.',reply_markup:{inline_keyboard:[[{text:'🎵 Открыть VIBE',web_app:{url:'https://vibe-music-online.github.io/VIBE/telegram.html?v=seek29'}}]]}})).catch(e=>console.log('clean',e.message));
+  const work=cleanChat(env,m.chat.id,owner,m.message_id).then(done=>say(env,m.chat.id,done?'🧹 Чат очищен, песни на месте.':'Не получилось очистить чат. Попробуй ещё раз позже.',{reply_markup:openButton})).catch(e=>console.log('clean',e.message));
   if(ctx?.waitUntil)ctx.waitUntil(work);else await work;return json({ok:true});
  }
- const owner=String(m.from.id);
  // A photo replied to an audio message lets the owner supply artwork even when
  // Telegram strips the original thumbnail or the file has no embedded picture.
  if(m.photo?.length&&m.reply_to_message?.message_id){
  const trackId=String(m.reply_to_message.message_id);
  const photo=m.photo[m.photo.length-1];
  const updated=await env.DB.prepare('UPDATE tracks SET cover_id=? WHERE owner=? AND id=?').bind(photo.file_id,owner,trackId).run();
- if(updated.meta.changes>0)await tg(env.BOT_TOKEN,'sendMessage',{chat_id:m.chat.id,text:'🖼 Обложка сохранена! Обнови VIBE.'});
- else await tg(env.BOT_TOKEN,'sendMessage',{chat_id:m.chat.id,text:'Не нашёл эту песню в VIBE. Ответь фотографией на аудиосообщение, которое ты отправил этому боту.'});
+ if(updated.meta.changes>0)await say(env,m.chat.id,'🖼 Обложка сохранена! Обнови VIBE.');
+ else await say(env,m.chat.id,'Не нашёл эту песню в VIBE. Ответь фотографией на аудиосообщение, которое ты отправил этому боту.');
  return json({ok:true});
  }
  const a=m.audio||(m.document?.mime_type?.startsWith('audio/')?m.document:null);
  if(a&&a.file_size>MAX_FILE){
  const size=(Math.ceil(a.file_size/1048576*10)/10).toFixed(1).replace('.',',');
- await tg(env.BOT_TOKEN,'sendMessage',{chat_id:m.chat.id,text:'⚠️ Не добавил «'+(a.title||a.file_name||'Аудио').slice(0,200)+'»: файл весит '+size+' МБ, а Telegram отдаёт ботам файлы только до 20 МБ. Такая песня не заиграла бы. Пришли её файлом поменьше, например в MP3.'});
+ await say(env,m.chat.id,'⚠️ Не добавил «'+(a.title||a.file_name||'Аудио').slice(0,200)+'»: файл весит '+size+' МБ, а Telegram отдаёт ботам файлы только до 20 МБ. Такая песня не заиграла бы. Пришли её файлом поменьше, например в MP3.');
  return json({ok:true});
  }
- if(a){await env.DB.prepare('INSERT INTO tracks(owner,id,file_id,title,artist,cover_id) VALUES(?,?,?,?,?,?) ON CONFLICT(owner,id) DO UPDATE SET file_id=excluded.file_id,title=excluded.title,artist=excluded.artist,cover_id=COALESCE(excluded.cover_id,tracks.cover_id)').bind(String(m.from.id),String(m.message_id),a.file_id,(a.title||a.file_name||'Аудио').slice(0,200),(a.performer||'').slice(0,200),a.thumbnail?.file_id||null).run();await tg(env.BOT_TOKEN,'sendMessage',{chat_id:m.chat.id,text:a.thumbnail?.file_id?'✓ Сохранено в VIBE с обложкой':'✓ Сохранено в VIBE. Telegram не передал миниатюру. Можно ответить на это аудиосообщение фотографией обложки.'});}
+ if(a){await env.DB.prepare('INSERT INTO tracks(owner,id,file_id,title,artist,cover_id) VALUES(?,?,?,?,?,?) ON CONFLICT(owner,id) DO UPDATE SET file_id=excluded.file_id,title=excluded.title,artist=excluded.artist,cover_id=COALESCE(excluded.cover_id,tracks.cover_id)').bind(String(m.from.id),String(m.message_id),a.file_id,(a.title||a.file_name||'Аудио').slice(0,200),(a.performer||'').slice(0,200),a.thumbnail?.file_id||null).run();await say(env,m.chat.id,a.thumbnail?.file_id?'✓ Сохранено в VIBE с обложкой':'✓ Сохранено в VIBE. Telegram не передал миниатюру. Можно ответить на это аудиосообщение фотографией обложки.');}
  return json({ok:true});
  }
  if(['/cover-search','/cover-image'].includes(u.pathname)&&req.method==='POST'){
- const id=await identity(req.headers.get('X-Telegram-Init-Data')||'',env.BOT_TOKEN);if(id!==env.OWNER_ID)return json({error:'Forbidden'},403);
+ const id=await identity(req.headers.get('X-Telegram-Init-Data')||'',env.BOT_TOKEN);if(!await allowed(env,id))return json({error:'Forbidden'},403);
  const body=await req.json();
  if(u.pathname==='/cover-search'){
  if(typeof body.term!=='string'||body.term.length<3||body.term.length>200)return json({error:'Invalid term'},400);
@@ -239,7 +309,7 @@ export default {async fetch(req,env,ctx){
  }
  // Photo of an artist from Deezer. 204 means there is no photo under exactly this name.
  if(u.pathname==='/artist-image'&&req.method==='POST'){
-  const id=await identity(req.headers.get('X-Telegram-Init-Data')||'',env.BOT_TOKEN);if(id!==env.OWNER_ID)return json({error:'Forbidden'},403);
+  const id=await identity(req.headers.get('X-Telegram-Init-Data')||'',env.BOT_TOKEN);if(!await allowed(env,id))return json({error:'Forbidden'},403);
   const {name}=await req.json();if(typeof name!=='string'||!name.trim()||name.length>200)return json({error:'Invalid name'},400);
   const none=()=>new Response(null,{status:204,headers:{'Access-Control-Allow-Origin':'*','Cache-Control':'no-store'}});
   const same=x=>String(x||'').normalize('NFKC').toLowerCase().replace(/ё/g,'е').replace(/[^\p{L}\p{N}]+/gu,'');
@@ -254,22 +324,22 @@ export default {async fetch(req,env,ctx){
   if(!photo?.ok||!photo.headers.get('content-type')?.startsWith('image/'))return json({error:'Image unavailable'},502);
   return new Response(photo.body,{headers:{'Content-Type':photo.headers.get('content-type'),'Access-Control-Allow-Origin':'*','Cache-Control':'private, max-age=3600'}});
  }
- // Short-lived, owner- and track-bound capability for native media GET/HEAD.
+ // Short-lived, person- and track-bound capability for native media GET/HEAD.
  if(u.pathname==='/stream-ticket'&&req.method==='POST'){
-  const owner=await identity(req.headers.get('X-Telegram-Init-Data')||'',env.BOT_TOKEN);if(owner!==env.OWNER_ID)return json({error:'Forbidden'},403);
+  const owner=await identity(req.headers.get('X-Telegram-Init-Data')||'',env.BOT_TOKEN);if(!await allowed(env,owner))return json({error:'Forbidden'},403);
   const b=await req.json();if(typeof b.id!=='string'||!/^\d+$/.test(b.id))return json({error:'Invalid ID'},400);
   const track=await env.DB.prepare('SELECT file_id FROM tracks WHERE owner=? AND id=?').bind(owner,b.id).first();if(!track)return json({error:'Not found'},404);
   // Look the file up in Telegram now, while the player is still preparing to play it.
-  rememberTrack(b.id,track.file_id);ctx?.waitUntil(streamMeta(env.BOT_TOKEN,track.file_id).then(async file=>streamLayout(env.BOT_TOKEN,file,await streamMime(env.BOT_TOKEN,file))).catch(()=>{}));
+  rememberTrack(owner,b.id,track.file_id);ctx?.waitUntil(streamMeta(env.BOT_TOKEN,track.file_id).then(async file=>streamLayout(env.BOT_TOKEN,file,await streamMime(env.BOT_TOKEN,file))).catch(()=>{}));
   const exp=Math.floor(Date.now()/1000)+7200;const msg=owner+':'+b.id+':'+exp;const sig=[...await hmac(enc.encode(env.WEBHOOK_SECRET),msg)].map(x=>x.toString(16).padStart(2,'0')).join('');
-  return json({url:u.origin+'/stream/'+b.id+'?e='+exp+'&s='+sig,expires:exp});
+  return json({url:u.origin+'/stream/'+b.id+'?o='+owner+'&e='+exp+'&s='+sig,expires:exp});
  }
  if(/^\/stream\/\d+$/.test(u.pathname)&&['GET','HEAD'].includes(req.method)){
-  const trackId=u.pathname.split('/')[2],exp=Number(u.searchParams.get('e')),sig=u.searchParams.get('s')||'',now=Math.floor(Date.now()/1000);
-  if(!Number.isSafeInteger(exp)||exp<=now||exp>now+7200||!/^[a-f0-9]{64}$/.test(sig))return json({error:'Expired or invalid'},403);
-  const expected=await hmac(enc.encode(env.WEBHOOK_SECRET),env.OWNER_ID+':'+trackId+':'+exp);if(!equal(Uint8Array.from(sig.match(/../g),x=>parseInt(x,16)),expected))return json({error:'Forbidden'},403);
-  let fileId=trackFiles.get(trackId);fileId=fileId&&fileId.until>Date.now()?fileId.fileId:null;
-  if(!fileId){const track=await env.DB.prepare('SELECT file_id FROM tracks WHERE owner=? AND id=?').bind(env.OWNER_ID,trackId).first();if(!track)return json({error:'Not found'},404);fileId=track.file_id;rememberTrack(trackId,fileId);}
+  const trackId=u.pathname.split('/')[2],owner=u.searchParams.get('o')||env.OWNER_ID,exp=Number(u.searchParams.get('e')),sig=u.searchParams.get('s')||'',now=Math.floor(Date.now()/1000);
+  if(!/^\d{1,16}$/.test(owner)||!Number.isSafeInteger(exp)||exp<=now||exp>now+7200||!/^[a-f0-9]{64}$/.test(sig))return json({error:'Expired or invalid'},403);
+  const expected=await hmac(enc.encode(env.WEBHOOK_SECRET),owner+':'+trackId+':'+exp);if(!equal(Uint8Array.from(sig.match(/../g),x=>parseInt(x,16)),expected))return json({error:'Forbidden'},403);
+  let fileId=trackFiles.get(owner+':'+trackId);fileId=fileId&&fileId.until>Date.now()?fileId.fileId:null;
+  if(!fileId){const track=await env.DB.prepare('SELECT file_id FROM tracks WHERE owner=? AND id=?').bind(owner,trackId).first();if(!track)return json({error:'Not found'},404);fileId=track.file_id;rememberTrack(owner,trackId,fileId);}
   const file=await streamMeta(env.BOT_TOKEN,fileId);const path=file.file_path;
   const range=req.headers.get('Range');
   const size=Number(file.file_size);
@@ -316,9 +386,9 @@ export default {async fetch(req,env,ctx){
  }
  if(!['/file','/art','/delete'].includes(u.pathname)||req.method!=='POST')return json({error:'Not found'},404);
  const id=await identity(req.headers.get('X-Telegram-Init-Data')||'',env.BOT_TOKEN);
- if(id!==env.OWNER_ID)return json({error:'Forbidden'},403);
+ if(!await allowed(env,id))return json({error:'Forbidden'},403);
  const body=await req.json();if(typeof body.id!=='string'||!/^\d+$/.test(body.id))return json({error:'Invalid ID'},400);
- if(u.pathname==='/delete'){trackFiles.delete(body.id);const result=await env.DB.prepare('DELETE FROM tracks WHERE owner=? AND id=?').bind(id,body.id).run();return json({deleted:result.meta.changes>0});}
+ if(u.pathname==='/delete'){trackFiles.delete(id+':'+body.id);const result=await env.DB.prepare('DELETE FROM tracks WHERE owner=? AND id=?').bind(id,body.id).run();return json({deleted:result.meta.changes>0});}
  const track=await env.DB.prepare('SELECT file_id,cover_id FROM tracks WHERE owner=? AND id=?').bind(id,body.id).first();
  if(!track||(u.pathname==='/art'&&!track.cover_id))return json({error:'Not found'},404);
  const file=await tg(env.BOT_TOKEN,'getFile',{file_id:u.pathname==='/art'?track.cover_id:track.file_id});
