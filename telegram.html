@@ -96,20 +96,37 @@ async function getStreamTicket(id,signal){
  if(signal.aborted)throw new DOMException('Aborted','AbortError');
  return new Promise((resolve,reject)=>{const abort=()=>reject(new DOMException('Aborted','AbortError'));signal.addEventListener('abort',abort,{once:true});pending.promise.then(resolve,reject).finally(()=>signal.removeEventListener('abort',abort));});
 }
-function warmNext(){
- clearTimeout(prefetchTimer);prefetchTimer=null;
- if(!selected||shuffle||repeat===2||audio.paused||!init||prefetchController)return;
- const base=String(selected.id),i=tracks.findIndex(t=>String(t.id)===base);
- if(i<0)return;
- const candidates=[];
- for(let n=1;n<=4;n++){
-  let j=i+n;if(j>=tracks.length){if(repeat!==1)break;j%=tracks.length;}
-  const t=tracks[j];if(t&&String(t.id)!==base&&!candidates.some(x=>String(x.id)===String(t.id)))candidates.push(t);
- }
- for(const t of candidates.slice(0,2))getStreamTicket(t.id).catch(()=>{});
-
+// While a track plays, keep its neighbours ready: links at once, whole files a little later.
+let prefetchKey='',shuffleNext=null;
+function pickShuffle(){
+ const pool=tracks.filter(t=>t.id!==selected?.id);
+ if(!pool.includes(shuffleNext))shuffleNext=pool.length?pool[Math.floor(Math.random()*pool.length)]:null;
+ return shuffleNext;
 }
-audio.addEventListener('play',warmNext);audio.addEventListener('pause',()=>clearTimeout(prefetchTimer));window.addEventListener('pagehide',()=>{clearTimeout(prefetchTimer);prefetchController?.abort();});
+function neighbours(){
+ if(repeat===2)return [selected];
+ const i=tracks.findIndex(t=>t.id===selected.id),n=tracks.length;if(i<0)return [];
+ const next=shuffle?pickShuffle():tracks[(i+1)%n],prev=shuffle?tracks.find(t=>t.id===history[history.length-1]):tracks[(i-1+n)%n];
+ // The current file is kept too: it becomes "previous" after the next switch.
+ return [...new Set([next,selected,prev].filter(Boolean))];
+}
+function stopPrefetch(){clearTimeout(prefetchTimer);prefetchTimer=null;prefetchController?.abort();prefetchController=null;prefetchKey='';}
+function warmNext(){
+ if(!selected||audio.paused||!init)return;
+ const targets=neighbours(),key=serial+':'+targets.map(t=>t.id).join();
+ if(key===prefetchKey)return;
+ stopPrefetch();prefetchKey=key;
+ const signal=(prefetchController=new AbortController()).signal;
+ for(const t of targets)if(t!==selected&&!cachedAudio(t.id))getStreamTicket(t.id).catch(()=>{});
+ // Let the current stream fill its buffer first, then download one file at a time.
+ prefetchTimer=setTimeout(async()=>{
+  for(const t of targets){
+   if(signal.aborted)return;
+   try{await getAudio(t.id,signal,false,true);}catch(e){if(!signal.aborted)nativeLog('prefetch '+t.id+': '+e.message);}
+  }
+ },3000);
+}
+audio.addEventListener('playing',warmNext);window.addEventListener('pagehide',stopPrefetch);
 async function request(path,data,signal,fresh=false){
  const r=await fetch(api+path,{cache:fresh?'no-store':'default',method:'POST',headers:{'Content-Type':'application/json','X-Telegram-Init-Data':init},body:JSON.stringify(data),signal});
  if(!r.ok)throw Error('HTTP '+r.status);return r;
@@ -130,9 +147,9 @@ async function load(attempt=0){
   if(!Array.isArray(data.tracks))throw Error('Неожиданный ответ сервера');
   if(seq!==librarySeq)return;
   tracks=data.tracks;
-  // Start one likely first track immediately, independently of selection cancellation.
+  // Prepare links for the likely first taps.
   const first=tracks.find(t=>String(t.id)===lastId)||tracks[0];
-  if(false&&first&&!cachedAudio(first.id))getAudio(first.id).then(()=>{if(!selected||String(selected.id)===String(first.id)){const i=tracks.findIndex(t=>String(t.id)===String(first.id));const next=tracks[i+1];if(next&&!cachedAudio(next.id)&&!audioPending.has(String(next.id)))getAudio(next.id).catch(()=>{});}}).catch(()=>{});
+  for(const t of new Set([first,...tracks.slice(0,3)]))if(t)getStreamTicket(t.id).catch(()=>{});
   render();
   status.textContent=tracks.length?'Треков: '+tracks.length:'Медиатека пуста. Отправь песню боту.';
   if(!selected&&lastId){const t=tracks.find(x=>String(x.id)===lastId);if(t)select(t,false,false);}
@@ -164,7 +181,7 @@ function render(){
   const meta=document.createElement('span');meta.className='meta';
   const title=document.createElement('strong');title.textContent=t.title||'Без названия';
   const sub=document.createElement('small');sub.textContent=t.artist||'Telegram';
-  meta.append(title,sub);b.append(art,meta);b.onclick=()=>select(t,true);const row=document.createElement('div');row.className='row';const heart=document.createElement('button');heart.className='heart'+(isLiked(t.id)?' liked':'');heart.textContent=isLiked(t.id)?'♥':'♡';heart.setAttribute('aria-label',isLiked(t.id)?'Убрать из любимых':'Добавить в любимые');heart.onclick=()=>toggleLike(t.id);const more=document.createElement('button');more.className='more';more.textContent='⋯';more.setAttribute('aria-label','Меню трека');row.append(b,heart,more);list.append(row);const menu=document.createElement('div');menu.className='menu';menu.hidden=true;more.onclick=()=>{const was=menu.hidden;for(const m of list.querySelectorAll('.menu'))m.hidden=true;menu.hidden=!was;};for(const [label,fn] of [['Добавить в плейлист',()=>addPlaylist(t)],['Информация',()=>trackInfo(t)],['Удалить из VIBE',()=>removeTrack(t)]]){const action=document.createElement('button');action.textContent=label;action.onclick=()=>{menu.hidden=true;fn();};menu.append(action);}if(view!=='all'&&view!=='favorites'){const action=document.createElement('button');action.textContent='Убрать из плейлиста';action.onclick=()=>{saved.playlists[view.slice(3)]=playlistIds().filter(x=>x!==String(t.id));persist();render();};menu.append(action);}list.append(menu);paint(art,covers.get(t.id)||null,t.id);if(!covers.has(t.id))queueEmbedded(t);
+  meta.append(title,sub);b.append(art,meta);b.onpointerdown=()=>{if(init&&!cachedAudio(t.id))getStreamTicket(t.id).catch(()=>{});};b.onclick=()=>select(t,true);const row=document.createElement('div');row.className='row';const heart=document.createElement('button');heart.className='heart'+(isLiked(t.id)?' liked':'');heart.textContent=isLiked(t.id)?'♥':'♡';heart.setAttribute('aria-label',isLiked(t.id)?'Убрать из любимых':'Добавить в любимые');heart.onclick=()=>toggleLike(t.id);const more=document.createElement('button');more.className='more';more.textContent='⋯';more.setAttribute('aria-label','Меню трека');row.append(b,heart,more);list.append(row);const menu=document.createElement('div');menu.className='menu';menu.hidden=true;more.onclick=()=>{const was=menu.hidden;for(const m of list.querySelectorAll('.menu'))m.hidden=true;menu.hidden=!was;};for(const [label,fn] of [['Добавить в плейлист',()=>addPlaylist(t)],['Информация',()=>trackInfo(t)],['Удалить из VIBE',()=>removeTrack(t)]]){const action=document.createElement('button');action.textContent=label;action.onclick=()=>{menu.hidden=true;fn();};menu.append(action);}if(view!=='all'&&view!=='favorites'){const action=document.createElement('button');action.textContent='Убрать из плейлиста';action.onclick=()=>{saved.playlists[view.slice(3)]=playlistIds().filter(x=>x!==String(t.id));persist();render();};menu.append(action);}list.append(menu);paint(art,covers.get(t.id)||null,t.id);if(!covers.has(t.id))queueEmbedded(t);
  }
  if(!filtered().length){const empty=document.createElement('p');empty.className='empty';empty.textContent=query?'Ничего не найдено.':'Здесь пока нет песен.';list.append(empty);}el('fullHeart').textContent=selected&&isLiked(selected.id)?'♥':'♡';el('fullHeart').classList.toggle('liked',!!selected&&isLiked(selected.id));el('fullHeart').disabled=!selected;buttons();
 }
@@ -263,8 +280,8 @@ async function artwork(t){if(!t.has_cover||covers.has(t.id)||coverPending.has(t.
  if(shuffle){
   if(direction<0){const id=history.pop();const t=tracks.find(t=>t.id===id);if(t)select(t,false);else if(selected)select(selected,true);return;}
   if(automatic&&repeat===0&&history.length>=tracks.length-1)return;
-  const pool=tracks.filter(t=>t.id!==selected?.id);
-  if(pool.length)select(pool[Math.floor(Math.random()*pool.length)],true);else if(repeat||!automatic)select(tracks[0],true);return;
+  const pick=pickShuffle();
+  if(pick)select(pick,true);else if(repeat||!automatic)select(tracks[0],true);return;
  }
  const i=tracks.findIndex(t=>t.id===selected?.id);
  if(i<0){select(tracks[0],true);return;}
@@ -316,7 +333,7 @@ async function select(t,remember,autoplay=true,fresh=false){
  if(!t)return;if(remember&&selected&&selected.id!==t.id){history.push(selected.id);if(history.length>500)history.shift();}
  selected=t;nativeMetadata(t.id,covers.get(t.id)||null);try{localStorage.setItem(lastKey,String(t.id));lastId=String(t.id);}catch(e){}const ticket=++serial;playbackFailed=false;streamTrack=0;streamStarting=false;
  if(fresh){audioCache.delete(String(t.id));audioPending.delete(String(t.id));invalidateStreamTicket(t.id);}playbackInfo='';
- clearTimeout(prefetchTimer);
+ stopPrefetch();shuffleNext=null;
  controller?.abort();controller=new AbortController();
  audio.pause();audio.removeAttribute('src');audio.load();
  clearTimeout(nativeSeekTimer);nativeSeekTimer=null;nativePendingSeek=null;nativeSeekInFlight=null;nativeLastPosition=0;
@@ -327,6 +344,7 @@ async function select(t,remember,autoplay=true,fresh=false){
   const started=performance.now();
   // Cached file first, then the stream; the full download is the fallback and the ▶ retry path.
   if(!fresh&&!cachedAudio(t.id)){
+   getStreamTicket(t.id).catch(()=>{});
    const stored=await readDisk(t.id);if(ticket!==serial)return;
    if(stored)saveMemory(String(t.id),stored);
    else if(await startStream(t.id,controller.signal,ticket)){
