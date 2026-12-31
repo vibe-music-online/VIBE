@@ -136,40 +136,20 @@ async function setup(db){
  await db.exec("CREATE TABLE IF NOT EXISTS tracks (owner TEXT NOT NULL, id TEXT NOT NULL, file_id TEXT NOT NULL, title TEXT NOT NULL, artist TEXT NOT NULL, PRIMARY KEY(owner,id));");
  const hasCover=async()=>(await db.prepare('PRAGMA table_info(tracks)').all()).results.some(c=>c.name==='cover_id');
  if(!await hasCover()){try{await db.exec('ALTER TABLE tracks ADD COLUMN cover_id TEXT');}catch(e){if(!await hasCover())throw e;}}
- // Messages of the bot that may be removed from the chat: kind 'menu' or 'note'.
- await db.exec('CREATE TABLE IF NOT EXISTS chat_trash (id INTEGER PRIMARY KEY, kind TEXT NOT NULL);');
  schemaReady=true;
 }
-const PLAYER='https://vibe-music-online.github.io/VIBE/telegram.html?v=seek29';
-// Keeping the chat tidy must never stop a song from being saved, so every failure here is ignored.
-// Telegram lets a bot delete messages of a private chat, its own and the owner's, for 48 hours.
-async function sweep(env,chat,kinds,extra=[]){
- try{
-  const marks=kinds.map(()=>'?').join(','),old=(await env.DB.prepare('SELECT id FROM chat_trash WHERE kind IN ('+marks+') ORDER BY id DESC LIMIT 90').bind(...kinds).all()).results.map(x=>x.id);
-  const ids=[...old,...extra];if(!ids.length)return;
-  await tg(env.BOT_TOKEN,'deleteMessages',{chat_id:chat,message_ids:ids}).catch(()=>{});
-  if(old.length)await env.DB.prepare('DELETE FROM chat_trash WHERE id IN ('+old.map(()=>'?').join(',')+')').bind(...old).run();
- }catch(e){}
-}
-// The new message is sent first, then earlier ones of these kinds go away.
-async function sayTidy(env,chat,message,kind,kinds,extra){
- const sent=await tg(env.BOT_TOKEN,'sendMessage',{chat_id:chat,...message});
- await sweep(env,chat,kinds,extra);
- try{await env.DB.prepare('INSERT OR IGNORE INTO chat_trash(id,kind) VALUES(?,?)').bind(sent.message_id,kind).run();}catch(e){}
-}
-const menuMessage=text=>({text,disable_notification:true,reply_markup:{inline_keyboard:[[{text:'🎵 Открыть VIBE',web_app:{url:PLAYER}}]]}});
-// /clean: everything of the last 48 hours except the songs of the library. The number of calls to Telegram is bounded.
+// /clean: everything of the last 48 hours except the songs of the library. Telegram does not let bots delete older messages. The number of calls to Telegram is bounded.
 async function cleanChat(env,chat,owner,last){
  const songs=new Set((await env.DB.prepare('SELECT id FROM tracks WHERE owner=?').bind(owner).all()).results.map(x=>String(x.id)));
  const ids=[];for(let id=last;id>0&&ids.length<2000;id--)if(!songs.has(String(id)))ids.push(id);
  const queue=[];for(let i=0;i<ids.length;i+=100)queue.push(ids.slice(i,i+100));
- let calls=0,refused=0;
+ let calls=0,refused=0,done=false;
  while(queue.length&&calls<36&&refused<3){
   const part=queue.shift();calls++;
-  try{await tg(env.BOT_TOKEN,'deleteMessages',{chat_id:chat,message_ids:part});refused=0;}
+  try{await tg(env.BOT_TOKEN,'deleteMessages',{chat_id:chat,message_ids:part});refused=0;done=true;}
   catch(e){if(part.length>6){const half=Math.ceil(part.length/2);queue.unshift(part.slice(0,half),part.slice(half));}else refused++;}
  }
- await env.DB.prepare('DELETE FROM chat_trash WHERE id<=?').bind(last).run();
+ return done;
 }
 // Remember which Telegram file a track uses, so playback skips a database read per range.
 const trackFiles=new Map();
@@ -192,17 +172,20 @@ export default {async fetch(req,env,ctx){
  if(u.pathname==='/setup'&&req.method==='POST'){
  if(req.headers.get('X-Setup-Secret')!==env.WEBHOOK_SECRET)return json({error:'Forbidden'},403);
  await tg(env.BOT_TOKEN,'setWebhook',{url:u.origin+'/webhook',secret_token:env.WEBHOOK_SECRET,allowed_updates:['message']});
- // The player opens from the button next to the message field, so /start is not needed.
- await tg(env.BOT_TOKEN,'setChatMenuButton',{chat_id:Number(env.OWNER_ID),menu_button:{type:'web_app',text:'VIBE',web_app:{url:PLAYER}}}).catch(e=>console.log('menu button',e.message));
+ // The commands behind the menu button next to the message field.
+ try{
+  await tg(env.BOT_TOKEN,'setMyCommands',{commands:[{command:'start',description:'Открыть VIBE'},{command:'clean',description:'Очистить чат, песни останутся'}],scope:{type:'chat',chat_id:Number(env.OWNER_ID)}});
+  await tg(env.BOT_TOKEN,'setChatMenuButton',{chat_id:Number(env.OWNER_ID),menu_button:{type:'commands'}});
+ }catch(e){console.log('menu',e.message);}
  return json({ok:true});
  }
  if(u.pathname==='/webhook'&&req.method==='POST'){
  if(req.headers.get('X-Telegram-Bot-Api-Secret-Token')!==env.WEBHOOK_SECRET)return json({error:'Forbidden'},403);
  const update=await req.json();const m=update.message;
  if(m?.chat?.type!=='private'||!m.from||String(m.from.id)!==env.OWNER_ID)return json({ok:true});
- if(m.text==='/start'){await sayTidy(env,m.chat.id,menuMessage('VIBE Music: перешли мне песню, и она появится в плеере. Плеер открывается кнопкой «VIBE» рядом с полем ввода.\n\nПочистить чат: /clean'),'menu',['menu','note'],[m.message_id]);return json({ok:true});}
+ if(m.text==='/start'){await tg(env.BOT_TOKEN,'sendMessage',{chat_id:m.chat.id,text:'VIBE Music: перешли мне аудиофайл из Telegram или открой библиотеку.',reply_markup:{inline_keyboard:[[{text:'🎵 Открыть VIBE',web_app:{url:'https://vibe-music-online.github.io/VIBE/telegram.html?v=seek29'}}]]}});return json({ok:true});}
  if(m.text==='/clean'){
-  const work=cleanChat(env,m.chat.id,String(m.from.id),m.message_id).then(()=>sayTidy(env,m.chat.id,menuMessage('🧹 Чат почищен, песни на месте.'),'menu',['menu','note'])).catch(e=>console.log('clean',e.message));
+  const work=cleanChat(env,m.chat.id,String(m.from.id),m.message_id).then(done=>tg(env.BOT_TOKEN,'sendMessage',{chat_id:m.chat.id,text:done?'🧹 Чат очищен, песни на месте.':'Не получилось очистить чат. Попробуй ещё раз позже.',reply_markup:{inline_keyboard:[[{text:'🎵 Открыть VIBE',web_app:{url:'https://vibe-music-online.github.io/VIBE/telegram.html?v=seek29'}}]]}})).catch(e=>console.log('clean',e.message));
   if(ctx?.waitUntil)ctx.waitUntil(work);else await work;return json({ok:true});
  }
  const owner=String(m.from.id);
@@ -212,7 +195,7 @@ export default {async fetch(req,env,ctx){
  const trackId=String(m.reply_to_message.message_id);
  const photo=m.photo[m.photo.length-1];
  const updated=await env.DB.prepare('UPDATE tracks SET cover_id=? WHERE owner=? AND id=?').bind(photo.file_id,owner,trackId).run();
- if(updated.meta.changes>0)await sayTidy(env,m.chat.id,{text:'🖼 Обложка сохранена!'},'note',['note']);
+ if(updated.meta.changes>0)await tg(env.BOT_TOKEN,'sendMessage',{chat_id:m.chat.id,text:'🖼 Обложка сохранена! Обнови VIBE.'});
  else await tg(env.BOT_TOKEN,'sendMessage',{chat_id:m.chat.id,text:'Не нашёл эту песню в VIBE. Ответь фотографией на аудиосообщение, которое ты отправил этому боту.'});
  return json({ok:true});
  }
@@ -222,7 +205,7 @@ export default {async fetch(req,env,ctx){
  await tg(env.BOT_TOKEN,'sendMessage',{chat_id:m.chat.id,text:'⚠️ Не добавил «'+(a.title||a.file_name||'Аудио').slice(0,200)+'»: файл весит '+size+' МБ, а Telegram отдаёт ботам файлы только до 20 МБ. Такая песня не заиграла бы. Пришли её файлом поменьше, например в MP3.'});
  return json({ok:true});
  }
- if(a){await env.DB.prepare('INSERT INTO tracks(owner,id,file_id,title,artist,cover_id) VALUES(?,?,?,?,?,?) ON CONFLICT(owner,id) DO UPDATE SET file_id=excluded.file_id,title=excluded.title,artist=excluded.artist,cover_id=COALESCE(excluded.cover_id,tracks.cover_id)').bind(String(m.from.id),String(m.message_id),a.file_id,(a.title||a.file_name||'Аудио').slice(0,200),(a.performer||'').slice(0,200),a.thumbnail?.file_id||null).run();await sayTidy(env,m.chat.id,{text:a.thumbnail?.file_id?'✓ Сохранено в VIBE с обложкой':'✓ Сохранено в VIBE. Telegram не передал миниатюру. Можно ответить на это аудиосообщение фотографией обложки.'},'note',['note']);}
+ if(a){await env.DB.prepare('INSERT INTO tracks(owner,id,file_id,title,artist,cover_id) VALUES(?,?,?,?,?,?) ON CONFLICT(owner,id) DO UPDATE SET file_id=excluded.file_id,title=excluded.title,artist=excluded.artist,cover_id=COALESCE(excluded.cover_id,tracks.cover_id)').bind(String(m.from.id),String(m.message_id),a.file_id,(a.title||a.file_name||'Аудио').slice(0,200),(a.performer||'').slice(0,200),a.thumbnail?.file_id||null).run();await tg(env.BOT_TOKEN,'sendMessage',{chat_id:m.chat.id,text:a.thumbnail?.file_id?'✓ Сохранено в VIBE с обложкой':'✓ Сохранено в VIBE. Telegram не передал миниатюру. Можно ответить на это аудиосообщение фотографией обложки.'});}
  return json({ok:true});
  }
  if(['/cover-search','/cover-image'].includes(u.pathname)&&req.method==='POST'){
