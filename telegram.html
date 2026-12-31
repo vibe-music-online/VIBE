@@ -367,7 +367,7 @@ for(const ev of ['timeupdate','seeked','emptied','loadedmetadata'])audio.addEven
 {const paintWave=()=>{const c=el('full').style.getPropertyValue('--album-rgb'),v=c?'rgb('+c+')':'';if(document.body.style.getPropertyValue('--mw')!==v)document.body.style.setProperty('--mw',v);};new MutationObserver(paintWave).observe(el('full'),{attributes:true,attributeFilter:['style']});paintWave();}
 // The main screen already shows the current song, so while the wave plays the mini player waits until that line is scrolled away.
 new IntersectionObserver(e=>{document.body.dataset.mini=e[e.length-1].isIntersecting?'off':'on';},{rootMargin:'0px 0px -90px 0px'}).observe(el('mwNow'));
-// Collection: the wave, songs with a heart in pages of three, then the other songs (see render).
+// Collection: the wave, songs with a heart in pages of three, then every song of the library, liked ones too (see render).
 function paintBanner(b){const on=waveOn();b.querySelector('strong').innerHTML=(on?pauseIcon:playIcon)+'<span>'+(on?'Играет':'Моя волна')+'</span>';b.setAttribute('aria-label',on?'Поставить волну на паузу':'Включить мою волну');}
 function drawCollection(){
  if(!tracks.length)return;
@@ -758,11 +758,8 @@ function render(){
  coverWatch.disconnect();list.replaceChildren();
  const tabs=el('tabs');tabs.replaceChildren();for(const [id,label] of [['home','Главная'],['all','Коллекция'],['playlists','Плейлисты']]){const b=document.createElement('button');b.dataset.view=id;b.className='chip'+(view===id||id==='playlists'&&view.startsWith('pl:')||id==='home'&&view.startsWith('ar:')||id==='all'&&view==='favorites'?' active':'');b.textContent=label;b.onclick=()=>showView(id);tabs.append(b);}document.body.dataset.playlist=String((view==='favorites'||/^(pl|ar):/.test(view))&&!query.trim());document.body.dataset.view=view.split(':')[0];document.body.dataset.empty=String(!tracks.length);document.body.dataset.artist=String(view.startsWith('ar:'));drawHome();
  drawSection();
- let songs=filtered();
- if(view==='all'&&!query.trim()&&songs.length){
-  const all=songs.length;songs=songs.filter(t=>!isLiked(t.id));
-  if(songs.length)list.append(node('h2','col-title',songs.length<all?'Остальные песни':'Все песни'));
- }
+ const songs=filtered();
+ if(view==='all'&&!query.trim()&&songs.length)list.append(node('h2','col-title','Все песни'));
  if(songs.length>1){
   const bar=node('nav','sort-bar'),b=node('button');b.type='button';b.innerHTML=lineIcon('M8 5v14m-3-3 3 3 3-3M16 19V5m-3 3 3-3 3 3');b.append(node('span','',sorts[sortMode]));b.setAttribute('aria-label','Порядок песен: '+sorts[sortMode]);b.onclick=chooseSort;
   bar.append(node('small','',view!=='all'&&!query.trim()?'':songsWord(songs.length)),b);list.append(bar);
@@ -775,7 +772,7 @@ function render(){
   const sub=document.createElement('small');sub.textContent=t.artist||'Telegram';
   meta.append(title,sub);b.append(art,meta);b.onpointerdown=()=>{if(init&&!cachedAudio(t.id))getStreamTicket(t.id).catch(()=>{});};b.onclick=()=>playFrom(view,t);const row=document.createElement('div');row.className='row';const heart=document.createElement('button');heart.className='heart'+(isLiked(t.id)?' liked':'');heart.textContent=isLiked(t.id)?'♥':'♡';heart.setAttribute('aria-label',isLiked(t.id)?'Убрать из любимых':'Добавить в любимые');heart.onclick=()=>toggleLike(t.id);const more=document.createElement('button');more.className='more';more.textContent='⋯';more.setAttribute('aria-label','Меню трека');row.append(b,heart,more);list.append(row);const menu=document.createElement('div');menu.className='menu';menu.hidden=true;more.onclick=()=>{const open=menu.hidden||menu.classList.contains('closing');for(const m of list.querySelectorAll('.menu'))if(m!==menu)slideMenu(m,false);slideMenu(menu,open);};for(const [label,fn] of [['Играть следующей',()=>toggleNext(t)],['Добавить в плейлист',()=>addPlaylist(t)],['Информация',()=>trackInfo(t)],['Удалить из VIBE',()=>removeTrack(t)]]){const action=document.createElement('button');action.textContent=label;if(label==='Играть следующей')action.className='next-action';action.onclick=()=>{slideMenu(menu,false);fn();};menu.append(action);}if(view.startsWith('pl:')){const action=document.createElement('button');action.textContent='Убрать из плейлиста';action.onclick=()=>{saved.playlists[view.slice(3)]=playlistIds().filter(x=>x!==String(t.id));persist();render();};menu.append(action);}list.append(menu);paint(art,covers.get(t.id)||null,t.id);if(!covers.has(t.id))coverWatch.observe(b);
  }
- if(!songs.length&&view!=='home'&&!(view==='all'&&!query.trim()&&tracks.length)&&(view!=='playlists'||query.trim()&&!list.childNodes.length)){const empty=document.createElement('p');empty.className='empty';empty.textContent=query?'Ничего не найдено.':view.startsWith('pl:')?'Плейлист пуст. Нажми + и отметь песни.':view==='favorites'?'Здесь пока пусто. Нажми на сердечко у песни, и она появится здесь.':'Здесь пока нет песен.';list.append(empty);}buttons();
+ if(!songs.length&&view!=='home'&&(view!=='playlists'||query.trim()&&!list.childNodes.length)){const empty=document.createElement('p');empty.className='empty';empty.textContent=query?'Ничего не найдено.':view.startsWith('pl:')?'Плейлист пуст. Нажми + и отметь песни.':view==='favorites'?'Здесь пока пусто. Нажми на сердечко у песни, и она появится здесь.':'Здесь пока нет песен.';list.append(empty);}buttons();
 }
 el('searchLibrary').addEventListener('input',e=>{query=e.target.value;render();});
 // iOS keeps the keyboard open after a tap outside the field: hide it on a tap, on scrolling and on the Search key.
