@@ -1944,6 +1944,8 @@ html:has(body.paging),html:has(body.tabbing),body.paging,body.tabbing{overflow-x
 /* Winter: a hat for the cat, a cold background with northern lights at the top. The gradients stand still, so they cost nothing. */
 .cat-hat{display:none}.winter .cat-hat{display:inline}.brand-mark svg{overflow:visible}
 html.winter{background:#060a10}html.winter body{background:radial-gradient(ellipse 58% 75px at 16% 112px,#2ff0b84d,transparent) 0 0/100% 460px no-repeat,radial-gradient(ellipse 52% 62px at 66% 74px,#38c8ff47,transparent) 0 0/100% 460px no-repeat,radial-gradient(ellipse 46% 95px at 104% 150px,#8a6bff4d,transparent) 0 0/100% 460px no-repeat,linear-gradient(#0b2038,#091624 45%,#060a10) 0 0/100% 900px no-repeat #060a10}
+.ny-sky{position:fixed;left:0;top:0;width:100vw;height:100vh;z-index:2;pointer-events:none;mix-blend-mode:screen}
+.ny-hello{position:absolute;left:0;right:0;z-index:2;text-align:center;font-size:30px;font-weight:800;letter-spacing:-.6px;color:#fff;text-shadow:0 0 18px #ffb75acc;pointer-events:none;animation:ny-hello 14s ease both}@keyframes ny-hello{0%{opacity:0;transform:scale(.8)}6%,90%{opacity:1;transform:none}100%{opacity:0}}
 .paging main{position:relative;z-index:1}.paging main::before{content:'';position:absolute;z-index:-1;left:-15px;right:-15px;top:var(--page-top,0);height:100vh;height:100lvh;background:#08090d;box-shadow:0 0 34px #000c}
 .page-under{position:fixed;inset:0;z-index:0;overflow:hidden;pointer-events:none}.page-under.over{z-index:2;background:#07080c}.page-under>i{position:absolute;inset:0;background:#000;opacity:0}.page-under main::before{content:none!important}
 body[data-view="favorites"] :is(.brand,.library-tools){display:none}
@@ -1970,4 +1972,56 @@ body:not(.vibe-full-active) .player{--qb:clamp(36px,10.4vw,44px);padding:10px 11
 body:not(.vibe-full-active) .player .now strong{font-size:15px}body:not(.vibe-full-active) .player .now small{font-size:13px}.player .quick{gap:0}.player .quick svg{width:25px;height:25px}.player .quick .qheart svg{width:25px;height:25px}.player .quick .qplay svg{width:31px;height:31px}
 body:not(.vibe-full-active) .player .quick button svg{pointer-events:none}
 #vibe-swipe-state{display:none!important}
-</style><style id="vibe-native-audio-host">#audio{display:block!important;position:fixed!important;left:0!important;bottom:0!important;width:2px!important;height:2px!important;opacity:0!important;pointer-events:none!important;z-index:-1!important;}</style></body></html>
+</style><style id="vibe-native-audio-host">#audio{display:block!important;position:fixed!important;left:0!important;bottom:0!important;width:2px!important;height:2px!important;opacity:0!important;pointer-events:none!important;z-index:-1!important;}</style><script>
+// New Year fireworks over the main page, 31 December – 7 January. A short show starts when the page is opened and then
+// everything stops, so the phone rests. On 1 January the first show is longer and carries a greeting.
+(()=>{
+ const body=document.body,calm=matchMedia('(prefers-reduced-motion: reduce)'),colors=['#ffc35a','#ff4f8b','#5aa9ff','#4fe0b0','#c78bff','#fff0c2'];
+ let sky=null,pen=null,frame=0,last=0,left=0,wait=0,rockets=[],sparks=[],shown=0,timer=0,wide=0,high=0;
+ const rand=(a,b)=>a+Math.random()*(b-a),days=()=>{const d=new Date(),m=d.getMonth(),n=d.getDate();return m===11&&n===31||m===0&&n<=7;};
+ const open=()=>days()&&!calm.matches&&!document.hidden&&body.dataset.view==='home'&&!body.classList.contains('vibe-full-active');
+ function stop(){cancelAnimationFrame(frame);frame=0;rockets=[];sparks=[];sky?.remove();sky=null;document.querySelector('.ny-hello')?.remove();}
+ function burst(r){
+  const n=84,size=rand(190,290),two=Math.random()<.3?colors[Math.floor(rand(0,colors.length))]:r.color;
+  for(let i=0;i<n;i++){const a=i/n*2*Math.PI+rand(-.05,.05),v=size*(i%3?rand(.8,1.05):rand(.35,.7));sparks.push({x:r.x,y:r.y,vx:Math.cos(a)*v,vy:Math.sin(a)*v,age:0,life:rand(1.3,2.1),color:i%2?r.color:two});}
+  sparks.push({x:r.x,y:r.y,flash:true,age:0,life:.35,color:r.color});
+ }
+ function glow(x,y,r,color,alpha){const g=pen.createRadialGradient(x,y,0,x,y,r);g.addColorStop(0,color);g.addColorStop(1,color+'00');pen.globalAlpha=alpha;pen.fillStyle=g;pen.fillRect(x-r,y-r,r*2,r*2);}
+ function draw(now){
+  if(!open()){stop();return;}
+  const dt=Math.min(.04,(now-last)/1000||0);last=now;left-=dt;wait-=dt;
+  if(left>0&&wait<=0){wait=rand(.35,.85);const y=high*rand(.14,.42),x=rand(.14,.86)*wide;rockets.push({x:x+rand(-30,30),y:high*.8,tx:x,ty:y,age:0,life:rand(.75,1),color:colors[Math.floor(rand(0,colors.length))]});}
+  pen.clearRect(0,0,wide,high);pen.globalCompositeOperation='lighter';pen.lineCap='round';
+  rockets=rockets.filter(r=>{
+   r.age+=dt;const at=k=>{const q=1-(1-Math.min(1,Math.max(0,k)))**2;return [r.x+(r.tx-r.x)*q,r.y+(r.ty-r.y)*q];},k=r.age/r.life,[x,y]=at(k),[a,b]=at(k-.16);
+   if(k>=1){burst({x:r.tx,y:r.ty,color:r.color});return false;}
+   pen.globalAlpha=.8;pen.strokeStyle='#ffb75a';pen.lineWidth=1.6;pen.beginPath();pen.moveTo(a,b);pen.lineTo(x,y);pen.stroke();glow(x,y,11,'#ffd9a0',.9);return true;
+  });
+  const slow=Math.exp(-1.9*dt);
+  sparks=sparks.filter(s=>{
+   s.age+=dt;const k=s.age/s.life;if(k>=1)return false;
+   if(s.flash){glow(s.x,s.y,90,s.color,.55*(1-k));return true;}
+   s.vx*=slow;s.vy=s.vy*slow+42*dt;s.x+=s.vx*dt;s.y+=s.vy*dt;
+   pen.globalAlpha=(1-k)**.8*(k>.6?rand(.45,1):1);pen.strokeStyle=s.color;pen.lineWidth=1.9;pen.beginPath();pen.moveTo(s.x-s.vx*.13,s.y-s.vy*.13);pen.lineTo(s.x,s.y);pen.stroke();return true;
+  });
+  if(left<=0&&!rockets.length&&!sparks.length){stop();return;}
+  frame=requestAnimationFrame(draw);
+ }
+ function start(){
+  arm();if(!open()){if(frame)stop();return;}
+  const d=new Date(),key='vibe-new-year',year=String(d.getFullYear());let first=false;
+  if(d.getMonth()===0&&d.getDate()===1)try{first=localStorage.getItem(key)!==year;if(first)localStorage.setItem(key,year);}catch(e){}
+  if(!first&&(frame||Date.now()-shown<60000))return;
+  shown=Date.now();stop();
+  sky=document.createElement('canvas');sky.className='ny-sky';sky.setAttribute('aria-hidden','true');body.append(sky);
+  wide=innerWidth;high=innerHeight;const dpr=Math.min(2,devicePixelRatio||1);sky.width=wide*dpr;sky.height=high*dpr;pen=sky.getContext('2d');if(!pen){stop();return;}pen.scale(dpr,dpr);
+  if(first){const t=document.createElement('div');t.className='ny-hello';t.textContent='С Новым годом!';t.style.top=(document.querySelector('.brand')?.getBoundingClientRect().bottom||110)+window.scrollY+6+'px';body.append(t);t.onanimationend=()=>t.remove();}
+  left=first?30:9;wait=.2;last=performance.now();frame=requestAnimationFrame(draw);
+ }
+ // The show also starts by itself at midnight.
+ function arm(){clearTimeout(timer);const d=new Date();if(d.getMonth()===11&&d.getDate()===31)timer=setTimeout(start,new Date(d.getFullYear()+1,0,1)-d+300);}
+ new MutationObserver(()=>{if(body.dataset.view!==arm.view){arm.view=body.dataset.view;start();}}).observe(body,{attributes:true,attributeFilter:['data-view']});
+ document.addEventListener('visibilitychange',start);window.addEventListener('resize',()=>{if(sky&&innerWidth!==wide)stop();});
+ arm.view=body.dataset.view;setTimeout(start,900);
+})();
+</script></body></html>
