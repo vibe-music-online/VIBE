@@ -1243,6 +1243,8 @@ for(const ev of ['timeupdate','seeked','emptied','loadedmetadata','durationchang
 for(const ev of ['input','change','pointerup','pointercancel','blur'])range.addEventListener(ev,light);
 shape();light();})();
 </script><style id="vibe-playlists">
+/* The bottom bar switches sections. The tabs stay in the page unseen: the bar presses them. */
+html body #tabs{display:none}
 .section-actions{display:flex;flex-wrap:wrap;justify-content:center;gap:10px;margin:6px 0 14px}
 .section-actions button{height:48px;border-radius:24px;border:1px solid #ffffff20;background:#151517;color:#d3d9e3}
 .section-actions .round{width:48px;padding:0;display:grid;place-items:center}.section-actions svg{width:21px;height:21px}
