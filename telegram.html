@@ -400,32 +400,36 @@ function toggleWave(){
 el('mwPrev').innerHTML=solid('M5 5h2v14H5zM19 5v14L8 12z');el('mwNext').innerHTML=solid('M17 5h2v14h-2zM5 5l11 7-11 7z');
 el('mwPrev').onclick=()=>step(-1);el('mwNext').onclick=()=>step(1);
 el('mwPlay').onclick=toggleWave;el('mwLike').onclick=()=>{if(selected)toggleLike(selected.id);};
-// Sliding along the song line of the wave seeks. It moves from the current place, so a plain tap changes nothing.
-let waveSeek=null;
-{
- const line=el('mwNow'),time=v=>Math.floor(v/60)+':'+String(Math.floor(v%60)).padStart(2,'0');
- const stop=()=>{waveSeek=null;line.classList.remove('seeking');drawWave();};
+// Sliding along the song line of the wave or along the mini player seeks. It moves from the current place, so a plain tap changes nothing.
+let slide=null;
+function slideSeek(line,skip,allowed,show){
+ const time=v=>Math.floor(v/60)+':'+String(Math.floor(v%60)).padStart(2,'0'),known=()=>audio.duration>0&&Number.isFinite(audio.duration);let slidAt=0;
+ const stop=()=>{slide=null;line.classList.remove('seeking');drawWave();};
  line.addEventListener('pointerdown',e=>{
-  if(waveSeek||!e.isPrimary||e.button||!inWave()||e.target.closest('.mw-like')||!(audio.duration>0&&Number.isFinite(audio.duration)))return;
-  waveSeek={pointer:e.pointerId,x:e.clientX,y:e.clientY,id:selected.id,on:false,to:0};
+  slidAt=0;if(slide||!e.isPrimary||e.button||!selected||!allowed()||e.target.closest(skip)||!known())return;
+  slide={line,pointer:e.pointerId,x:e.clientX,y:e.clientY,id:selected.id,on:false,to:0};
  });
+ const mine=e=>slide?.line===line&&slide.pointer===e.pointerId;
  addEventListener('pointermove',e=>{
-  const g=waveSeek;if(!g||e.pointerId!==g.pointer)return;
-  const all=audio.duration;if(selected?.id!==g.id||!(all>0&&Number.isFinite(all))){stop();return;}
+  if(!mine(e))return;const g=slide,all=audio.duration;if(selected?.id!==g.id||!known()){stop();return;}
   if(!g.on){
-   const dx=Math.abs(e.clientX-g.x),dy=Math.abs(e.clientY-g.y);if(dy>10&&dy>dx){waveSeek=null;return;}if(dx<7)return;
+   const dx=Math.abs(e.clientX-g.x),dy=Math.abs(e.clientY-g.y);if(dy>10&&dy>dx){slide=null;return;}if(dx<7)return;
    g.on=true;g.x=e.clientX;g.from=audio.currentTime;line.classList.add('seeking');try{line.setPointerCapture(g.pointer);tg?.HapticFeedback?.selectionChanged();}catch(e){}
   }
   g.to=Math.max(0,Math.min(all,g.from+(e.clientX-g.x)/line.offsetWidth*all));
-  line.style.setProperty('--at',String(g.to/all));el('mwSong').textContent=time(g.to)+' / '+time(all);
+  fillLines(g.to/all);show(time(g.to)+' / '+time(all));
  });
  addEventListener('pointerup',e=>{
-  const g=waveSeek;if(!g||e.pointerId!==g.pointer)return;
-  if(g.on&&selected?.id===g.id&&audio.duration>0)try{audio.currentTime=Math.min(g.to,Math.max(0,audio.duration-.5));}catch(e){}
+  if(!mine(e))return;const g=slide;
+  if(g.on){slidAt=Date.now();if(selected?.id===g.id&&known())try{audio.currentTime=Math.min(g.to,Math.max(0,audio.duration-.5));}catch(e){}}
   stop();
  });
- addEventListener('pointercancel',e=>{if(waveSeek?.pointer===e.pointerId)stop();});
+ addEventListener('pointercancel',e=>{if(mine(e))stop();});
+ // The end of a slide is not a tap.
+ line.addEventListener('click',e=>{if(Date.now()-slidAt<400){slidAt=0;e.preventDefault();e.stopPropagation();}},true);
 }
+slideSeek(el('mwNow'),'.mw-like',inWave,text=>{el('mwSong').textContent=text;});
+slideSeek(document.querySelector('.player'),'.quick,.controls',()=>true,text=>{document.querySelector('.player .meta').dataset.time=text;});
 // A song started from another section stays in the mini player; the wave screen then offers to start the wave.
 function inWave(){return !!selected&&queueView==='wave';}
 function drawWave(){
@@ -433,11 +437,12 @@ function drawWave(){
  document.body.classList.toggle('wave-on',on);document.body.classList.toggle('no-song',!selected);
  b.innerHTML=on?pauseIcon:playIcon;b.setAttribute('aria-label',on?'Пауза':'Включить мою волну');b.disabled=!tracks.length;
  el('mwPrev').disabled=el('mwNext').disabled=!own;
- if(!waveSeek?.on)el('mwSong').textContent=own?(selected.artist?selected.artist+' — ':'')+(selected.title||'Без названия'):tracks.length?'В волне '+songsWord(tracks.length):'Перешли песню боту, и волна оживёт';
+ if(!slide?.on)el('mwSong').textContent=own?(selected.artist?selected.artist+' — ':'')+(selected.title||'Без названия'):tracks.length?'В волне '+songsWord(tracks.length):'Перешли песню боту, и волна оживёт';
  like.hidden=!own;waveFill();like.innerHTML=liked?heartFull:heartLine;like.classList.toggle('liked',liked);like.setAttribute('aria-label',liked?'Убрать из любимых':'Добавить в любимые');
  const banner=list.querySelector('.col-wave');if(banner)paintBanner(banner);
 }
-function waveFill(){const at=audio.duration>0&&Number.isFinite(audio.duration)?Math.min(1,audio.currentTime/audio.duration):0;if(!waveSeek?.on)el('mwNow').style.setProperty('--at',String(inWave()?at:0));document.querySelector('.player').style.setProperty('--at',String(at));}
+function fillLines(at){el('mwNow').style.setProperty('--at',String(inWave()?at:0));document.querySelector('.player').style.setProperty('--at',String(at));}
+function waveFill(){if(!slide?.on)fillLines(audio.duration>0&&Number.isFinite(audio.duration)?Math.min(1,audio.currentTime/audio.duration):0);}
 for(const ev of ['timeupdate','seeked','emptied','loadedmetadata'])audio.addEventListener(ev,waveFill);
 // The wave takes the colour of the current cover.
 {const paintWave=()=>{const c=el('full').style.getPropertyValue('--album-rgb'),v=c?'rgb('+c+')':'';if(document.body.style.getPropertyValue('--mw')!==v)document.body.style.setProperty('--mw',v);};new MutationObserver(paintWave).observe(el('full'),{attributes:true,attributeFilter:['style']});paintWave();}
@@ -1718,7 +1723,9 @@ body:not(.vibe-full-active) .player::before{content:'';position:absolute;inset:0
 .quick .qheart svg{width:22px;height:22px}.quick .qheart.liked{color:#ff5f8f}.quick .qheart.liked svg{fill:currentColor}
 .col-title{margin:26px 2px 10px;font-size:24px;letter-spacing:-.6px}
 </style><style id="vibe-mini-controls-fix">
-body:not(.vibe-full-active) .player{isolation:isolate}
+body:not(.vibe-full-active) .player{isolation:isolate;touch-action:pan-y;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+body:not(.vibe-full-active) .player.seeking::before{background:linear-gradient(90deg,#ffffff3d calc(var(--at,0)*100%),transparent 0)}
+.player.seeking #artist{display:none}.player.seeking .meta::after{content:attr(data-time);color:#fff;font-size:13px;font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap}
 body:not(.vibe-full-active) .player .now{z-index:1!important;pointer-events:none}
 body:not(.vibe-full-active) .player #openFull{pointer-events:auto!important;width:calc(100% - 112px)}
 body:not(.vibe-full-active) .player .quick{z-index:20!important;pointer-events:auto!important;right:6px;top:50%;transform:translateY(-50%)}
