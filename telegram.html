@@ -287,7 +287,22 @@ el('searchLibrary').addEventListener('input',e=>{query=e.target.value;render();}
  field.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.isComposing)field.blur();});
 }
 el('fullHeart').onclick=()=>{if(selected)toggleLike(selected.id);};
-const coverPending=new Set(),toneCache=new Map();let toneToken=0;function theme(id,src){const token=++toneToken,full=el('full');function apply(c){if(token!==toneToken||selected?.id!==id)return;full.style.setProperty('--album-rgb',c.join(','));}if(!src){apply([35,92,170]);return;}if(toneCache.has(id)){apply(toneCache.get(id));return;}const img=new Image();img.onload=()=>{try{const cv=document.createElement('canvas');cv.width=cv.height=24;const ctx=cv.getContext('2d',{willReadFrequently:true});ctx.drawImage(img,0,0,24,24);const data=ctx.getImageData(0,0,24,24).data;let best=null,score=0;for(let i=0;i<data.length;i+=4){const r=data[i],g=data[i+1],b=data[i+2],hi=Math.max(r,g,b),lo=Math.min(r,g,b),sat=hi-lo,light=(hi+lo)/2;if(light<35||light>235||sat<30)continue;const weight=sat*(1-Math.abs(light-125)/200);if(weight>score){score=weight;best=[r,g,b];}}if(best){toneCache.set(id,best);apply(best);}else apply([35,92,170]);}catch{apply([35,92,170]);}};img.onerror=()=>apply([35,92,170]);img.src=src;}const vibePalettes=[[35,92,170],[126,62,185],[190,48,90],[18,135,125],[185,105,34],[66,83,190],[155,55,48],[40,125,75]];
+// The glow takes the colour that covers most of the picture, not the brightest detail: a grey cover glows grey.
+function mainTone(data){
+ const hues=Array.from({length:12},()=>[0,0,0,0]),grey=[0,0,0,0];let seen=0,vivid=0;
+ const add=(sum,r,g,b)=>{sum[0]+=r;sum[1]+=g;sum[2]+=b;sum[3]++;};
+ for(let i=0;i<data.length;i+=4){
+  const r=data[i],g=data[i+1],b=data[i+2],hi=Math.max(r,g,b),d=hi-Math.min(r,g,b);
+  if(hi<45)continue; // almost black: the page itself is black
+  seen++;
+  if(d<35||d/hi<.3){add(grey,r,g,b);continue;}
+  vivid++;const h=hi===r?((g-b)/d+6)%6:hi===g?(b-r)/d+2:(r-g)/d+4;add(hues[Math.round(h*2)%12],r,g,b);
+ }
+ if(seen<data.length/4*.03)return [95,98,108];
+ const sum=vivid/seen>=.3?hues.reduce((a,b)=>b[3]>a[3]?b:a):grey,rgb=sum.slice(0,3).map(x=>x/sum[3]),hi=Math.max(...rgb),k=Math.min(195,Math.max(140,hi))/hi;
+ return rgb.map(x=>Math.round(x*k));
+}
+const coverPending=new Set(),toneCache=new Map();let toneToken=0;function theme(id,src){const token=++toneToken,full=el('full');function apply(c){if(token!==toneToken||selected?.id!==id)return;full.style.setProperty('--album-rgb',c.join(','));}if(!src){apply([35,92,170]);return;}if(toneCache.has(id)){apply(toneCache.get(id));return;}const img=new Image();img.onload=()=>{try{const cv=document.createElement('canvas');cv.width=cv.height=24;const ctx=cv.getContext('2d',{willReadFrequently:true});ctx.drawImage(img,0,0,24,24);const data=ctx.getImageData(0,0,24,24).data;const tone=mainTone(data);toneCache.set(id,tone);apply(tone);}catch{apply([35,92,170]);}};img.onerror=()=>apply([35,92,170]);img.src=src;}const vibePalettes=[[35,92,170],[126,62,185],[190,48,90],[18,135,125],[185,105,34],[66,83,190],[155,55,48],[40,125,75]];
 function fallbackTone(id){let h=2166136261;for(const c of String(id))h=Math.imul(h^c.charCodeAt(0),16777619);return vibePalettes[(h>>>0)%vibePalettes.length];}
 function fallbackArt(node,id){const c=fallbackTone(id);node.style.setProperty('--fallback',c.join(','));node.textContent='♫';node.style.color='rgb('+c.join(',')+')';node.style.textShadow='0 0 24px rgba('+c.join(',')+',.65)';}
 const vibeFullArtState=new WeakMap();
@@ -819,15 +834,7 @@ html body #full.full.open .close{
 (()=>{const full=document.getElementById('full');if(!full)return;
 const layers=[0,1].map(()=>{const d=document.createElement('div');d.className='vibe-glow';d.setAttribute('aria-hidden','true');full.prepend(d);return d;});
 let active=0,last='';
-// The controls take the hue of the cover, brought to a brightness that stays readable on black.
-function accent(rgb){
- const [r,g,b]=rgb.map(x=>x/255),hi=Math.max(r,g,b),lo=Math.min(r,g,b),d=hi-lo,l=(hi+lo)/2,s=d?d/(1-Math.abs(2*l-1)):0;
- const h=!d?0:60*(hi===r?((g-b)/d+6)%6:hi===g?(b-r)/d+2:(r-g)/d+4),S=Math.min(.9,s),L=Math.min(.68,Math.max(.58,l));
- const k=S*Math.min(L,1-L),out=[0,8,4].map(n=>{const x=(n+h/30)%12;return Math.round(255*(L-k*Math.max(-1,Math.min(x-3,9-x,1))));});
- full.style.setProperty('--accent',out.join(','));
- full.style.setProperty('--on-accent',(out[0]*.299+out[1]*.587+out[2]*.114)>150?'#10131a':'#fff');
-}
-function sync(){const color=full.style.getPropertyValue('--album-rgb')||'35,92,170';if(color===last)return;last=color;accent(color.split(',').map(Number));const next=1-active;layers[next].style.setProperty('--glow-rgb',color);layers[next].classList.add('visible');layers[active].classList.remove('visible');active=next;}
+function sync(){const color=full.style.getPropertyValue('--album-rgb')||'35,92,170';if(color===last)return;last=color;const next=1-active;layers[next].style.setProperty('--glow-rgb',color);layers[next].classList.add('visible');layers[active].classList.remove('visible');active=next;}
 new MutationObserver(sync).observe(full,{attributes:true,attributeFilter:['style']});sync();
 })();
 </script><style id="vibe-live-art">
@@ -840,16 +847,6 @@ html body #full.full.open.vibe-playing #fullArt img{animation:vibe-art-in 550ms 
 @keyframes vibe-image-breathe{0%,100%{transform:scale(1)}50%{transform:scale(1.012)}}
 @keyframes vibe-halo{0%,100%{opacity:.62}50%{opacity:.95}}
 @media(prefers-reduced-motion:reduce){html body #full.full.open #fullArt{transition:none!important;transform:none!important}html body #full.full.open #fullArt::after,html body #full.full.open.vibe-playing #fullArt img{animation:none!important;transition:none!important}}
-/* Controls and the equalizer follow the cover colour. */
-#full{--accent:22,135,255;--on-accent:#fff}
-#full.full .play{background:rgb(var(--accent));color:var(--on-accent);box-shadow:0 6px 28px rgba(var(--accent),.38);transition:background .6s ease,color .6s ease,box-shadow .6s ease}
-#full.full .heart{color:rgb(var(--accent));transition:color .6s ease}
-#full.full .ctrl.on:not(.play){color:rgb(var(--accent));background:rgba(var(--accent),.16)}
-#full.full .midnight-seek input::-webkit-slider-runnable-track{background:linear-gradient(to right,rgb(var(--accent)) 0 var(--progress),#ffffff24 var(--progress) 100%)}
-#full.full .midnight-seek input::-webkit-slider-thumb{background:rgb(var(--accent));box-shadow:0 0 12px rgba(var(--accent),.55)}
-#full.full .midnight-seek input::-moz-range-progress,#full.full .midnight-seek input::-moz-range-thumb{background:rgb(var(--accent))}
-#full.full .vibe-eq i{background:linear-gradient(to top,rgb(var(--accent)),color-mix(in srgb,rgb(var(--accent)) 55%,white));box-shadow:0 0 7px rgba(var(--accent),.55)}
-@media(prefers-reduced-motion:reduce){#full.full .play,#full.full .heart{transition:none}}
 </style>
 <script>
 (()=>{const a=document.getElementById('audio'),full=document.getElementById('full');if(!a||!full)return;
