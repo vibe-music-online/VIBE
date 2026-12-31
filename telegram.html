@@ -89,7 +89,7 @@ async function getStreamTicket(id,signal){
  if(!pending){
   const ctl=new AbortController(),timer=setTimeout(()=>ctl.abort(),12000);
   const entry={};
-  entry.promise=(async()=>{const rr=await fetch('https://vibe-telegram-test.djeban903.workers.dev/stream-ticket',{method:'POST',headers:{'Content-Type':'application/json','X-Telegram-Init-Data':init},body:JSON.stringify({id:key}),signal:ctl.signal,cache:'no-store'});if(!rr.ok)throw Error('HTTP '+rr.status);const data=await rr.json();const u=new URL(data.url);if(u.protocol!=='https:'||u.origin!=='https://vibe-telegram-test.djeban903.workers.dev'||!Number.isFinite(data.expires))throw Error('Invalid stream ticket');if(streamPending.get(key)===entry){streamTickets.set(key,{url:u.href,expires:data.expires});while(streamTickets.size>40)streamTickets.delete(streamTickets.keys().next().value);}return u.href;})();
+  entry.promise=(async()=>{const rr=await fetch(api+'/stream-ticket',{method:'POST',headers:{'Content-Type':'application/json','X-Telegram-Init-Data':init},body:JSON.stringify({id:key}),signal:ctl.signal,cache:'no-store'});if(!rr.ok)throw Error('HTTP '+rr.status);const data=await rr.json();const u=new URL(data.url);if(u.protocol!=='https:'||u.origin!==api||!Number.isFinite(data.expires))throw Error('Invalid stream ticket');if(streamPending.get(key)===entry){streamTickets.set(key,{url:u.href,expires:data.expires});while(streamTickets.size>40)streamTickets.delete(streamTickets.keys().next().value);}return u.href;})();
   streamPending.set(key,entry);entry.promise.finally(()=>{clearTimeout(timer);if(streamPending.get(key)===entry)streamPending.delete(key);}).catch(()=>{});pending=entry;
  }
  if(!signal)return pending.promise;
@@ -343,9 +343,48 @@ async function artwork(t){if(!t.has_cover||covers.has(t.id)||coverPending.has(t.
  else if(!automatic||repeat===1)select(tracks[(n+tracks.length)%tracks.length],true);
 }
 let playbackFailed=false;let playbackInfo='';
+// Streaming: streamTrack is the serial of the track playing from an HTTPS stream (0 = Blob).
+let streamTrack=0,streamStarting=false,streamRecoveredAt=0;
+async function startStream(id,signal,ticket){
+ try{
+  const url=await getStreamTicket(id,signal);if(ticket!==serial)return false;
+  streamStarting=true;streamTrack=ticket;audio.src=url;audio.load();
+  await audio.play();
+  if(ticket===serial)streamStarting=false;
+  return true;
+ }catch(e){
+  // An abort or a blocked autoplay is not a stream failure, so do not download the file.
+  if(ticket!==serial||e.name==='AbortError'&&signal.aborted||audio.src&&!audio.error&&(e.name==='AbortError'||e.name==='NotAllowedError')){if(ticket===serial)streamStarting=false;throw e;}
+  nativeLog('stream failed, using full file: '+e.message);
+  invalidateStreamTicket(id);streamTrack=0;return false;
+ }
+}
+// A stream link lives two hours, so a long pause can outlive it: get a new link, keep the position.
+async function recoverStream(){
+ const t=selected,ticket=serial,at=audio.currentTime,resume=!audio.paused,signal=controller.signal;
+ streamRecoveredAt=Date.now();invalidateStreamTicket(t.id);
+ try{
+  const url=await getStreamTicket(t.id,signal);if(ticket!==serial)return;
+  audio.addEventListener('loadedmetadata',()=>{if(ticket===serial&&at>0)audio.currentTime=Math.min(at,audio.duration||at);},{once:true});
+  audio.src=url;audio.load();if(resume)await audio.play();
+  if(ticket===serial){playerStatus.textContent='';buttons();}
+ }catch(e){if(ticket!==serial||e.name==='AbortError')return;playbackFailed=e.name!=='NotAllowedError';playerStatus.textContent='Связь прервалась. Нажми ▶, чтобы загрузить трек снова.';buttons();}
+}
+// Embedded artwork without the whole file: MP3 keeps it in the ID3 block at the start.
+async function streamArt(t,signal,ticket){
+ try{
+  const url=await getStreamTicket(t.id,signal);
+  const part=async(from,to)=>{const r=await fetch(url,{headers:{Range:'bytes='+from+'-'+to},signal});if(r.status!==206)throw Error('HTTP '+r.status);return r.blob();};
+  const h=new Uint8Array(await(await part(0,9)).arrayBuffer());
+  let blob=null;
+  if(h[0]===73&&h[1]===68&&h[2]===51){const size=10+(h[6]<<21|h[7]<<14|h[8]<<7|h[9]);if(size<=5*1024*1024)blob=await part(0,size-1);}
+  else{await new Promise(done=>setTimeout(done,8000));if(ticket!==serial||covers.has(t.id))return;blob=await getAudio(t.id,signal);}
+  if(blob&&ticket===serial&&!covers.has(t.id)&&await loadTags()&&!covers.has(t.id))await embedded(blob,t.id,ticket);
+ }catch(e){if(e.name!=='AbortError')artLog(t.id,'Обложка из потока: '+e.message);}
+}
 async function select(t,remember,autoplay=true,fresh=false){
  if(!t)return;if(remember&&selected&&selected.id!==t.id){history.push(selected.id);if(history.length>500)history.shift();}
- selected=t;nativeMetadata(t.id,covers.get(t.id)||null);try{localStorage.setItem(lastKey,String(t.id));lastId=String(t.id);}catch(e){}const ticket=++serial;playbackFailed=false;
+ selected=t;nativeMetadata(t.id,covers.get(t.id)||null);try{localStorage.setItem(lastKey,String(t.id));lastId=String(t.id);}catch(e){}const ticket=++serial;playbackFailed=false;streamTrack=0;streamStarting=false;
  if(fresh){audioCache.delete(String(t.id));audioPending.delete(String(t.id));invalidateStreamTicket(t.id);}playbackInfo='';
  clearTimeout(prefetchTimer);
  controller?.abort();controller=new AbortController();
@@ -355,11 +394,22 @@ async function select(t,remember,autoplay=true,fresh=false){
  if(objectUrl){URL.revokeObjectURL(objectUrl);objectUrl=null;}
  if(!covers.has(t.id)){paint(el('miniArt'),null);paint(el('fullArt'),null);}if(coverUrl){URL.revokeObjectURL(coverUrl);coverUrl=null;}current.textContent=t.title||'Без названия';artist.textContent=t.artist||'Telegram';el('fullTitle').textContent=current.textContent;el('fullArtist').textContent=artist.textContent;setCover(t.id,covers.get(t.id)||null);if(!covers.has(t.id))retryArt(t);playerStatus.textContent=autoplay?(cachedAudio(t.id)?'':'Загружаем трек…'):'';buttons();if(!autoplay)return;
  try{
-  // Progressive MSE disabled: use the stable full-file playback path.
-  if(ticket!==serial)return;
   const started=performance.now();
+  // Cached file first, then the stream; the full download is the fallback and the ▶ retry path.
+  if(!fresh&&!cachedAudio(t.id)){
+   const stored=await readDisk(t.id);if(ticket!==serial)return;
+   if(stored)saveMemory(String(t.id),stored);
+   else if(await startStream(t.id,controller.signal,ticket)){
+    if(ticket!==serial)return;
+    playbackInfo='поток · старт '+Math.round(performance.now()-started)+' мс';nativeLog(playbackInfo);
+    playerStatus.textContent='';buttons();
+    if(!covers.has(t.id))streamArt(t,controller.signal,ticket);
+    return;
+   }
+   if(ticket!==serial)return;
+  }
   const blob=await getAudio(t.id,controller.signal,fresh);if(ticket===serial)playbackInfo='загрузка '+Math.round(performance.now()-started)+' мс';if(ticket!==serial)return;
-  objectUrl=URL.createObjectURL(blob);audio.src=objectUrl;audio.load();
+  objectUrl=URL.createObjectURL(blob);streamTrack=0;streamStarting=false;playbackFailed=false;audio.src=objectUrl;audio.load();
   const playPromise=audio.play();
   audioProbe(blob).then(probe=>{if(ticket===serial)playbackInfo=VIBE_AUDIO_BUILD+' · '+(blob.type||'тип неизвестен')+', '+blob.size+' байт · '+probe.format+' · '+probe.hex;}).catch(()=>{});
   if(!covers.has(t.id))loadTags().then(ok=>{if(ok&&!covers.has(t.id))embedded(blob,t.id,ticket);}).catch(()=>{});
@@ -380,7 +430,7 @@ el('play').onclick=async()=>{
 };
 audio.addEventListener('play',buttons);audio.addEventListener('pause',buttons);
 audio.addEventListener('ended',()=>{if(repeat===2&&selected)select(selected,false);else step(1,true);});
-audio.addEventListener('error',()=>{if(audio.src&&audio.error){playbackFailed=true;playerStatus.textContent='Ошибка воспроизведения (код '+audio.error.code+'). '+(playbackInfo?playbackInfo+'. ':'')+'Нажми ▶ для повторной загрузки.';}});
+audio.addEventListener('error',()=>{if(streamStarting)return;if(audio.src&&audio.error&&streamTrack===serial&&Date.now()-streamRecoveredAt>60000){recoverStream();return;}if(audio.src&&audio.error){playbackFailed=true;playerStatus.textContent='Ошибка воспроизведения (код '+audio.error.code+'). '+(playbackInfo?playbackInfo+'. ':'')+'Нажми ▶ для повторной загрузки.';}});
 // Native iOS / Telegram lock-screen integration. Feature guarded.
 let nativeArtTicket=0,nativeLastPosition=0,nativeLastBucket=-1;
 function nativeMetadata(id,src){
