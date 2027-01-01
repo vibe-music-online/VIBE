@@ -1688,21 +1688,45 @@ function buttons(){
  for(const b of list.querySelectorAll('.track')){const active=b.dataset.id===String(selected?.id);b.classList.toggle('active',active);if(active)b.setAttribute('aria-current','true');else b.removeAttribute('aria-current');const queued=upNext.some(id=>String(id)===b.dataset.id);b.classList.toggle('queued',queued);}
 }
 // «Найти в Telegram» opens the chat with VIBE with «@bot query» already typed in, and the music bot answers there at once.
-// VIBE itself searches for nothing. Everyone names a bot of their own; the name stays on this phone and is never suggested.
+// VIBE itself searches for nothing. Everyone names bots of their own; the names stay on this phone and are never suggested.
+// One bot is asked at once, of several one is chosen first. The one used last stands on top.
 const finderKey='vibe-finder:'+String(tg?.initDataUnsafe?.user?.id||'local'),vibeBot='@VibeCloudMusicBot';
 const finderName=v=>/^(?:https?:\/\/)?(?:(?:t|telegram)\.me\/|@)?([a-z]\w{2,31})\/?$/i.exec(String(v||'').trim())?.[1]||'';
-let finder='';try{finder=finderName(localStorage.getItem(finderKey));}catch(e){}
-function findInTelegram(words){
+let finders=[];
+// It used to be one plain name, now it is a list.
+try{const kept=localStorage.getItem(finderKey);let names;try{names=JSON.parse(kept);}catch(e){}for(const n of Array.isArray(names)?names:[kept])if(finderName(n))finders.push(finderName(n));}catch(e){}
+function keepFinders(){try{localStorage.setItem(finderKey,JSON.stringify(finders));}catch(e){}}
+const sameBot=(a,b)=>a.toLowerCase()===b.toLowerCase();
+function firstFinder(bot){finders=[bot,...finders.filter(x=>!sameBot(x,bot))].slice(0,20);keepFinders();}
+const shortWords=words=>words.length>22?words.slice(0,21).trim()+'…':words;
+function findInTelegram(words,bot){
  if(!words){el('searchLibrary').focus();return;}
  el('searchLibrary').blur();
- if(!finder){askFinder(words);return;}
+ if(!finders.length){askFinder(words);return;}
+ if(!bot&&finders.length>1){chooseFinder(words);return;}
+ firstFinder(bot||finders[0]);render();
  // Not t.me/<bot>?text=…: from a mini app the iPhone opens that chat with an empty field. This link keeps the text.
- const link='https://t.me/msg?to='+encodeURIComponent(vibeBot)+'&text='+encodeURIComponent('@'+finder+' '+words);
+ const link='https://t.me/msg?to='+encodeURIComponent(vibeBot)+'&text='+encodeURIComponent('@'+finders[0]+' '+words);
  if(tg?.openTelegramLink)tg.openTelegramLink(link);else window.open(link,'_blank');
 }
+function chooseFinder(words,mine=false){
+ const {box,close}=openPanel(mine||!words?'Мои боты':'Где искать «'+shortWords(words)+'»?'),items=node('div','sheet-items finder-list');
+ const draw=()=>{
+  items.replaceChildren();
+  for(const bot of finders){
+   const line=node('div','finder-line'),go=node('button','finder-pick'),off=node('button','finder-off','✕');go.type=off.type='button';
+   go.append(node('strong','','@'+bot),node('i','','›'));go.onclick=()=>{close();findInTelegram(words,bot);};
+   off.setAttribute('aria-label','Убрать @'+bot);off.onclick=()=>{finders=finders.filter(x=>x!==bot);keepFinders();render();if(finders.length)draw();else close();};
+   // Only «Мои боты» can remove, so that a bot is not lost by a miss while choosing.
+   line.append(go);if(mine||!words)line.append(off);items.append(line);
+  }
+  const add=node('button','pl-new','+ Добавить бота');add.type='button';add.onclick=()=>{close();askFinder(words);};items.append(add);
+ };
+ draw();box.append(items);
+}
 function askFinder(words){
- const {box,close}=openPanel('Поиск в Telegram'),form=node('form','pl-form'),name=node('input','sheet-find'),error=node('p','pl-error'),save=node('button','sheet-done',words?'Найти «'+(words.length>22?words.slice(0,21).trim()+'…':words)+'»':'Сохранить');
- name.type='text';name.placeholder='@имя_бота';name.value=finder?'@'+finder:'';name.maxLength=140;name.autocapitalize='none';name.autocomplete='off';name.spellcheck=false;name.setAttribute('autocorrect','off');name.setAttribute('aria-label','Имя бота');name.enterKeyHint='done';error.setAttribute('role','alert');save.type='submit';
+ const {box,close}=openPanel('Поиск в Telegram'),form=node('form','pl-form'),name=node('input','sheet-find'),error=node('p','pl-error'),save=node('button','sheet-done',words?'Найти «'+shortWords(words)+'»':'Сохранить');
+ name.type='text';name.placeholder='@имя_бота';name.maxLength=140;name.autocapitalize='none';name.autocomplete='off';name.spellcheck=false;name.setAttribute('autocorrect','off');name.setAttribute('aria-label','Имя бота');name.enterKeyHint='done';error.setAttribute('role','alert');save.type='submit';
  name.oninput=()=>{error.textContent='';};
  form.onsubmit=e=>{
   e.preventDefault();
@@ -1710,16 +1734,15 @@ function askFinder(words){
   const typed=name.value.trim(),both=/^(@\S+|\w+bot|\S*t(?:elegram)?\.me\/\S+)\s+(.+)$/i.exec(typed),bot=finderName(both?both[1]:typed);
   if(!bot){error.textContent=typed?'Такого имени у бота быть не может. Оно пишется латинскими буквами, например @имя_бота.':'Впиши имя бота, через которого ищешь музыку.';return;}
   if(both)words=both[2].replace(/\s+/g,' ');
-  finder=bot;try{localStorage.setItem(finderKey,bot);}catch(e){}
-  close();render();if(words)findInTelegram(words);
+  firstFinder(bot);close();render();if(words)findInTelegram(words,bot);
  };
- form.append(node('p','finder-note','Через какого бота ищешь музыку? Впиши только его имя, песню писать не нужно. VIBE запомнит бота на этом телефоне.'),name,error,node('p','finder-note','Потом откроется чат со списком песен: нажми на нужную, и она появится в VIBE.'),save);box.append(form);
+ form.append(node('p','finder-note','Через какого бота ищешь музыку? Впиши только его имя, песню писать не нужно. VIBE запомнит бота на этом телефоне. Ботов может быть несколько.'),name,error,node('p','finder-note','Потом откроется чат со списком песен: нажми на нужную, и она появится в VIBE.'),save);box.append(form);
 }
 function finderCard(){
  const words=query.trim().replace(/\s+/g,' ').slice(0,100),part=node('section','finder'),b=node('button','finder-go'),mark=node('b'),text=node('span');
  b.type='button';mark.innerHTML=lineIcon('M17.5 11a6.5 6.5 0 1 1-13 0 6.5 6.5 0 0 1 13 0m-1.8 4.7 4.8 4.8');text.append(node('strong','','Найти в Telegram'),node('small','',words?'«'+words+'»':'Напиши песню или исполнителя'));b.append(mark,text,node('i','','›'));b.onclick=()=>findInTelegram(words);
  part.append(b);
- if(finder){const other=node('button','finder-bot','Ищет @'+finder+' · поменять');other.type='button';other.onclick=()=>askFinder(words);part.append(other);}
+ if(finders.length){const other=node('button','finder-bot',(finders.length>1?'Мои боты: '+finders.length:'Ищет @'+finders[0])+' · изменить');other.type='button';other.onclick=()=>chooseFinder(words,true);part.append(other);}
  list.append(part);
 }
 // Covers load only for rows on or near the screen, the upper ones first (the queue is last in, first out).
@@ -2877,7 +2900,7 @@ body[data-playlist="true"] .list-heading{display:none}
 .sheet-x{flex:none;width:40px;height:40px;padding:0;border:0;border-radius:50%;background:#26282f;color:#c5cad4}
 .sheet-items{flex:1;min-height:0;overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain}.sheet .pl-row{background:#22242b}.sheet .pl-row.on{background:#1b2c42}
 .sheet-find,.pl-field input,.pl-field textarea{box-sizing:border-box;width:100%;border:1px solid #ffffff18;border-radius:16px;background:#0f1014;color:#f2f4f8;font:16px system-ui;padding:13px 14px;resize:none}.sheet-find{flex:none}
-body.typing .player.player.player,body.typing .bottom-nav.bottom-nav{visibility:hidden!important;opacity:0!important;pointer-events:none!important}.finder{padding:4px 0 0}.finder-own{font-size:21px;letter-spacing:-.5px;margin:22px 2px 10px}.finder-go{display:flex;align-items:center;gap:14px;width:100%;border:0;border-radius:20px;background:#151517;color:inherit;padding:13px 14px;text-align:left}.finder-go b{width:46px;height:46px;flex:none;border-radius:14px;background:#1687ff;color:#fff;display:grid;place-items:center}.finder-go svg{width:24px;height:24px}.finder-go span{min-width:0;flex:1}.finder-go strong,.finder-go small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.finder-go strong{font-size:16.5px}.finder-go small{color:#85858e;font-size:13px;margin-top:2px}.finder-go i{color:#4da3ff;font-style:normal;font-size:22px}.finder-go:active{background:#1f1f23}.finder-bot{display:block;min-height:44px;margin:2px auto 0;border:0;background:none;color:#85858e;font-size:13px}.finder-note{color:#9a9aa5;font-size:15px;line-height:1.45;margin:0}
+body.typing .player.player.player,body.typing .bottom-nav.bottom-nav{visibility:hidden!important;opacity:0!important;pointer-events:none!important}.finder{padding:4px 0 0}.finder-own{font-size:21px;letter-spacing:-.5px;margin:22px 2px 10px}.finder-go{display:flex;align-items:center;gap:14px;width:100%;border:0;border-radius:20px;background:#151517;color:inherit;padding:13px 14px;text-align:left}.finder-go b{width:46px;height:46px;flex:none;border-radius:14px;background:#1687ff;color:#fff;display:grid;place-items:center}.finder-go svg{width:24px;height:24px}.finder-go span{min-width:0;flex:1}.finder-go strong,.finder-go small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.finder-go strong{font-size:16.5px}.finder-go small{color:#85858e;font-size:13px;margin-top:2px}.finder-go i{color:#4da3ff;font-style:normal;font-size:22px}.finder-go:active{background:#1f1f23}.finder-bot{display:block;min-height:44px;margin:2px auto 0;border:0;background:none;color:#85858e;font-size:13px}.finder-line{display:flex;align-items:center;gap:6px;border-bottom:1px solid #ffffff12}.finder-pick{display:flex;align-items:center;flex:1;min-width:0;min-height:58px;border:0;background:none;color:inherit;text-align:left;padding:0 4px}.finder-pick strong{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:16.5px}.finder-pick i{color:#4da3ff;font-style:normal;font-size:22px}.finder-off{width:44px;height:44px;flex:none;border:0;background:none;color:#85858e;font-size:15px}.finder-list .pl-new{margin-top:14px}.finder-note{color:#9a9aa5;font-size:15px;line-height:1.45;margin:0}
 .sheet-done{flex:none;min-height:52px;border:0;border-radius:18px;background:#1687ff;color:#fff;font-weight:700}.sheet-done:disabled{background:#26282f;color:#7c828d}
 .pl-form{display:flex;flex-direction:column;gap:13px;margin:0}.pl-pick{display:flex;align-items:center;gap:14px}.pl-side{display:grid;gap:6px;justify-items:start;color:#8d939e}
 .pl-photo{position:relative;flex:none;display:grid;place-items:center;width:84px;height:84px;border-radius:22px;border:1px solid #ffffff28;overflow:hidden;color:#fff}.pl-photo input{position:absolute;inset:0;opacity:0;width:100%;height:100%}.pl-photo img{width:100%;height:100%;object-fit:cover;pointer-events:none}.pl-photo svg{width:30px;pointer-events:none}
