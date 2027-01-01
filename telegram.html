@@ -663,7 +663,7 @@ function drawHome(force){
  const byId=new Map(tracks.map(t=>[String(t.id),t]));
  drawShelf('recent','Недавно слушали',recentIds().map(id=>byId.get(id)).filter(Boolean).map(t=>[JSON.stringify([t.id,t.title,t.artist,t.cover]),t]),songTile);
  drawShelf('artists','Любимые исполнители',topArtists().map(a=>[a.key,a]),a=>{const art=artistArt(a.name),b=shelfTile(art,a.name,' ','Исполнитель '+a.name);b.artist=a;b.onclick=()=>openArtist(a.name,art);return b;});
- showSound();
+ showSound();placeLine();
 }
 const heartLine=lineIcon('M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1.1-1.1a5.5 5.5 0 0 0-7.8 7.8L12 21l8.8-8.6a5.5 5.5 0 0 0 0-7.8z'),heartFull=heartLine.replace('fill="none"','fill="currentColor"');
 const solid=d=>'<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="'+d+'"/></svg>',playIcon=solid('M7.5 4.6v14.8c0 .8.9 1.3 1.5.8l10.6-7.4a1 1 0 0 0 0-1.6L9 3.8c-.6-.5-1.5 0-1.5.8z'),pauseIcon=solid('M7 4h3.2v16H7zM13.8 4H17v16h-3.2z');
@@ -742,7 +742,7 @@ function moveWave(title,mode,change){
 }
 function drawWave(){
  const own=inWave(),on=own&&!audio.paused,other=own&&queueView!=='wave',liked=own&&isLiked(selected.id),b=el('mwPlay'),like=el('mwLike');
- if(document.body.classList.contains('wave-on')!==waveOn()){lineRan=lineTime();lineFrom=performance.now();document.body.classList.toggle('wave-on',waveOn());placeLine();}if(document.body.classList.contains('song-on')!==on){document.body.classList.toggle('song-on',on);paceBlob();}
+ runLine(cardLine,waveOn());if(runLine(homeLine,on))paceBlob();
  // A song that is still loading has no position yet: it is about to play, not paused.
  moveWave(!other?'Моя волна':on||!audio.songAt()&&!playbackFailed?'Играет':'На паузе',own?queueView:null,()=>{el('mwWave').hidden=!other;el('mwLiked').hidden=own&&queueView==='favorites'||!tracks.some(t=>isLiked(t.id));});
  document.body.classList.toggle('no-song',!selected);
@@ -760,13 +760,18 @@ for(const ev of ['timeupdate','seeked','emptied','loadedmetadata'])audio.addEven
 // The neon line of the wave card runs while the wave plays. It repeats itself twice and moves by one half, so it has no seam.
 // Each new drawing of it, a copy of the page too, goes on from the same place (placeLine, once it is in the page). A line at rest has no animation at all:
 // Safari moves a paused one when its page is put on top.
-let lineRan=0,lineFrom=0;
-const lineTime=()=>lineRan+(document.body.classList.contains('wave-on')?performance.now()-lineFrom:0),placeLine=()=>{for(const n of document.querySelectorAll('.wave-line')){n.style.setProperty('--line',-lineTime()%9000/180+'%');const a=n.getAnimations?.()[0];if(a)a.startTime=lineFrom-lineRan;}};
-const waveLine=(()=>{
- let d='';for(let x=-12;x<=732;x+=4){const a=x/360*2*Math.PI;d+=(d?'L':'M')+x+' '+(38+Math.sin(a*5)*(13+11*Math.sin(a-1.2))+3*Math.sin(a*3)).toFixed(1);}
+// The main screen has a line too, over the colours and behind the buttons: it runs while any song plays there. Each line has a clock of its own.
+const cardLine={on:'wave-on',ran:0,from:0},homeLine={on:'song-on',ran:0,from:0};
+const lineTime=c=>c.ran+(document.body.classList.contains(c.on)?performance.now()-c.from:0);
+function placeLine(){for(const n of document.querySelectorAll('.wave-line')){const c=n.closest('.mw-line')?homeLine:cardLine;n.style.setProperty('--line',-lineTime(c)%9000/180+'%');const a=n.getAnimations?.()[0];if(a)a.startTime=c.from-c.ran;}}
+function runLine(c,on){if(document.body.classList.contains(c.on)===on)return false;c.ran=lineTime(c);c.from=performance.now();document.body.classList.toggle(c.on,on);placeLine();return true;}
+function drawLine(id,tall){
+ let d='';for(let x=-12;x<=732;x+=3){const a=x/360*2*Math.PI;d+=(d?'L':'M')+x+' '+((38+Math.sin(a*5)*(13+11*Math.sin(a-1.2))+3*Math.sin(a*3))*tall).toFixed(1);}
  const line=(color,width,o)=>'<path d="'+d+'" stroke="'+color+'" stroke-width="'+width+'" opacity="'+o+'"/>';
- return '<svg class="wave-line" viewBox="0 0 720 76" preserveAspectRatio="none" fill="none" stroke-linejoin="round" aria-hidden="true"><defs><linearGradient id="neonW" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="360" y2="0" spreadMethod="repeat"><stop stop-color="#6b8cff"/><stop offset=".35" stop-color="#e35bff"/><stop offset=".65" stop-color="#ff5fa2"/><stop offset="1" stop-color="#6b8cff"/></linearGradient></defs>'+Array.from({length:12},(_,i)=>line('url(#neonW)',24-i*1.8,(.02+i*.006).toFixed(3))).join('')+line('url(#neonW)',3.6,1)+line('#fff',1.2,.92)+'</svg>';
-})();
+ return '<svg class="wave-line" viewBox="0 0 720 '+76*tall+'" preserveAspectRatio="none" fill="none" stroke-linejoin="round" aria-hidden="true"><defs><linearGradient id="'+id+'" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="360" y2="0" spreadMethod="repeat"><stop stop-color="#6b8cff"/><stop offset=".35" stop-color="#e35bff"/><stop offset=".65" stop-color="#ff5fa2"/><stop offset="1" stop-color="#6b8cff"/></linearGradient></defs>'+Array.from({length:12},(_,i)=>line('url(#'+id+')',24-i*1.8,(.02+i*.006).toFixed(3))).join('')+line('url(#'+id+')',3.6,1)+line('#fff',1.2,.92)+'</svg>';
+}
+const waveLine=drawLine('neonW',1);
+{const n=node('div','mw-line');n.innerHTML=drawLine('neonM',1.9);document.querySelector('.mw-controls').prepend(n);}
 function paintBanner(b){const on=waveOn();b.querySelector('strong').innerHTML=(on?pauseIcon:playIcon)+'<span>'+(on?'Играет':'Моя волна')+'</span>';b.setAttribute('aria-label',on?'Поставить волну на паузу':'Включить мою волну');}
 function drawCollection(){
  if(!tracks.length)return;
@@ -2541,7 +2546,7 @@ body[data-view="home"] .mywave{display:flex}body[data-view="home"] .library-tool
 .mw-snow{position:absolute;left:0;pointer-events:none}.winter .mywave h1{touch-action:pan-y;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}.winter .mywave h1::before{content:'';position:absolute;inset:-30px -14px -10px}
 .mywave h1{position:relative;margin:0 0 30px;font-size:clamp(44px,15.6vw,78px);line-height:1;font-weight:900;letter-spacing:-.055em;white-space:nowrap;color:#fff;text-shadow:0 2px 26px #0005}
 .mw-controls{position:relative;display:flex;align-items:center;gap:22px;margin-bottom:26px}
-.mw-controls button{display:grid;place-items:center;width:52px;height:52px;padding:0;border:0;border-radius:50%;background:#0000003d;color:#fff;transition:transform .16s ease}.mw-controls button:active{transform:scale(.93)}.mw-controls button:disabled{opacity:.35}.mw-controls svg{width:22px;height:22px}
+.mw-controls button{display:grid;place-items:center;width:52px;height:52px;padding:0;border:0;border-radius:50%;background:#0b0c16b8;color:#fff;position:relative;transition:transform .16s ease}.mw-controls button:active{transform:scale(.93)}.mw-controls button:disabled svg{opacity:.35}.mw-controls svg{width:22px;height:22px}
 .mw-controls .mw-play{width:96px;height:96px;background:#fff;color:#0b0c10;box-shadow:0 10px 40px #0006}.mw-play svg{width:40px;height:40px}
 .mw-now{touch-action:pan-y;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;position:relative;display:flex;align-items:center;width:100%;max-width:430px;min-height:58px;border-radius:30px;background:#ffffff1c;overflow:hidden}
 .mw-fill{position:absolute;inset:0;background:#ffffff1f;transform-origin:0 50%;transform:scaleX(var(--at,0))}.mw-now.seeking .mw-fill{background:#ffffff4d}.mw-now.seeking .mw-song{font-size:18px;font-variant-numeric:tabular-nums}
@@ -2552,7 +2557,7 @@ body[data-view="home"] .mywave{display:flex}body[data-view="home"] .library-tool
 body[data-view="home"].no-song:not(.vibe-full-active) .player:not(:has(#playerStatus:not(:empty))){visibility:hidden!important;opacity:0!important;pointer-events:none!important}
 body[data-view="home"].no-song:not(.vibe-full-active) .player:not(:has(#playerStatus:not(:empty))) *{pointer-events:none!important}
 .col-wave{position:relative;display:grid;gap:2px;justify-items:center;width:100%;padding:86px 14px 14px;border:1.5px solid transparent;border-radius:24px;color:#f5f5f7;background:radial-gradient(ellipse 75% 95% at 50% 30%,#35204f,#1a1630) padding-box,linear-gradient(100deg,#6b8cff,#e35bff 45%,#ff5fa2 75%,#6b8cff) border-box;box-shadow:0 0 18px #a45bff4d,inset 0 0 20px #a45bff24;overflow:hidden;transition:transform .16s ease}.col-wave:active{transform:scale(.98)}
-.wave-line{position:absolute;left:0;top:10px;width:200%;height:76px;will-change:transform;transform:translateX(var(--line,0%))}.wave-on .wave-line{animation:wave-line 9s linear infinite}@keyframes wave-line{from{transform:translateX(0)}to{transform:translateX(-50%)}}@media(prefers-reduced-motion:reduce){.wave-on .wave-line{animation:none}}
+.wave-line{position:absolute;left:0;top:10px;width:200%;height:76px;will-change:transform;transform:translateX(var(--line,0%))}.wave-on .col-wave .wave-line,.song-on .mw-line .wave-line{animation:wave-line 9s linear infinite}@keyframes wave-line{from{transform:translateX(0)}to{transform:translateX(-50%)}}@media(prefers-reduced-motion:reduce){.wave-on .col-wave .wave-line,.song-on .mw-line .wave-line{animation:none}}.mw-line{position:absolute;left:50%;top:50%;width:100vw;height:144px;transform:translate(-50%,-50%);overflow:hidden;pointer-events:none}.mw-controls .mw-line .wave-line{top:0;width:200%;height:100%}
 .col-wave small{font-size:14px;color:#a49fb5}.col-wave strong{display:flex;align-items:center;gap:7px;font-size:23px;letter-spacing:-.7px}.col-wave strong svg{width:22px;height:22px}
 .col-liked{margin:20px 0 0}.col-head{display:flex;align-items:center;gap:12px;width:100%;padding:10px 14px 10px 8px;border:1.5px solid transparent;border-radius:24px;background:radial-gradient(ellipse 60% 130% at 14% 50%,#452150,#1a1630) padding-box,linear-gradient(100deg,#e35bff,#ff5fa2 45%,#6b8cff) border-box;box-shadow:0 0 18px #e35bff47,inset 0 0 20px #e35bff1f;transition:transform .16s ease;color:#f5f5f7;text-align:left}.col-head:not(:disabled):active{transform:scale(.98)}.col-heart{flex:none;width:86px;height:86px}.col-heart,.liked-big{display:grid}.col-heart svg,.liked-big svg{grid-area:1/1;display:block;width:100%;height:100%}.neon-glow{will-change:opacity;animation:neon 1.8s ease-in-out infinite alternate paused}.sounding .neon-glow{animation-play-state:running}@keyframes neon{to{opacity:.35}}
 .col-text{display:grid;gap:3px;min-width:0}.col-text strong{display:flex;align-items:center;gap:3px;font-size:23px;letter-spacing:-.7px}.col-text strong svg{width:23px;height:23px}.col-head:disabled strong svg{display:none}.col-text small{font-size:14px;color:#a49fb5}
