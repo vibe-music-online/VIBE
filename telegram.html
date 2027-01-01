@@ -226,7 +226,7 @@ function showView(v){
  if(!old){appear([...list.querySelectorAll('.section-actions,.col-wave,.col-liked,.pl-hero,.pl-row,.pl-new,.sort-bar,.row,.empty')],8);return;}
  window.scrollTo({top:0,behavior:'instant'});
  for(const img of old.copy.querySelectorAll('img'))img.decoding='sync';
- placeLine(old.copy);document.body.append(old.hold);document.body.classList.add('tabbing');
+ document.body.append(old.hold);placeLine();document.body.classList.add('tabbing');
  old.copy.querySelectorAll('.col-row,.shelf-row').forEach((n,i)=>{n.scrollLeft=old.side[i]||0;});
  old.copy.querySelectorAll('.mw-blob i').forEach((n,i)=>{const a=n.getAnimations()[0];if(a&&spin[i]!=null)a.currentTime=spin[i];});
  const far=way*innerWidth,opts={duration:360,easing:easeOut,fill:'both'};
@@ -322,6 +322,10 @@ function playSection(mix){
  if(shuffle!==mix){shuffle=mix;history=[];}
  playFrom(view,mix?songs[Math.floor(Math.random()*songs.length)]:songs[0]);
 }
+// The white button of a section: it starts the songs, and while they play it is a pause.
+const sectionOn=()=>queueView===view&&!audio.paused;
+function listen(){if(queueView===view&&selected&&(sectionOn()||audio.songAt()>0&&viewTracks(view).some(t=>t.id===selected.id)))el('play').click();else playSection(false);}
+function paintListen(){const on=sectionOn();for(const b of list.querySelectorAll('.main'))if(b.dataset.on!==String(on)){b.dataset.on=String(on);const icon=on?pauseIcon:playIcon;if(b.closest('.liked-acts')){b.querySelector('span').innerHTML=icon;b.querySelector('small').textContent=on?'Пауза':'Слушать';}else b.innerHTML=icon+(on?'Пауза':'Слушать');}}
 // The part above the songs: the list of playlists, or the title and buttons of the open section.
 function drawSection(){
  const q=query.trim().toLocaleLowerCase(),names=Object.keys(saved.playlists);
@@ -336,7 +340,7 @@ function drawSection(){
  if(view==='favorites'){drawLiked(viewTracks(view));return;}
  const bar=node('nav','section-actions'),songs=viewTracks(view),name=view.slice(3);
  const put=(label,icon,fn)=>{const b=node('button',icon?'round':'main',icon?'':label);b.type='button';if(icon){b.innerHTML=icon;b.setAttribute('aria-label',label);}b.onclick=fn;bar.append(b);return b;};
- put('▶\uFE0E Слушать',null,()=>playSection(false)).disabled=!songs.length;put('Перемешать',plIcons.mix,()=>playSection(true)).disabled=!songs.length;
+ put('Слушать',null,listen).disabled=!songs.length;put('Перемешать',plIcons.mix,()=>playSection(true)).disabled=!songs.length;
  if(view.startsWith('ar:')){
   const hero=node('section','pl-hero'),back=node('button','pl-back');back.type='button';back.innerHTML=plIcons.back;back.setAttribute('aria-label','На главную');back.onclick=closeArtist;
   hero.append(back,artistArt(name),node('h2','',name),node('small','',songsWord(songs.length)+' · '+soundText(artistTime(name))),bar);list.append(hero);return;
@@ -692,7 +696,7 @@ function moveWave(title,mode,change){
 }
 function drawWave(){
  const own=inWave(),on=own&&!audio.paused,other=own&&queueView!=='wave',liked=own&&isLiked(selected.id),b=el('mwPlay'),like=el('mwLike');
- if(document.body.classList.contains('wave-on')!==waveOn()){lineRan=lineTime();lineFrom=performance.now();document.body.classList.toggle('wave-on',waveOn());}if(document.body.classList.contains('song-on')!==on){document.body.classList.toggle('song-on',on);paceBlob();}
+ if(document.body.classList.contains('wave-on')!==waveOn()){lineRan=lineTime();lineFrom=performance.now();document.body.classList.toggle('wave-on',waveOn());placeLine();}if(document.body.classList.contains('song-on')!==on){document.body.classList.toggle('song-on',on);paceBlob();}
  // A song that is still loading has no position yet: it is about to play, not paused.
  moveWave(!other?'Моя волна':on||!audio.songAt()&&!playbackFailed?'Играет':'На паузе',own?queueView:null,()=>{el('mwWave').hidden=!other;el('mwLiked').hidden=own&&queueView==='favorites'||!tracks.some(t=>isLiked(t.id));});
  document.body.classList.toggle('no-song',!selected);
@@ -708,9 +712,10 @@ for(const ev of ['timeupdate','seeked','emptied','loadedmetadata'])audio.addEven
 // The wave takes the colour of the current cover.
 // Collection: the wave, songs with a heart in pages of three, then every song of the library, liked ones too (see render).
 // The neon line of the wave card runs while the wave plays. It repeats itself twice and moves by one half, so it has no seam.
-// Each new drawing of it, a copy of the page too, goes on from the same place (placeLine).
+// Each new drawing of it, a copy of the page too, goes on from the same place (placeLine, once it is in the page). A line at rest has no animation at all:
+// Safari moves a paused one when its page is put on top.
 let lineRan=0,lineFrom=0;
-const lineTime=()=>lineRan+(document.body.classList.contains('wave-on')?performance.now()-lineFrom:0),placeLine=root=>{const n=root.querySelector('.wave-line');if(n)n.style.animationDelay=-(lineTime()%9000)+'ms';};
+const lineTime=()=>lineRan+(document.body.classList.contains('wave-on')?performance.now()-lineFrom:0),placeLine=()=>{for(const n of document.querySelectorAll('.wave-line')){n.style.setProperty('--line',-lineTime()%9000/180+'%');const a=n.getAnimations?.()[0];if(a)a.startTime=lineFrom-lineRan;}};
 const waveLine=(()=>{
  let d='';for(let x=-12;x<=732;x+=4){const a=x/360*2*Math.PI;d+=(d?'L':'M')+x+' '+(38+Math.sin(a*5)*(13+11*Math.sin(a-1.2))+3*Math.sin(a*3)).toFixed(1);}
  const line=(color,width,o)=>'<path d="'+d+'" stroke="'+color+'" stroke-width="'+width+'" opacity="'+o+'"/>';
@@ -719,7 +724,7 @@ const waveLine=(()=>{
 function paintBanner(b){const on=waveOn();b.querySelector('strong').innerHTML=(on?pauseIcon:playIcon)+'<span>'+(on?'Играет':'Моя волна')+'</span>';b.setAttribute('aria-label',on?'Поставить волну на паузу':'Включить мою волну');}
 function drawCollection(){
  if(!tracks.length)return;
- const wave=node('button','col-wave');wave.type='button';wave.innerHTML=waveLine;wave.append(node('strong'),node('small','','Все мои песни вперемешку'));wave.onclick=toggleWave;paintBanner(wave);placeLine(wave);const box=likedShelf();list.append(wave,box);likedScroll(box);
+ const wave=node('button','col-wave');wave.type='button';wave.innerHTML=waveLine;wave.append(node('strong'),node('small','','Все мои песни вперемешку'));wave.onclick=toggleWave;paintBanner(wave);const box=likedShelf();list.append(wave,box);placeLine();likedScroll(box);
 }
 function likedScroll(box){const row=box.querySelector('.col-row');if(row)row.scrollLeft=likedAt;}
 function likedShelf(){
@@ -760,7 +765,9 @@ function keepUnder(){
  for(const svg of copy.querySelectorAll('svg'))if(svg.innerHTML.includes('url('))svg.innerHTML=svg.innerHTML.replace(/ id="|url\((?:&quot;|"|')?#/g,'$&u-');
  copy.style.cssText+=';position:absolute;margin:0;top:'+box.top+'px;left:'+box.left+'px;width:'+box.width+'px';
  hold.inert=true;hold.setAttribute('aria-hidden','true');hold.append(copy,node('i'));
- under={hold,copy,dim:hold.lastChild,side:[...page.querySelectorAll('.col-row,.shelf-row')].map(n=>n.scrollLeft)};
+ // The page below brings its own background, drawn from the same place: the real one scrolls with the page above.
+ const back=node('b'),tall=document.body.getBoundingClientRect();back.style.cssText='background:'+getComputedStyle(document.body).background+';top:'+tall.top+'px;height:'+tall.height+'px';
+ under={hold,copy,back,dim:hold.lastChild,side:[...page.querySelectorAll('.col-row,.shelf-row')].map(n=>n.scrollLeft)};
 }
 function showUnder(){
  const box=page.getBoundingClientRect(),bar=list.querySelector('.liked-bar');
@@ -768,13 +775,13 @@ function showUnder(){
  page.style.setProperty('--page-top',-box.top+'px');if(bar)bar.style.cssText='top:'+-list.getBoundingClientRect().top+'px;left:-15px;right:-15px';
  document.body.classList.add('paging');if(!under)return;
  const {copy,hold,side}=under,find=q=>copy.querySelector(q);
- find('.col-liked')?.replaceWith(likedShelf());if(find('.col-wave')){paintBanner(find('.col-wave'));placeLine(copy);}
+ find('.col-liked')?.replaceWith(likedShelf());if(find('.col-wave'))paintBanner(find('.col-wave'));
  for(const b of copy.querySelectorAll('.track[data-id]')){b.classList.toggle('active',b.dataset.id===String(selected?.id));b.closest('.row')?.querySelector('.heart')?.classList.toggle('liked',isLiked(b.dataset.id));}
  if(view.startsWith('ar:')){
   drawHome(true);const home=el('home').cloneNode(true);el('home').hidden=true;home.hidden=false;find('#home').replaceWith(home);
   for(const id of ['mwTitle','mwPrev','mwPlay','mwNext','mwNow','mwMore'])find('#'+id).replaceWith(el(id).cloneNode(true));
  }
- document.body.append(hold);copy.querySelectorAll('.col-row,.shelf-row').forEach((n,i)=>{n.scrollLeft=n.classList.contains('col-row')?likedAt:side[i]||0;});
+ hold.prepend(under.back);document.body.append(hold);placeLine();copy.querySelectorAll('.col-row,.shelf-row').forEach((n,i)=>{n.scrollLeft=n.classList.contains('col-row')?likedAt:side[i]||0;});
 }
 const pageAt=d=>[[page,{transform:'translateX('+d+'px)'}],...(under?[[under.copy,{transform:'translateX('+(d/innerWidth-1)*25+'%)'}],[under.dim,{opacity:.5*(1-d/innerWidth)}]]:[])];
 function movePage(d){for(const [n,css] of pageAt(d))Object.assign(n.style,css);}
@@ -840,7 +847,7 @@ const likedWatch=new IntersectionObserver(e=>{list.querySelector('.liked-bar')?.
 function drawLiked(songs){
  const hero=node('section','liked-hero'),art=node('span','liked-big'),title=node('h2','','Мне нравится'),bar=node('div','liked-bar'),acts=node('div','liked-acts');
  const back=()=>{const b=node('button','liked-back');b.type='button';b.innerHTML=plIcons.back;b.setAttribute('aria-label','Назад в коллекцию');b.onclick=()=>{if(!gliding)leavePage();};return b;};
- const act=(label,icon,cls,mix)=>{const b=node('button',cls),i=node('span');b.type='button';i.innerHTML=icon;b.append(i,node('small','',label));b.disabled=!songs.length;b.onclick=()=>playSection(mix);acts.append(b);};
+ const act=(label,icon,cls,mix)=>{const b=node('button',cls),i=node('span');b.type='button';i.innerHTML=icon;b.append(i,node('small','',label));b.disabled=!songs.length;b.onclick=mix?()=>playSection(true):listen;acts.append(b);};
  act('Перемешать',plIcons.mix,'',true);act('Слушать',playIcon,'main',false);
  art.innerHTML=bigHeart;bar.append(back(),node('strong','','Мне нравится'));hero.append(back(),art,title,node('small','',songsWord(songs.length)),acts);list.append(bar,hero);
  likedWatch.disconnect();likedWatch.observe(title);
@@ -1312,6 +1319,7 @@ async function load(attempt=0){
  }
 }
 function buttons(){
+ paintListen();
  const has=tracks.length>0,liked=!!selected&&isLiked(selected.id),heart=el('fullHeart');
  heart.innerHTML=liked?heartFull:heartLine;heart.classList.toggle('liked',liked);heart.disabled=!selected;heart.setAttribute('aria-label',liked?'Убрать из любимых':'Добавить в любимые');
  el('prev').disabled=!has;el('next').disabled=!has;el('play').disabled=!has;
@@ -2131,7 +2139,7 @@ html body #tabs{display:none}
 .section-actions{display:flex;flex-wrap:wrap;justify-content:center;gap:10px;margin:6px 0 14px}
 .section-actions button{height:48px;border-radius:24px;border:1px solid #ffffff20;background:#151517;color:#d3d9e3}
 .section-actions .round{width:48px;padding:0;display:grid;place-items:center}.section-actions svg{width:21px;height:21px}
-.section-actions .main{padding:0 24px;background:#fff;border-color:#fff;color:#0b0c10;font-weight:700}
+.section-actions .main{display:flex;align-items:center;justify-content:center;gap:7px;min-width:140px;padding:0 24px;background:#fff;border-color:#fff;color:#0b0c10;font-weight:700}
 .section-actions button:disabled{opacity:.4}
 body[data-playlist="true"] .list-heading{display:none}
 #home[hidden],.shelf[hidden],.top[hidden]{display:none}.top h2{margin:24px 2px 11px;font-size:21px;font-weight:750;letter-spacing:-.6px}
@@ -2224,7 +2232,7 @@ body[data-view="home"] .mywave{display:flex}body[data-view="home"] .library-tool
 body[data-view="home"].no-song:not(.vibe-full-active) .player:not(:has(#playerStatus:not(:empty))){visibility:hidden!important;opacity:0!important;pointer-events:none!important}
 body[data-view="home"].no-song:not(.vibe-full-active) .player:not(:has(#playerStatus:not(:empty))) *{pointer-events:none!important}
 .col-wave{position:relative;display:grid;gap:2px;justify-items:center;width:100%;padding:86px 14px 14px;border:1.5px solid transparent;border-radius:24px;color:#f5f5f7;background:radial-gradient(ellipse 75% 95% at 50% 30%,#35204f,#1a1630) padding-box,linear-gradient(100deg,#6b8cff,#e35bff 45%,#ff5fa2 75%,#6b8cff) border-box;box-shadow:0 0 18px #a45bff4d,inset 0 0 20px #a45bff24;overflow:hidden;transition:transform .16s ease}.col-wave:active{transform:scale(.98)}
-.wave-line{position:absolute;left:0;top:10px;width:200%;height:76px;will-change:transform;animation:wave-line 9s linear infinite paused}.wave-on .wave-line{animation-play-state:running}@keyframes wave-line{to{transform:translateX(-50%)}}@media(prefers-reduced-motion:reduce){.wave-line{animation:none}}
+.wave-line{position:absolute;left:0;top:10px;width:200%;height:76px;will-change:transform;transform:translateX(var(--line,0%))}.wave-on .wave-line{animation:wave-line 9s linear infinite}@keyframes wave-line{from{transform:translateX(0)}to{transform:translateX(-50%)}}@media(prefers-reduced-motion:reduce){.wave-on .wave-line{animation:none}}
 .col-wave small{font-size:14px;color:#a49fb5}.col-wave strong{display:flex;align-items:center;gap:7px;font-size:23px;letter-spacing:-.7px}.col-wave strong svg{width:22px;height:22px}
 .col-liked{margin:20px 0 0}.col-head{display:flex;align-items:center;gap:12px;width:100%;padding:10px 14px 10px 8px;border:1.5px solid transparent;border-radius:24px;background:radial-gradient(ellipse 60% 130% at 14% 50%,#452150,#1a1630) padding-box,linear-gradient(100deg,#e35bff,#ff5fa2 45%,#6b8cff) border-box;box-shadow:0 0 18px #e35bff47,inset 0 0 20px #e35bff1f;transition:transform .16s ease;color:#f5f5f7;text-align:left}.col-head:not(:disabled):active{transform:scale(.98)}.col-heart{flex:none;width:86px;height:86px}.col-heart,.liked-big{display:grid}.col-heart svg,.liked-big svg{grid-area:1/1;display:block;width:100%;height:100%}.neon-glow{will-change:opacity;animation:neon 1.8s ease-in-out infinite alternate paused}.sounding .neon-glow{animation-play-state:running}@keyframes neon{to{opacity:.35}}
 .col-text{display:grid;gap:3px;min-width:0}.col-text strong{display:flex;align-items:center;gap:3px;font-size:23px;letter-spacing:-.7px}.col-text strong svg{width:23px;height:23px}.col-head:disabled strong svg{display:none}.col-text small{font-size:14px;color:#a49fb5}
@@ -2248,7 +2256,7 @@ html.winter{background:#060a10}html.winter body{background:radial-gradient(ellip
 .ny-sky{position:fixed;left:0;top:0;width:100vw;height:100vh;z-index:2;pointer-events:none;mix-blend-mode:screen}
 .ny-hello{position:absolute;left:0;right:0;z-index:2;text-align:center;font-size:30px;font-weight:800;letter-spacing:-.6px;color:#fff;text-shadow:0 0 18px #ffb75acc;pointer-events:none;animation:ny-hello 14s ease both}@keyframes ny-hello{0%{opacity:0;transform:scale(.8)}6%,90%{opacity:1;transform:none}100%{opacity:0}}
 .paging main{position:relative;z-index:1}.paging main::before{content:'';position:absolute;z-index:-1;left:-15px;right:-15px;top:var(--page-top,0);height:100vh;height:100lvh;background:#08090d;box-shadow:0 0 34px #000c}
-.page-under{position:fixed;inset:0;z-index:0;overflow:hidden;pointer-events:none}.page-under.over{z-index:2;background:#07080c}.page-under>i{position:absolute;inset:0;background:#000;opacity:0}.page-under main::before{content:none!important}
+.page-under{position:fixed;inset:0;z-index:0;overflow:hidden;pointer-events:none}.page-under.over{z-index:2;background:#060a10}.page-under>b{position:absolute;left:0;right:0}.page-under>i{position:absolute;inset:0;background:#000;opacity:0}.page-under main::before{content:none!important}
 body[data-view="favorites"] :is(.brand,.library-tools){display:none}
 .liked-hero{position:relative;display:flex;flex-direction:column;align-items:center;margin:calc(-16px - var(--vibe-top,0px)) -15px 14px;padding:calc(14px + var(--vibe-top,0px)) 20px 24px;overflow:hidden;text-align:center;background:radial-gradient(circle at 50% 36%,#51246f,#1d1433 58%,#0e0d1a);border-radius:0 0 28px 28px}
 .liked-big{width:min(66vw,270px);aspect-ratio:1;margin:4px 0 -6px}body.page-in .liked-big{animation:liked-in .34s cubic-bezier(.22,.8,.25,1) both}@keyframes liked-in{from{opacity:0;transform:scale(.8) rotate(-8deg)}to{opacity:1;transform:none}}
