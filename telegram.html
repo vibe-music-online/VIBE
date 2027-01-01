@@ -1686,22 +1686,15 @@ function buttons(){
  el('play').textContent=audio.paused?'▶':'Ⅱ';el('play').setAttribute('aria-label',audio.paused?'Воспроизвести':'Пауза');
  for(const b of list.querySelectorAll('.track')){const active=b.dataset.id===String(selected?.id);b.classList.toggle('active',active);if(active)b.setAttribute('aria-current','true');else b.removeAttribute('aria-current');const queued=upNext.some(id=>String(id)===b.dataset.id);b.classList.toggle('queued',queued);}
 }
-// «Найти в Telegram»: copies «@bot query» and opens the chat with VIBE, where the line is pasted and the music bot answers.
+// «Найти в Telegram» opens the chat with VIBE with «@bot query» already typed in, and the music bot answers there at once.
 // VIBE itself searches for nothing. Everyone names a bot of their own; the name stays on this phone and is never suggested.
 const finderKey='vibe-finder:'+String(tg?.initDataUnsafe?.user?.id||'local'),chatLink='https://t.me/VibeCloudMusicBot';
 const finderName=v=>/^(?:https?:\/\/)?(?:(?:t|telegram)\.me\/|@)?([a-z]\w{2,31})\/?$/i.exec(String(v||'').trim())?.[1]||'';
 let finder='';try{finder=finderName(localStorage.getItem(finderKey));}catch(e){}
-async function copyText(text){
- try{await navigator.clipboard.writeText(text);return true;}catch(e){}
- const n=node('textarea');n.value=text;n.readOnly=true;n.style.cssText='position:fixed;top:0;opacity:0;font-size:16px';document.body.append(n);n.select();n.setSelectionRange(0,text.length);
- let done=false;try{done=document.execCommand('copy');}catch(e){}n.remove();return done;
-}
-async function findInTelegram(words){
+function findInTelegram(words){
  if(!finder){askFinder(words);return;}
- const line='@'+finder+' '+words;
- if(!await copyText(line)){toast('Не получилось скопировать. Набери в чате: '+line);return;}
- toast('Скопировано. Вставь в чат');
- if(tg?.openTelegramLink)tg.openTelegramLink(chatLink);else window.open(chatLink,'_blank');
+ const link=chatLink+'?text='+encodeURIComponent('@'+finder+' '+words);
+ if(tg?.openTelegramLink)tg.openTelegramLink(link);else window.open(link,'_blank');
 }
 function askFinder(words){
  const {box,close}=openPanel('Поиск в Telegram'),form=node('form','pl-form'),name=node('input','sheet-find'),error=node('p','pl-error'),save=node('button','sheet-done','Сохранить и искать');
@@ -1713,7 +1706,7 @@ function askFinder(words){
   finder=bot;try{localStorage.setItem(finderKey,bot);}catch(e){}
   close();render();findInTelegram(words);
  };
- form.append(node('p','finder-note','Через какого бота ищешь музыку? Впиши его имя один раз, VIBE запомнит его на этом телефоне.'),name,error,node('p','finder-note','Потом откроется чат. Подержи палец на поле ввода, нажми «Вставить» и выбери песню.'),save);box.append(form);
+ form.append(node('p','finder-note','Через какого бота ищешь музыку? Впиши его имя один раз, VIBE запомнит его на этом телефоне.'),name,error,node('p','finder-note','Потом откроется чат со списком песен: нажми на нужную, и она появится в VIBE.'),save);box.append(form);
 }
 function finderCard(songs){
  const words=query.trim().replace(/\s+/g,' ').slice(0,100),part=node('section','finder'),b=node('button','finder-go'),mark=node('b'),text=node('span');
