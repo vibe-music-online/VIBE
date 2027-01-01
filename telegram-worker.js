@@ -253,6 +253,26 @@ async function cleanChat(env,chat,owner,last){
  await env.DB.prepare('DELETE FROM chat_log WHERE at<?').bind(now()-48*3600).run();
  return done;
 }
+// /check: does Telegram still give out the files of a song after its message is deleted? Nothing remembered is used: both the
+// file path and the end of the file are asked from Telegram anew.
+async function fileAlive(env,fileId){
+ const file=await tg(env.BOT_TOKEN,'getFile',{file_id:fileId}),from=Math.max(0,(file.file_size||1)-1024);
+ const r=await fetch('https://api.telegram.org/file/bot'+env.BOT_TOKEN+'/'+file.file_path,{headers:{Range:'bytes='+from+'-'}});
+ if(!r.ok||!(await r.arrayBuffer()).byteLength)throw Error('file '+r.status);
+}
+async function checkSong(env,chat,owner,id,remove){
+ const song=await env.DB.prepare('SELECT title,artist,file_id,cover_id FROM tracks WHERE owner=? AND id=?').bind(owner,id).first();
+ if(!song)return 'Не нашёл эту песню в VIBE. Ответь командой /check на песню, которую ты отправил этому боту.';
+ const name='«'+[song.artist,song.title].filter(Boolean).join(' – ')+'»',again='\n\nПроверить ещё раз: /check_'+id;
+ const alive=async fileId=>{try{await fileAlive(env,fileId);return true;}catch(e){console.log('check',e.message);return false;}};
+ if(remove){
+  if(!await alive(song.file_id))return '⚠️ Telegram сейчас не отдаёт файл песни '+name+'. Сообщение не удалял.'+again;
+  try{await tg(env.BOT_TOKEN,'deleteMessage',{chat_id:chat,message_id:Number(id)});}
+  catch(e){return 'Не получилось удалить '+name+' из чата. Бот может удалять только сообщения не старше 48 часов: выбери песню поновее.';}
+ }
+ const [sound,cover]=await Promise.all([alive(song.file_id),song.cover_id?alive(song.cover_id):null]);
+ return (remove?'🧪 Удалил из чата '+name+'.\n\n':'🧪 '+name+'\n\n')+(sound?'✅ Файл песни на месте':'❌ Telegram не отдал файл песни')+(cover===null?'':cover?'\n✅ Обложка на месте':'\n❌ Telegram не отдал обложку')+again+(remove?'\nНажми завтра, чтобы узнать, не пропал ли файл за сутки.':'');
+}
 // Remember which Telegram file a track uses, so playback skips a database read per range.
 const trackFiles=new Map();
 function rememberTrack(owner,id,fileId){trackFiles.set(owner+':'+id,{fileId,until:Date.now()+15*60*1000});while(trackFiles.size>200)trackFiles.delete(trackFiles.keys().next().value);}
@@ -320,6 +340,12 @@ export default {async fetch(req,env,ctx){
  if(m.text==='/clean'){
   const work=cleanChat(env,m.chat.id,owner,m.message_id).then(done=>say(env,m.chat.id,done?'🧹 Чат очищен, песни на месте.':'Не получилось очистить чат. Попробуй ещё раз позже.',{reply_markup:openButton})).catch(e=>console.log('clean',e.message));
   if(ctx?.waitUntil)ctx.waitUntil(work);else await work;return json({ok:true});
+ }
+ const check=isOwner&&/^\/check(?:_(\d+))?$/.exec(m.text||'');
+ if(check){
+  const id=check[1]||m.reply_to_message?.message_id;
+  await say(env,m.chat.id,id?await checkSong(env,m.chat.id,owner,String(id),!check[1]):'Ответь командой /check на одну песню в этом чате. Я удалю её сообщение и проверю, отдаёт ли Telegram файл. В плеере песня останется.');
+  return json({ok:true});
  }
  // A photo replied to an audio message lets the owner supply artwork even when
  // Telegram strips the original thumbnail or the file has no embedded picture.
