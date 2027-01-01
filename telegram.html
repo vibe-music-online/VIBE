@@ -1697,16 +1697,19 @@ function findInTelegram(words){
  if(tg?.openTelegramLink)tg.openTelegramLink(link);else window.open(link,'_blank');
 }
 function askFinder(words){
- const {box,close}=openPanel('Поиск в Telegram'),form=node('form','pl-form'),name=node('input','sheet-find'),error=node('p','pl-error'),save=node('button','sheet-done','Сохранить и искать');
- name.type='text';name.placeholder='@имя_бота';name.value=finder?'@'+finder:'';name.maxLength=60;name.autocapitalize='none';name.autocomplete='off';name.spellcheck=false;name.setAttribute('autocorrect','off');name.setAttribute('aria-label','Имя бота');name.enterKeyHint='done';error.setAttribute('role','alert');save.type='submit';
+ const {box,close}=openPanel('Поиск в Telegram'),form=node('form','pl-form'),name=node('input','sheet-find'),error=node('p','pl-error'),save=node('button','sheet-done','Найти «'+(words.length>22?words.slice(0,21).trim()+'…':words)+'»');
+ name.type='text';name.placeholder='@имя_бота';name.value=finder?'@'+finder:'';name.maxLength=140;name.autocapitalize='none';name.autocomplete='off';name.spellcheck=false;name.setAttribute('autocorrect','off');name.setAttribute('aria-label','Имя бота');name.enterKeyHint='done';error.setAttribute('role','alert');save.type='submit';
  name.oninput=()=>{error.textContent='';};
  form.onsubmit=e=>{
-  e.preventDefault();const bot=finderName(name.value);
-  if(!bot){error.textContent='Впиши имя бота, например @имя_бота: латинские буквы, цифры и _.';return;}
+  e.preventDefault();
+  // «@bot song» is how people search in a chat, so it is understood here too: the song typed here is the one to look for.
+  const typed=name.value.trim(),both=/^(@\S+|\w+bot|\S*t(?:elegram)?\.me\/\S+)\s+(.+)$/i.exec(typed),bot=finderName(both?both[1]:typed);
+  if(!bot){error.textContent=typed?'Такого имени у бота быть не может. Оно пишется латинскими буквами, например @имя_бота.':'Впиши имя бота, через которого ищешь музыку.';return;}
+  if(both)words=both[2].replace(/\s+/g,' ');
   finder=bot;try{localStorage.setItem(finderKey,bot);}catch(e){}
   close();render();findInTelegram(words);
  };
- form.append(node('p','finder-note','Через какого бота ищешь музыку? Впиши его имя один раз, VIBE запомнит его на этом телефоне.'),name,error,node('p','finder-note','Потом откроется чат со списком песен: нажми на нужную, и она появится в VIBE.'),save);box.append(form);
+ form.append(node('p','finder-note','Через какого бота ищешь музыку? Впиши только его имя, песню писать не нужно. VIBE запомнит бота на этом телефоне.'),name,error,node('p','finder-note','Потом откроется чат со списком песен: нажми на нужную, и она появится в VIBE.'),save);box.append(form);
 }
 function finderCard(songs){
  const words=query.trim().replace(/\s+/g,' ').slice(0,100),part=node('section','finder'),b=node('button','finder-go'),mark=node('b'),text=node('span');
