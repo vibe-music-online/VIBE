@@ -549,14 +549,14 @@ function showSound(){drawRecap();}
 // Recap of a month ('2027-01') or a year ('2027'): a card on the main screen, a panel and a picture to share.
 const monthNames=['Январь','Февраль','Март','Апрель','Май','Июнь','Июль','Август','Сентябрь','Октябрь','Ноябрь','Декабрь'];
 function recapName(period){const [y,m]=period.split('-');return m?monthNames[m-1]+(y===monthNow().slice(0,4)?'':' '+y):y+' год';}
-function recapSongs(period){
- const sum=new Map(),add=(month,songs)=>{if(month.startsWith(period))for(const [id,time] of Object.entries(songs))sum.set(id,(sum.get(id)||0)+time);};
- for(const [month,m] of Object.entries(months))add(month,m.songs);for(const m of Object.values(farMonths))add(m.month,m.songs);return sum;
+function recapSongs(period,box='songs'){
+ const sum=new Map(),add=(month,songs)=>{if(month.startsWith(period))for(const [id,time] of Object.entries(songs||{}))sum.set(id,(sum.get(id)||0)+time);};
+ for(const [month,m] of Object.entries(months))add(month,m[box]);for(const m of Object.values(farMonths))add(m.month,m[box]);return sum;
 }
 function recapOf(period){
- const sum=recapSongs(period),songs=[],artists=new Map();let time=0;for(const v of sum.values())time+=v;
+ const sum=recapSongs(period),plays=recapSongs(period,'plays'),songs=[],artists=new Map();let time=0;for(const v of sum.values())time+=v;
  for(const t of tracks){
-  const v=sum.get(String(t.id));if(!v)continue;songs.push({t,time:v});
+  const v=sum.get(String(t.id));if(!v)continue;songs.push({t,time:v,plays:plays.get(String(t.id))||0});
   for(const name of artistNames(t)){const k=artistKey(name),a=artists.get(k)||{name,key:k,time:0};a.time+=v;artists.set(k,a);}
  }
  const best=(a,b)=>b.time-a.time;return {time,count:[...sum.values()].filter(v=>v>=10).length,songs:songs.sort(best),artists:[...artists.values()].sort(best)};
@@ -584,18 +584,18 @@ function drawRecap(){
 function openRecap(){
  const periods=recapPeriods();let period=recapNow(periods);if(!period)return;
  const {box,close}=openPanel('Итоги'),chips=node('div','recap-chips'),body=node('div','sheet-items recap'),share=node('button','sheet-done','Поделиться картинкой');share.type='button';box.classList.add('tall');
- const row=(i,art,name,sub,time,first,play)=>{
+ const row=(i,art,name,sub,time,first,play,plays)=>{
   const b=node(play?'button':'div','top-row'),text=node('span','top-text');if(play){b.type='button';b.onclick=play;}
   b.dataset.place=String(i+1);text.append(node('strong','',name));if(sub)text.append(node('span','recap-by',sub));text.append(node('span','top-bar'));
-  b.style.setProperty('--part',String(time/first));b.append(node('span','top-place',String(i+1)),art,text,node('small','',soundText(time)));return b;
+  b.style.setProperty('--part',String(time/first));b.append(node('span','top-place',String(i+1)),art,text,node('small','',soundText(time)));if(plays)b.lastChild.append(node('br'),plural(plays,'раз','раза','раз'));return b;
  };
  const draw=()=>{
   for(const b of chips.children){const on=b.dataset.period===period;b.classList.toggle('on',on);b.setAttribute('aria-pressed',String(on));}
   const r=recapOf(period),hero=node('div','recap-hero');hero.append(node('small','',recapName(period)),node('strong','',soundText(r.time)),node('small','',songsWord(r.count)));body.replaceChildren(hero);body.scrollTop=0;
   const part=(title,rows)=>{if(!rows.length)return;const l=node('div','top-list');l.append(...rows);body.append(node('h3','',title),l);};
-  part('Главные песни',r.songs.slice(0,5).map(({t,time},i)=>{
+  part('Главные песни',r.songs.slice(0,5).map(({t,time,plays},i)=>{
    const art=node('span','pl-art'),tile=node('span','pl-tile');tile.dataset.art=String(t.id);paintTile(tile,covers.get(t.id)||null,t.id);if(!covers.has(t.id))queueEmbedded(t);art.append(tile);
-   return row(i,art,t.title||'Без названия',t.artist||'Telegram',time,r.songs[0].time,()=>{close();if(selected?.id!==t.id)playFrom('all',t);else if(audio.paused)el('play').click();});
+   return row(i,art,t.title||'Без названия',t.artist||'Telegram',time,r.songs[0].time,()=>{close();if(selected?.id!==t.id)playFrom('all',t);else if(audio.paused)el('play').click();},plays);
   }));
   part('Главные исполнители',r.artists.slice(0,5).map((a,i)=>row(i,artistArt(a.name),a.name,'',a.time,r.artists[0].time)));
  };
