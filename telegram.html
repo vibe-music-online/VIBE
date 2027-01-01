@@ -439,6 +439,8 @@ audio.songAt=()=>resuming()?resume.at:audio.currentTime;
 audio.songAll=()=>resuming()&&!(audio.duration>0&&Number.isFinite(audio.duration))?resume.all:audio.duration;
 audio.songGo=v=>{if(resuming())resume.at=v;if(!resuming()||audio.readyState>0)audio.currentTime=v;else audio.dispatchEvent(new Event('seeked'));};
 function savePlace(){
+ // An old window under the chat would put the place of its song over that of the newer window.
+ if(audio.paused&&outdated())return;
  if(resume||!selected||!audio.src||!(audio.currentTime>0)||!(audio.duration>0)||!Number.isFinite(audio.duration))return;
  const at=placeAt=audio.currentTime,all=audio.duration;
  // The first and the last seconds are not worth keeping: the song starts over.
@@ -1587,6 +1589,22 @@ function keepTracks(){try{localStorage.setItem(tracksKey,JSON.stringify(tracks))
 // «Слушать» under a song in the chat opens the player with ?song=<id>. The address is cleaned, so that a reload does not start the song again.
 let askedSong=null;
 try{const u=new URL(location.href);askedSong=u.searchParams.get('song');if(askedSong){u.searchParams.delete('song');window.history.replaceState(null,'',u.href);}}catch(e){}
+// That opens a second window, and the one the search began in stays under the chat. When the listener comes back to it, it closes by itself.
+// It stays if it sounds, or if a newer window is on the screen: that one answers «here».
+const windowKey='vibe-window:'+String(tg?.initDataUnsafe?.user?.id||'local'),windowId=Math.random().toString(36).slice(2),windowBorn=Date.now();
+let windows=null,newerHere=false,leaving=false;
+try{windows=new BroadcastChannel(windowKey);windows.onmessage=e=>{if(e.data==='who'&&document.visibilityState==='visible')windows.postMessage('here');else if(e.data==='here')newerHere=true;};}catch(e){}
+if(askedSong)try{localStorage.setItem(windowKey,JSON.stringify({id:windowId,at:windowBorn}));}catch(e){}
+function outdated(){try{const w=JSON.parse(localStorage.getItem(windowKey)||'null');return !!w&&w.id!==windowId&&w.at>windowBorn&&w.at<=Date.now();}catch(e){return false;}}
+async function leaveOld(){
+ const stays=()=>document.visibilityState!=='visible'||!audio.paused||!outdated()||typeof tg?.close!=='function';
+ if(leaving||stays())return;leaving=true;newerHere=false;
+ try{windows?.postMessage('who');}catch(e){}
+ await new Promise(done=>setTimeout(done,200));leaving=false;
+ if(newerHere||stays())return;
+ nativeLog('a newer window was opened, this one closes');tg.close();
+}
+document.addEventListener('visibilitychange',leaveOld);tg?.onEvent?.('activated',leaveOld);
 // The song starts at once, before the list of songs has come: its number is enough. askedWait is the number whose name is still unknown.
 let askedWait=null,askedOpened=false,askedLater=false,libraryReady=false;const lastBefore=lastId;
 function playAsked(){
