@@ -1290,7 +1290,40 @@ function applyName(id,title,by){
  render();warmNext();retryArt(t);if(asked)load();
 }
 function trackInfo(t){alert((t.title||'Без названия')+'\n'+(t.artist||'Telegram')+'\nИсточник: Telegram');}
-async function removeTrack(t){if(!confirm('Удалить «'+t.title+'» из библиотеки VIBE? Сообщение в Telegram останется.'))return;const waits=songRows(String(t.id));for(const n of waits)n.style.opacity='.45';try{const data=await(await request('/delete',{id:String(t.id)})).json();if(!data.deleted)throw Error('HTTP 404');audioCache.delete(String(t.id));dropCover(t.id);if(selected?.id===t.id)prefetchController?.abort();tracks=tracks.filter(x=>x.id!==t.id);keepTracks();saved.favorites=saved.favorites.filter(x=>x!==String(t.id));for(const ids of Object.values(saved.playlists)){const i=ids.indexOf(String(t.id));if(i>=0)ids.splice(i,1);}persist();if(selected?.id===t.id){serial++;controller?.abort();audio.pause();audio.removeAttribute('src');audio.load();if(objectUrl)URL.revokeObjectURL(objectUrl);objectUrl=null;selected=null;current.textContent='Выбери песню';artist.textContent='VIBE · Telegram';el('fullTitle').textContent=current.textContent;el('fullArtist').textContent=artist.textContent;paint(el('miniArt'),null);paint(el('fullArt'),null);}await crumble(String(t.id));render();toast('Песня удалена');}catch(e){for(const n of waits)n.style.opacity='';alert('Песня не удалилась. '+explainError(e,'Попробуй ещё раз.'));}}
+// A song leaves the list at once, the server (far away, it may take seconds) is told in the background. What it has not confirmed yet
+// is kept in `goneWait` on the phone, so a lost network or a closed player does not bring the song back. `gone` hides it from answers asked for earlier.
+const goneKey='vibe-deleting:'+String(tg?.initDataUnsafe?.user?.id||'local');
+let goneWait=[],goneBusy=false,goneTimer=null,goneTries=0;try{const ids=JSON.parse(localStorage.getItem(goneKey)||'[]');if(Array.isArray(ids))goneWait=ids.map(String);}catch(e){}
+const refused=new Set(),gone=new Set(goneWait),withoutGone=songs=>gone.size?songs.filter(t=>!gone.has(String(t.id))):songs;
+function keepGone(){try{if(goneWait.length)localStorage.setItem(goneKey,JSON.stringify(goneWait));else localStorage.removeItem(goneKey);}catch(e){}}
+async function removeTrack(t){
+ if(!confirm('Удалить «'+t.title+'» из библиотеки VIBE? Сообщение в Telegram останется.'))return;
+ const id=String(t.id);if(gone.has(id))return;
+ refused.delete(id);gone.add(id);goneWait.push(id);keepGone();goneTries=0;sendGone();
+ if(selected?.id===t.id)prefetchController?.abort();tracks=tracks.filter(x=>x.id!==t.id);keepTracks();
+ if(selected?.id===t.id){serial++;controller?.abort();audio.pause();audio.removeAttribute('src');audio.load();if(objectUrl)URL.revokeObjectURL(objectUrl);objectUrl=null;selected=null;current.textContent='Выбери песню';artist.textContent='VIBE · Telegram';el('fullTitle').textContent=current.textContent;el('fullArtist').textContent=artist.textContent;paint(el('miniArt'),null);paint(el('fullArt'),null);}
+ await crumble(id);render();if(!refused.has(id))toast('Песня удалена');
+}
+async function sendGone(){
+ if(goneBusy||!goneWait.length||!init)return;goneBusy=true;clearTimeout(goneTimer);
+ try{
+  while(goneWait.length){
+   const id=goneWait[0],ctl=new AbortController(),timer=setTimeout(()=>ctl.abort(),15000);
+   try{
+    // «Not found» is fine too: the song is already deleted.
+    const r=await request('/delete',{id},ctl.signal);if(!r.ok)throw Error('HTTP '+r.status);await r.json();
+   }catch(e){
+    if(!/^HTTP 4(?!08|29)/.test(e.message)){nativeLog('delete '+id+': '+e.message);goneTimer=setTimeout(sendGone,Math.min(60000,3000*2**goneTries++));return;}
+    goneWait.shift();gone.delete(id);refused.add(id);keepGone();load();alert('Песня не удалилась и вернулась в список. '+explainError(e,'Попробуй ещё раз.'));continue;
+   }finally{clearTimeout(timer);}
+   // The same song sent to the bot again has the same number, so it is hidden only until now. A list asked for earlier is asked for anew.
+   goneWait.shift();gone.delete(id);keepGone();goneTries=0;if(libraryAbort)load();audioCache.delete(id);dropCover(id);
+   const kept=JSON.stringify([saved.favorites,saved.playlists]);
+   saved.favorites=saved.favorites.filter(x=>x!==id);for(const ids of Object.values(saved.playlists)){const i=ids.indexOf(id);if(i>=0)ids.splice(i,1);}
+   if(JSON.stringify([saved.favorites,saved.playlists])!==kept)persist();
+  }
+ }finally{goneBusy=false;}
+}
 // Favourites and playlists live on the phone; a copy goes to Telegram CloudStorage.
 // saved.updated = last local change, saved.synced = cloud revision this phone last matched.
 const cloud=init&&tg?.CloudStorage&&(!tg.isVersionAtLeast||tg.isVersionAtLeast('6.9'))?tg.CloudStorage:null;
@@ -1617,7 +1650,7 @@ function showTracks(){
 }
 function restoreTracks(){
  if(!init)return;
- try{const list=JSON.parse(localStorage.getItem(tracksKey)||'null');if(Array.isArray(list)&&list.length&&list.every(t=>t&&t.id!=null)){tracks=list;showTracks();}}catch(e){nativeLog('saved list '+e);}
+ try{const list=JSON.parse(localStorage.getItem(tracksKey)||'null');if(Array.isArray(list)&&list.length&&list.every(t=>t&&t.id!=null)){tracks=withoutGone(list);showTracks();}}catch(e){nativeLog('saved list '+e);}
 }
 let librarySeq=0,libraryAbort=null;
 let libraryRetryTimer=null;
@@ -1644,7 +1677,7 @@ async function load(attempt=0){
   const data=await response.json();
   if(!Array.isArray(data.tracks))throw Error('Неожиданный ответ сервера');
   if(seq!==librarySeq)return;
-  libraryFailed=false;
+  libraryFailed=false;data.tracks=withoutGone(data.tracks);sendGone();
   // An unchanged list is not drawn again, so covers stay as they are.
   const before=new Set(tracks.map(t=>t.id)),added=data.tracks.filter(t=>!before.has(t.id)).length;
   const changed=!tracks.length||JSON.stringify(tracks)!==JSON.stringify(data.tracks);
