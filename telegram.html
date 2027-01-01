@@ -502,15 +502,17 @@ let months=null,farMonths={};
 try{const m=JSON.parse(localStorage.getItem(monthsKey)||'null');if(m&&typeof m==='object')months=m;const o=JSON.parse(localStorage.getItem(farMonthsKey)||'null');if(o&&typeof o==='object')farMonths=o;}catch(e){}
 // Months are counted later than the totals: what was there before belongs to the month of the first start.
 if(!months)months=Object.keys(heard.time).length?{[monthNow()]:{songs:{...heard.time},fresh:true}}:{};
-// For the story of the year (30 December): how many times a song was played whole in the month (plays) and the seconds of sound
+// For the story of the year (30 December): how many times a song was played whole in the month (whole) and the seconds of sound
 // by this phone's clock: by weekday and hour (hours: 168 numbers, Monday 0:00 comes first) and by day of the month (days: 31 numbers).
 const clockSizes={hours:168,days:31};
-function thisMonth(){const m=months[monthNow()]??={songs:{}};m.plays??={};for(const [k,n] of Object.entries(clockSizes))if(m[k]?.length!==n)m[k]=Array(n).fill(0);m.fresh=true;return m;}
+// Before 2.01.2027 a month had `plays`, which grew after 10 seconds: that box is dropped.
+for(const m of Object.values(months))delete m.plays;
+function thisMonth(){const m=months[monthNow()]??={songs:{}};m.whole??={};for(const [k,n] of Object.entries(clockSizes))if(m[k]?.length!==n)m[k]=Array(n).fill(0);m.fresh=true;return m;}
 const hourNow=()=>{const d=new Date();return (d.getDay()+6)%7*24+d.getHours();};
 const monthsRecord=sharedRecord(monthsKey,()=>months,(mine,base,kept)=>{
  for(const [month,k] of Object.entries(kept)){
   const m=mine[month]??={songs:{}},b=base[month]||{};
-  for(const box of ['songs','plays','hours','days'])if(m[box]||k[box])m[box]=addUp(m[box],b[box],k[box]);
+  for(const box of ['songs','whole','hours','days'])if(m[box]||k[box])m[box]=addUp(m[box],b[box],k[box]);
   m.fresh=!!(m.fresh||k.fresh);if(k.synced)m.synced=Math.max(m.synced||0,k.synced);
  }
 });
@@ -530,14 +532,6 @@ const heardRecord=sharedRecord(heardKey,()=>heard,(mine,base,kept)=>{
 });
 function keepHeard(){heardRecord.keep();}
 function pullCounts(){heardRecord.pull();monthsRecord.pull();}
-// The plays of a month are counted only since the evening of 1.01.2027, its seconds since 31.12.2026. The totals of this phone are
-// no older than that, so in January 2027 they fill the gap, once: later plays of a month mean whole songs (countWhole). Written at once: another window must not add them again.
-const filledKey='vibe-plays-filled:'+String(tg?.initDataUnsafe?.user?.id||'local');let filled=true;try{filled=!!localStorage.getItem(filledKey);localStorage.setItem(filledKey,'1');}catch(e){}
-if(!filled&&monthNow()==='2027-01'&&months['2027-01']){
- const m=months['2027-01'];let more=false;m.plays??={};
- for(const [id,n] of Object.entries(heard.plays))if(n>(m.plays[id]||0)){setOwn(m.plays,id,n);more=true;}
- if(more){m.fresh=true;keepMonths();}
-}
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)pullCounts();});
 // Seconds of sound of every song. Pauses and jumps do not count. With the screen locked the events may come
 // rarely, so a step is checked against the clock and not against a fixed limit.
@@ -548,7 +542,7 @@ let wholeSerial=0,wholeDone=0,wholeTime=0;
 function countWhole(id,d){
  if(wholeSerial!==serial){wholeSerial=serial;wholeTime=0;if(carried?.id===id){if(carried.got<0)wholeDone=serial;else wholeTime=carried.got;}carried=null;}
  wholeTime+=d;const all=audio.duration;if(wholeDone===serial||!(all>0)||!Number.isFinite(all)||wholeTime<all*.8)return;
- wholeDone=serial;const m=thisMonth();m.plays[id]=(m.plays[id]||0)+1;keepMonths();
+ wholeDone=serial;const m=thisMonth();m.whole[id]=(m.whole[id]||0)+1;keepMonths();
 }
 function wholeGot(){return wholeSerial!==serial?carried?.id===String(selected?.id)?carried.got:0:wholeDone===serial?-1:Math.round(wholeTime*10)/10;}
 function countSound(){
@@ -572,13 +566,15 @@ function recapSongs(period,box='songs'){
  const sum=new Map(),add=(month,songs)=>{if(month.startsWith(period))for(const [id,time] of Object.entries(songs||{}))sum.set(id,(sum.get(id)||0)+time);};
  for(const [month,m] of Object.entries(months))add(month,m[box]);for(const m of Object.values(farMonths))add(m.month,m[box]);return sum;
 }
+// The main songs: the ones played whole most often, then the ones that sounded longer.
+const mainFirst=(a,b)=>b.plays-a.plays||b.time-a.time;
 function recapOf(period){
- const sum=recapSongs(period),plays=recapSongs(period,'plays'),songs=[],artists=new Map();let time=0;for(const v of sum.values())time+=v;
+ const sum=recapSongs(period),plays=recapSongs(period,'whole'),songs=[],artists=new Map();let time=0;for(const v of sum.values())time+=v;
  for(const t of tracks){
   const v=sum.get(String(t.id));if(!v)continue;songs.push({t,time:v,plays:plays.get(String(t.id))||0});
   for(const name of artistNames(t)){const k=artistKey(name),a=artists.get(k)||{name,key:k,time:0};a.time+=v;artists.set(k,a);}
  }
- const best=(a,b)=>b.time-a.time;return {time,count:[...sum.values()].filter(v=>v>=10).length,songs:songs.sort(best),artists:[...artists.values()].sort(best)};
+ const best=(a,b)=>b.time-a.time;return {time,count:[...sum.values()].filter(v=>v>=10).length,songs:songs.sort(mainFirst),artists:[...artists.values()].sort(best)};
 }
 // The first counted day is 31.12.2026, so there is no recap of the year 2026.
 function recapPeriods(){
@@ -603,20 +599,21 @@ function drawRecap(){
 function openRecap(){
  const periods=recapPeriods();let period=recapNow(periods);if(!period)return;
  const {box,close}=openPanel('Итоги'),chips=node('div','recap-chips'),body=node('div','sheet-items recap'),share=node('button','sheet-done','Поделиться картинкой');share.type='button';box.classList.add('tall');
- const row=(i,art,name,sub,time,first,play,plays)=>{
+ const row=(i,art,name,sub,time,part,play,plays)=>{
   const b=node(play?'button':'div','top-row'),text=node('span','top-text');if(play){b.type='button';b.onclick=play;}
   b.dataset.place=String(i+1);text.append(node('strong','',name));if(sub)text.append(node('span','recap-by',sub));text.append(node('span','top-bar'));
-  b.style.setProperty('--part',String(time/first));b.append(node('span','top-place',String(i+1)),art,text,node('small','',soundText(time)));if(plays)b.lastChild.append(node('br'),plural(plays,'раз','раза','раз'));return b;
+  b.style.setProperty('--part',String(part));b.append(node('span','top-place',String(i+1)),art,text,node('small','',soundText(time)));if(plays)b.lastChild.prepend(plural(plays,'раз','раза','раз'),node('br'));return b;
  };
  const draw=()=>{
   for(const b of chips.children){const on=b.dataset.period===period;b.classList.toggle('on',on);b.setAttribute('aria-pressed',String(on));}
   const r=recapOf(period),hero=node('div','recap-hero');hero.append(node('small','',recapName(period)),node('strong','',soundText(r.time)),node('small','',songsWord(r.count)));body.replaceChildren(hero);body.scrollTop=0;
   const part=(title,rows)=>{if(!rows.length)return;const l=node('div','top-list');l.append(...rows);body.append(node('h3','',title),l);};
-  part('Главные песни',r.songs.slice(0,5).map(({t,time,plays},i)=>{
+  const main=r.songs.filter(x=>x.plays).slice(0,5);
+  part('Главные песни',!main.length?[node('p','recap-none','Здесь появятся песни, которые прозвучали почти целиком.')]:main.map(({t,time,plays},i)=>{
    const art=node('span','pl-art'),tile=node('span','pl-tile');tile.dataset.art=String(t.id);paintTile(tile,covers.get(t.id)||null,t.id);if(!covers.has(t.id))queueEmbedded(t);art.append(tile);
-   return row(i,art,t.title||'Без названия',t.artist||'Telegram',time,r.songs[0].time,()=>{close();if(selected?.id!==t.id)playFrom('all',t);else if(audio.paused)el('play').click();},plays);
+   return row(i,art,t.title||'Без названия',t.artist||'Telegram',time,plays/main[0].plays,()=>{close();if(selected?.id!==t.id)playFrom('all',t);else if(audio.paused)el('play').click();},plays);
   }));
-  part('Главные исполнители',r.artists.slice(0,5).map((a,i)=>row(i,artistArt(a.name),a.name,'',a.time,r.artists[0].time)));
+  part('Главные исполнители',r.artists.slice(0,5).map((a,i)=>row(i,artistArt(a.name),a.name,'',a.time,a.time/r.artists[0].time)));
  };
  for(const p of periods){const b=node('button','',recapName(p));b.type='button';b.dataset.period=p;b.onclick=()=>{period=p;draw();};chips.append(b);}
  share.onclick=async()=>{share.disabled=true;try{showPicture(await recapPicture(period),period);}catch(e){console.debug('[VIBE recap]',e);toast('Картинка не получилась. Попробуй ещё раз.');}finally{share.disabled=false;}};
@@ -637,7 +634,7 @@ async function recapPicture(period){
   c.save();c.beginPath();c.roundRect(72,366,340,340,44);c.clip();c.fillStyle='#ffffff1c';c.fillRect(72,366,340,340);
   if(img){const side=Math.min(img.naturalWidth,img.naturalHeight);c.drawImage(img,(img.naturalWidth-side)/2,(img.naturalHeight-side)/2,side,side,72,366,340,340);}else{c.fillStyle='#ffffff90';font(150,600);c.textAlign='center';c.fillText('♫',242,590);c.textAlign='left';}
   c.restore();if(url)URL.revokeObjectURL(url);
-  c.fillStyle='#ffffffa0';font(32,600);c.fillText('Главная песня',456,470);c.fillStyle='#fff';font(54,800);line(top.title||'Без названия',456,542,W-456-72);c.fillStyle='#ffffffc0';font(38,500);line(top.artist||'Telegram',456,600,W-456-72);
+  c.fillStyle='#ffffffa0';font(32,600);c.fillText(r.songs[0].plays?'Главная песня':'Дольше всего звучала',456,470);c.fillStyle='#fff';font(54,800);line(top.title||'Без названия',456,542,W-456-72);c.fillStyle='#ffffffc0';font(38,500);line(top.artist||'Telegram',456,600,W-456-72);
  }
  if(r.artists.length){
   c.fillStyle='#ffffffa0';font(32,600);c.fillText('Главные исполнители',72,796);
@@ -663,10 +660,10 @@ function storyYear(){
 }
 // Twelve months of all phones together.
 function yearMonths(year){
- const out=Array.from({length:12},()=>({songs:{},plays:{},hours:Array(168).fill(0),days:Array(31).fill(0)}));
+ const out=Array.from({length:12},()=>({songs:{},whole:{},hours:Array(168).fill(0),days:Array(31).fill(0)}));
  for(const [month,m] of [...Object.entries(months),...Object.values(farMonths).map(m=>[m.month,m])]){
   if(!month.startsWith(year+'-'))continue;const to=out[Number(month.slice(5))-1];
-  for(const k of ['songs','plays'])for(const [id,v] of Object.entries(m[k]||{}))to[k][id]=(to[k][id]||0)+v;
+  for(const k of ['songs','whole'])for(const [id,v] of Object.entries(m[k]||{}))to[k][id]=(to[k][id]||0)+v;
   for(const k in clockSizes)(m[k]||[]).forEach((v,i)=>{to[k][i]+=v;});
  }
  return out;
@@ -674,11 +671,11 @@ function yearMonths(year){
 function yearStory(year,list,before=new Set()){
  const songs={},plays={},hours=Array(168).fill(0),artists=new Map(),start=list.findIndex(m=>Object.keys(m.songs).length);let time=0;
  list.forEach((m,n)=>{
-  for(const [id,v] of Object.entries(m.songs)){songs[id]=(songs[id]||0)+v;time+=v;}for(const [id,v] of Object.entries(m.plays))plays[id]=(plays[id]||0)+v;m.hours.forEach((v,i)=>{hours[i]+=v;});
+  for(const [id,v] of Object.entries(m.songs)){songs[id]=(songs[id]||0)+v;time+=v;}for(const [id,v] of Object.entries(m.whole))plays[id]=(plays[id]||0)+v;m.hours.forEach((v,i)=>{hours[i]+=v;});
   for(const t of tracks){const v=m.songs[t.id];if(v)for(const name of artistNames(t)){const k=artistKey(name),a=artists.get(k)||{name,key:k,time:0,from:n};a.time+=v;artists.set(k,a);}}
  });
- const most=(a,b)=>b.time-a.time,top=box=>tracks.filter(t=>box[t.id]>=10).map(t=>({t,time:box[t.id]})).sort(most),ranked=top(songs).map(x=>({...x,plays:plays[x.t.id]||0})),stars=[...artists.values()].sort(most);
- const path=list.map((m,n)=>({n,best:top(m.songs)[0]})).filter(x=>x.best);
+ const most=(a,b)=>b.time-a.time,top=(box,whole)=>tracks.filter(t=>box[t.id]>=10).map(t=>({t,time:box[t.id],plays:whole[t.id]||0})).sort(mainFirst),ranked=top(songs,plays),stars=[...artists.values()].sort(most);
+ const path=list.map((m,n)=>({n,best:top(m.songs,m.whole)[0]})).filter(x=>x.best);
  const fresh=stars.find(a=>a.from>start&&!before.has(a.key)&&a.time>=600);
  let day=null,run=0,streak=0;
  list.forEach((m,n)=>{for(let d=0;d<new Date(year,n+1,0).getDate();d++){const v=m.days[d];run=v>=60?run+1:0;streak=Math.max(streak,run);if(v>(day?.time||0))day={n,d:d+1,time:v};}});
@@ -687,7 +684,7 @@ function yearStory(year,list,before=new Set()){
 // A joking title by habits: the one that stands out most.
 function storyWho(hours,ranked,stars,time){
  const all=hours.reduce((a,b)=>a+b,0),part=f=>all>=1800?hours.reduce((a,v,i)=>a+(f(i%24,Math.floor(i/24))?v:0),0)/all:0,pc=v=>Math.round(v*100)+'%';
- const night=part(h=>h<5),morning=part(h=>h>4&&h<10),friday=part((h,d)=>d===4),rest=part((h,d)=>d>4),one=time?ranked[0].time/time:0,many=stars.filter(a=>a.time>=60).length;
+ const night=part(h=>h<5),morning=part(h=>h>4&&h<10),friday=part((h,d)=>d===4),rest=part((h,d)=>d>4),one=time?Math.max(...ranked.map(x=>x.time))/time:0,many=stars.filter(a=>a.time>=60).length;
  const best=[[night/.2,'🦉','Ночная сова',pc(night)+' музыки звучало после полуночи'],[morning/.3,'🐦','Ранняя пташка',pc(morning)+' музыки звучало до десяти утра'],[friday/.22,'🪩','Пятничный диджей','Громче всего было по пятницам'],[rest/.4,'🛋️','Душа выходных',pc(rest)+' музыки звучало в субботу и воскресенье'],[one/.12,'💘','Однолюб','Одна песня заняла '+pc(one)+' всего времени'],[many/40,'🧭','Исследователь',plural(many,'исполнитель','исполнителя','исполнителей')+' за один год']].sort((a,b)=>b[0]-a[0])[0];
  return best[0]>=1?best.slice(1):['🎧','Меломан',songsWord(ranked.length)+', и каждая на своём месте'];
 }
@@ -1491,7 +1488,7 @@ async function syncStats(){
 function cleanMonth(x){
  const good=v=>Number.isFinite(v)&&v>0,box=from=>{const to={};for(const [id,v] of Object.entries(from||{}))if(good(v))setOwn(to,id,v);return to;};
  const row=k=>Array.isArray(x?.[k])&&x[k].length===clockSizes[k]?x[k].map(v=>good(v)?v:0):[];
- return {songs:box(x?.songs),plays:box(x?.plays),hours:row('hours'),days:row('days')};
+ return {songs:box(x?.songs),whole:box(x?.whole),hours:row('hours'),days:row('days')};
 }
 async function syncMonths(keys){
  const found=keys.map(k=>/^(vibe_month_([a-z0-9]+)_(\d{4}-\d\d))_meta$/.exec(k)).filter(Boolean),metas=found.length?await cloudCall('getItems',found.map(f=>f[0])):{};
@@ -1502,12 +1499,12 @@ async function syncMonths(keys){
    slots[month]=meta;if(meta.rev&&meta.rev===months[month]?.synced)continue;
    const got=await readCloud(name,cleanMonth);if(!got?.data)continue;
    monthsRecord.pull();
-   const m=months[month]??={songs:{}};m.plays??={};for(const k of ['songs','plays'])for(const [id,v] of Object.entries(got.data[k]))if(v>(m[k][id]||0))m[k][id]=v;
+   const m=months[month]??={songs:{}};m.whole??={};for(const k of ['songs','whole'])for(const [id,v] of Object.entries(got.data[k]))if(v>(m[k][id]||0))m[k][id]=v;
    for(const k in clockSizes)if(got.data[k].length)m[k]=got.data[k].map((v,i)=>Math.max(v,m[k]?.[i]||0));
    m.fresh=true;changed=true;keepMonths();continue;
   }
   const id=phone+'/'+month,old=farMonths[id];
-  if(old?.days&&old.rev===meta.rev){next[id]=old;continue;}
+  if(old?.whole&&old.rev===meta.rev){next[id]=old;continue;}
   const got=await readCloud(name,cleanMonth).catch(()=>null);
   if(got?.data){next[id]={rev:got.rev,month,...got.data};changed=true;}else if(old)next[id]=old;
  }
@@ -1515,7 +1512,7 @@ async function syncMonths(keys){
  for(const [month,m] of Object.entries(months)){
   if(!m.fresh)continue;
   m.fresh=false;const rev=Math.max(Date.now(),(slots[month]?.rev||0)+1),songs={};for(const [id,time] of Object.entries(m.songs))if(time>=1)setOwn(songs,id,Math.round(time));
-  try{await writeCloud({songs,plays:m.plays||{},hours:(m.hours||[]).map(Math.round),days:(m.days||[]).map(Math.round)},rev,slots[month]?.slot,'vibe_month_'+heard.phone+'_'+month,4000);m.synced=rev;}catch(e){m.fresh=true;throw e;}finally{keepMonths();}
+  try{await writeCloud({songs,whole:m.whole||{},hours:(m.hours||[]).map(Math.round),days:(m.days||[]).map(Math.round)},rev,slots[month]?.slot,'vibe_month_'+heard.phone+'_'+month,4000);m.synced=rev;}catch(e){m.fresh=true;throw e;}finally{keepMonths();}
  }
 }
 function scheduleStats(){if(cloud&&!statsTimer&&!statsBusy)statsTimer=setTimeout(syncStats,Math.max(5000,statsAt+statsEvery-Date.now()));}
@@ -2971,7 +2968,7 @@ body[data-playlist="true"] .list-heading{display:none}
 .recap-card{display:flex;align-items:center;gap:13px;width:100%;margin-top:22px;padding:14px 16px;border:1px solid #ffffff1a;border-radius:22px;background:linear-gradient(110deg,#ff4fd838,#7a3dff40 52%,#23c4ff30),#141417;color:inherit;text-align:left;transition:transform .16s ease}.recap-card[hidden]{display:none}.recap-card:active{transform:scale(.98)}
 .recap-spark{flex:none;display:grid;place-items:center;width:44px;height:44px;border-radius:14px;background:#ffffff1c}.recap-spark svg{width:24px;height:24px}.recap-card small{display:block;margin-top:3px;font-size:13px;color:#b9bac6}.recap-card .top-text strong{font-size:17px;font-weight:700}.recap-card .pl-mark{color:#fff}
 .recap-chips{flex:none;display:flex;gap:8px;margin:0 -16px;padding:0 16px;overflow-x:auto;scrollbar-width:none}.recap-chips::-webkit-scrollbar{display:none}.recap-chips button{flex:none;min-height:40px;padding:0 16px;border:0;border-radius:20px;background:#26282f;color:#c5cad4;font-size:15px}.recap-chips button.on{background:#1687ff;color:#fff;font-weight:600}
-.recap-hero{display:grid;gap:4px;padding:20px;border-radius:22px;background:linear-gradient(125deg,#ff4fd870,#7a3dff80 50%,#23c4ff60),#141417}.recap-hero strong{font-size:38px;line-height:1.1;font-weight:800;letter-spacing:-1px}.recap-hero small{font-size:15px;color:#ffffffd0}
+.recap-none{margin:0;padding:18px 4px;color:#a0a0a9;font-size:15px;line-height:1.4}.recap-hero{display:grid;gap:4px;padding:20px;border-radius:22px;background:linear-gradient(125deg,#ff4fd870,#7a3dff80 50%,#23c4ff60),#141417}.recap-hero strong{font-size:38px;line-height:1.1;font-weight:800;letter-spacing:-1px}.recap-hero small{font-size:15px;color:#ffffffd0}
 .recap h3{margin:16px 2px 4px;font-size:18px}.recap .top-row small{min-width:66px}.recap .top-row .pl-art:not(.round){border-radius:12px}.recap-by{display:block;margin-top:2px;font-size:13px;color:#a0a0a9;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .recap-picture{display:block;min-height:0;max-width:100%;max-height:62vh;margin:0 auto;border-radius:20px;-webkit-touch-callout:default}.recap-hint{margin:0;text-align:center;font-size:14px;color:#a0a0a9}
 .shelf[hidden]{display:none}.shelf h2{margin:22px 2px 11px;font-size:21px;font-weight:750;letter-spacing:-.6px}
