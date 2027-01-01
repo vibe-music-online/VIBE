@@ -1693,13 +1693,15 @@ const finderKey='vibe-finder:'+String(tg?.initDataUnsafe?.user?.id||'local'),vib
 const finderName=v=>/^(?:https?:\/\/)?(?:(?:t|telegram)\.me\/|@)?([a-z]\w{2,31})\/?$/i.exec(String(v||'').trim())?.[1]||'';
 let finder='';try{finder=finderName(localStorage.getItem(finderKey));}catch(e){}
 function findInTelegram(words){
+ if(!words){el('searchLibrary').focus();return;}
+ el('searchLibrary').blur();
  if(!finder){askFinder(words);return;}
  // Not t.me/<bot>?text=…: from a mini app the iPhone opens that chat with an empty field. This link keeps the text.
  const link='https://t.me/msg?to='+encodeURIComponent(vibeBot)+'&text='+encodeURIComponent('@'+finder+' '+words);
  if(tg?.openTelegramLink)tg.openTelegramLink(link);else window.open(link,'_blank');
 }
 function askFinder(words){
- const {box,close}=openPanel('Поиск в Telegram'),form=node('form','pl-form'),name=node('input','sheet-find'),error=node('p','pl-error'),save=node('button','sheet-done',words?'Найти «'+(words.length>22?words.slice(0,21).trim()+'…':words)+'»':'Сохранить и открыть чат');
+ const {box,close}=openPanel('Поиск в Telegram'),form=node('form','pl-form'),name=node('input','sheet-find'),error=node('p','pl-error'),save=node('button','sheet-done',words?'Найти «'+(words.length>22?words.slice(0,21).trim()+'…':words)+'»':'Сохранить');
  name.type='text';name.placeholder='@имя_бота';name.value=finder?'@'+finder:'';name.maxLength=140;name.autocapitalize='none';name.autocomplete='off';name.spellcheck=false;name.setAttribute('autocorrect','off');name.setAttribute('aria-label','Имя бота');name.enterKeyHint='done';error.setAttribute('role','alert');save.type='submit';
  name.oninput=()=>{error.textContent='';};
  form.onsubmit=e=>{
@@ -1709,7 +1711,7 @@ function askFinder(words){
   if(!bot){error.textContent=typed?'Такого имени у бота быть не может. Оно пишется латинскими буквами, например @имя_бота.':'Впиши имя бота, через которого ищешь музыку.';return;}
   if(both)words=both[2].replace(/\s+/g,' ');
   finder=bot;try{localStorage.setItem(finderKey,bot);}catch(e){}
-  close();render();findInTelegram(words);
+  close();render();if(words)findInTelegram(words);
  };
  form.append(node('p','finder-note','Через какого бота ищешь музыку? Впиши только его имя, песню писать не нужно. VIBE запомнит бота на этом телефоне.'),name,error,node('p','finder-note','Потом откроется чат со списком песен: нажми на нужную, и она появится в VIBE.'),save);box.append(form);
 }
@@ -1762,7 +1764,7 @@ el('searchLibrary').addEventListener('input',e=>{query=e.target.value;render();}
 // iOS keeps the keyboard open after a tap outside the field: hide it on a tap, on scrolling and on the Search key.
 {
  const field=el('searchLibrary');let startY=null;
- const outside=e=>document.activeElement===field&&!e.target.closest?.('#searchLibrary,[data-go="search"]');
+ const outside=e=>document.activeElement===field&&!e.target.closest?.('#searchLibrary,.finder-go');
  document.addEventListener('touchstart',e=>{startY=outside(e)?e.touches[0].clientY:null;},{passive:true});
  document.addEventListener('touchmove',e=>{if(startY!==null&&Math.abs(e.touches[0].clientY-startY)>10){startY=null;field.blur();}},{passive:true});
  // The short delay lets the tapped button get its click before the page moves back down.
@@ -2440,7 +2442,7 @@ new MutationObserver(place).observe(nav,{subtree:true,attributes:true,attributeF
 
 const heart='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1.1-1.1a5.5 5.5 0 0 0-7.8 7.8L12 21l8.8-8.6a5.5 5.5 0 0 0 0-7.8z"/></svg>',more='<svg viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>';
 let mode='home';function sync(){const active=tabs.querySelector('.chip.active');if(active)mode=active.dataset.view.startsWith('pl:')?'playlists':active.dataset.view;nav.querySelectorAll('button').forEach(b=>b.classList.toggle('active',b.dataset.go===mode));heading.textContent=search.value.trim()?'Результаты':mode==='all'&&document.body.dataset.view==='all'&&document.body.dataset.finding?'Поиск':mode==='all'?'Коллекция':mode==='playlists'?(active?.textContent||'Плейлисты'):'';welcome.classList.toggle('show',document.body.dataset.view==='all'&&document.body.dataset.empty==='true'&&!document.body.dataset.finding&&!search.value.trim());for(const row of list.querySelectorAll('.row')){const h=row.querySelector('.heart'),m=row.querySelector('.more');if(h){h.innerHTML=heart;h.setAttribute('aria-pressed',String(h.classList.contains('liked')));}if(m)m.innerHTML=more;if(!row.querySelector('.duration')){const d=document.createElement('span');d.className='duration';row.querySelector('.track')?.after(d);}}}
-nav.onclick=e=>{const b=e.target.closest('button');if(!b)return;const go=b.dataset.go;if(go==='search'){if(document.body.dataset.view!=='all'||!document.body.dataset.finding){document.body.dataset.still=document.body.dataset.finding='1';tabs.querySelector('[data-view="all"]').click();delete document.body.dataset.still;}search.focus();return;}const target=tabs.querySelector('[data-view="'+go+'"]');target?.click();window.scrollTo({top:0,behavior:'smooth'});};
+nav.onclick=e=>{const b=e.target.closest('button');if(!b)return;const go=b.dataset.go;if(go==='search'){if(document.body.dataset.view!=='all'||!document.body.dataset.finding){document.body.dataset.still=document.body.dataset.finding='1';tabs.querySelector('[data-view="all"]').click();delete document.body.dataset.still;}return;}const target=tabs.querySelector('[data-view="'+go+'"]');target?.click();window.scrollTo({top:0,behavior:'smooth'});};
 tabs.addEventListener('click',()=>requestAnimationFrame(sync));search.addEventListener('input',()=>requestAnimationFrame(sync));new MutationObserver(sync).observe(list,{childList:true});sync();})();
 </script><style>
 /* VIBE 1.0 Midnight — full player */
@@ -2464,7 +2466,7 @@ const play='<svg viewBox="0 0 24 24" fill="currentColor"><path d="M7 4v16l13-8z"
 const quick=document.createElement('div');quick.className='quick';quick.innerHTML='<button class="qheart" data-q="fullHeart">'+heart+'</button><button class="qprev" data-q="prev" aria-label="Предыдущий">'+prev+'</button><button class="qplay" data-q="play" aria-label="Воспроизвести">'+play+'</button><button class="qnext" data-q="next" aria-label="Следующий">'+next+'</button>';footer.append(quick);
 quick.onclick=e=>{const b=e.target.closest('button');if(b){e.stopPropagation();$(b.dataset.q).click();}};
 function sync(){const shown=tabs.querySelector('.chip.active')?.dataset.view||'home',q=search.value.trim(),section=shown==='all'?'favorites':shown;document.body.dataset.section=section;quick.querySelector('.qplay').innerHTML=audio.paused?play:pause;quick.querySelectorAll('button').forEach(b=>b.disabled=$('play').disabled);const like=quick.querySelector('.qheart'),full=$('fullHeart');like.disabled=full.disabled;like.classList.toggle('liked',full.classList.contains('liked'));like.setAttribute('aria-label',full.getAttribute('aria-label'));nav.querySelectorAll('button').forEach(b=>{const go=b.dataset.go;const seek=!!q||document.body.dataset.view==='all'&&!!document.body.dataset.finding;b.classList.toggle('active',go==='search'?seek:go===shown&&!seek);});}
-nav.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.go==='search'){window.scrollTo({top:0,behavior:'smooth'});setTimeout(()=>search.focus(),250);}});tabs.addEventListener('click',()=>requestAnimationFrame(sync));search.addEventListener('input',()=>requestAnimationFrame(sync));new MutationObserver(sync).observe(tabs,{childList:true});new MutationObserver(sync).observe($('fullHeart'),{attributes:true,attributeFilter:['class','disabled']});new MutationObserver(sync).observe($('miniArt'),{childList:true,subtree:true,attributes:true,attributeFilter:['src']});new MutationObserver(sync).observe($('current'),{childList:true});new MutationObserver(sync).observe($('artist'),{childList:true});for(const ev of ['play','pause','loadedmetadata','emptied'])audio.addEventListener(ev,sync);$('fullHeart').addEventListener('click',()=>requestAnimationFrame(sync));sync();})();
+nav.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.go==='search'){window.scrollTo({top:0,behavior:'smooth'});}});tabs.addEventListener('click',()=>requestAnimationFrame(sync));search.addEventListener('input',()=>requestAnimationFrame(sync));new MutationObserver(sync).observe(tabs,{childList:true});new MutationObserver(sync).observe($('fullHeart'),{attributes:true,attributeFilter:['class','disabled']});new MutationObserver(sync).observe($('miniArt'),{childList:true,subtree:true,attributes:true,attributeFilter:['src']});new MutationObserver(sync).observe($('current'),{childList:true});new MutationObserver(sync).observe($('artist'),{childList:true});for(const ev of ['play','pause','loadedmetadata','emptied'])audio.addEventListener(ev,sync);$('fullHeart').addEventListener('click',()=>requestAnimationFrame(sync));sync();})();
 </script><style>
 /* VIBE 1.2 — compact library and stable artwork */
 
