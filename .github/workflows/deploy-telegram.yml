@@ -32,6 +32,8 @@ jobs:
           echo 'binding = "DB"' >> telegram-wrangler.toml
           echo 'database_name = "vibe-music-db"' >> telegram-wrangler.toml
           echo 'database_id = "fb5ecc90-57b5-4416-8ea1-3b0b5a0e38bf"' >> telegram-wrangler.toml
+          echo '[ai]' >> telegram-wrangler.toml
+          echo 'binding = "AI"' >> telegram-wrangler.toml
           npx wrangler deploy --config telegram-wrangler.toml
           npx wrangler secret bulk /tmp/vibe-telegram-secrets.json --config telegram-wrangler.toml
           sleep 5

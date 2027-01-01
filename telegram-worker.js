@@ -207,6 +207,8 @@ async function setup(db){
  await db.exec('CREATE TABLE IF NOT EXISTS support (chat TEXT NOT NULL, id INTEGER NOT NULL, person TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY(chat,id));');
  await db.exec('CREATE TABLE IF NOT EXISTS talks (id TEXT PRIMARY KEY, until INTEGER NOT NULL, album TEXT);');
  // Messages of every chat, so that /clean touches only the chat it was sent from.
+ // What the speech model heard in a song: [[word,start,end],…]. NULL while it listens.
+ await db.exec('CREATE TABLE IF NOT EXISTS hearings (owner TEXT NOT NULL, id TEXT NOT NULL, at INTEGER NOT NULL, words TEXT, PRIMARY KEY(owner,id));');
  await db.exec('CREATE TABLE IF NOT EXISTS chat_log (owner TEXT NOT NULL, id INTEGER NOT NULL, at INTEGER NOT NULL, PRIMARY KEY(owner,id));');
  schemaReady=true;
 }
@@ -248,6 +250,15 @@ function bestTiming(timed,seconds){
  }).filter(g=>g.away<=SAME_LENGTH+1);
  return fit.sort((a,b)=>a.away-b.away||b.near-a.near)[0]?.lines||null;
 }
+// The free daily allowance of Workers AI is about 50 songs for everybody together.
+const HEAR_DAY=40,HEAR_GUEST=10;
+async function listen(env,fileId,language){
+ const file=await tg(env.BOT_TOKEN,'getFile',{file_id:fileId}),path=file.file_path;if(!path||path.split('/').includes('..'))throw Error('file');
+ const r=await fetch('https://api.telegram.org/file/bot'+env.BOT_TOKEN+'/'+path);if(!r.ok)throw Error('file');
+ // Without the previous text the model does not fall into endless repeats; the language is known from the lyrics.
+ const out=await env.AI.run('@cf/openai/whisper-large-v3-turbo',{audio:new Uint8Array(await r.arrayBuffer()).toBase64(),condition_on_previous_text:false,...(language?{language}:{})});
+ return (out?.segments||[]).flatMap(x=>x.words||[]).slice(0,3000).map(w=>[String(w.word||'').trim().slice(0,40),Math.round(w.start*100)/100,Math.round(w.end*100)/100]).filter(w=>w[0]&&w[1]>=0&&w[2]>=w[1]);
+}
 async function findLyrics(title,artist,seconds){
  const name=noBrackets(title).slice(0,150),who=firstArtist(artist).slice(0,100),ask=params=>{
   const url=new URL('https://lrclib.net/api/search');for(const [k,v] of Object.entries(params))url.searchParams.set(k,v);
@@ -258,7 +269,7 @@ async function findLyrics(title,artist,seconds){
  const songs=answers.flatMap(x=>x||[]).filter(x=>x&&titleKeys(x.trackName).some(k=>titles.includes(k))&&artistKeys(x.artistName,true).some(k=>artists.includes(k))).sort((a,b)=>far(a)-far(b));
  const timed=songs.filter(x=>x.syncedLyrics);
  if(seconds){const lines=bestTiming(timed,seconds);if(lines)return {kind:'timed',lines};}
- for(const x of songs){const text=String(x.plainLyrics||timedLines(x.syncedLyrics).map(l=>l[1]).join('\n')).slice(0,20000).trim();if(text)return {kind:'plain',text,...(timed.length?{otherLength:true}:{})};}
+ for(const x of songs){const text=String(x.plainLyrics||timedLines(x.syncedLyrics).map(l=>l[1]).join('\n')).slice(0,20000).trim();if(text)return {kind:'plain',text,...(timed.length?{otherLength:true,guide:timedLines(timed[0].syncedLyrics)}:{})};}
  if(songs.some(x=>x.instrumental))return {kind:'instrumental'};
  return answers.includes(null)?null:{kind:'none'};
 }
@@ -574,6 +585,22 @@ export default {async fetch(req,env,ctx){
   const seconds=Number(body.seconds),found=await findLyrics(track.title,track.artist,seconds>0&&seconds<36000?seconds:0);
   return found?json(found):json({error:'Lyrics unavailable'},502);
  }
+ // The speech model listens to a song once, the player puts the lines in their places by these words.
+ if(u.pathname==='/hear'&&req.method==='POST'){
+  const id=await identity(req.headers.get('X-Telegram-Init-Data')||'',env.BOT_TOKEN);if(!await allowed(env,id))return json({error:'Forbidden'},403);
+  const body=await req.json();if(typeof body.id!=='string'||!/^\d+$/.test(body.id))return json({error:'Invalid ID'},400);
+  const track=await env.DB.prepare('SELECT t.file_id,h.at,h.words FROM tracks t LEFT JOIN hearings h ON h.owner=t.owner AND h.id=t.id WHERE t.owner=? AND t.id=?').bind(id,body.id).first();
+  if(!track)return json({error:'Not found'},404);
+  if(track.words)return new Response('{"words":'+track.words+'}',{headers:{'Content-Type':'application/json','Cache-Control':'no-store','Access-Control-Allow-Origin':'*'}});
+  if(track.at&&track.at>now()-180)return json({wait:true},202);
+  if(!env.AI)return json({error:'No model'},503);
+  const used=await env.DB.prepare('SELECT COUNT(*) AS n,COALESCE(SUM(owner=?),0) AS own FROM hearings WHERE at>?').bind(id,now()-86400).first();
+  if(used.n>=HEAR_DAY||id!==env.OWNER_ID&&used.own>=HEAR_GUEST)return json({error:'Enough for today'},429);
+  await env.DB.prepare('INSERT INTO hearings (owner,id,at,words) VALUES (?,?,?,NULL) ON CONFLICT(owner,id) DO UPDATE SET at=excluded.at').bind(id,body.id,now()).run();
+  const work=(async()=>{const words=await listen(env,track.file_id,['ru','uk'].includes(body.language)?body.language:null);await env.DB.prepare('UPDATE hearings SET words=? WHERE owner=? AND id=?').bind(JSON.stringify(words),id,body.id).run();return words;})();
+  ctx?.waitUntil(work.catch(()=>{}));
+  return json({words:await work});
+ }
  if(u.pathname==='/stream-ticket'&&req.method==='POST'){
   const owner=await identity(req.headers.get('X-Telegram-Init-Data')||'',env.BOT_TOKEN);if(!await allowed(env,owner))return json({error:'Forbidden'},403);
   const b=await req.json();if(typeof b.id!=='string'||!/^\d+$/.test(b.id))return json({error:'Invalid ID'},400);
@@ -647,7 +674,7 @@ export default {async fetch(req,env,ctx){
   return json({changed,done,left:list.length>done});
  }
  const body=await req.json();if(typeof body.id!=='string'||!/^\d+$/.test(body.id))return json({error:'Invalid ID'},400);
- if(u.pathname==='/delete'){trackFiles.delete(id+':'+body.id);const result=await env.DB.prepare('DELETE FROM tracks WHERE owner=? AND id=?').bind(id,body.id).run();return json({deleted:result.meta.changes>0});}
+ if(u.pathname==='/delete'){trackFiles.delete(id+':'+body.id);const result=await env.DB.prepare('DELETE FROM tracks WHERE owner=? AND id=?').bind(id,body.id).run();await env.DB.prepare('DELETE FROM hearings WHERE owner=? AND id=?').bind(id,body.id).run().catch(()=>{});return json({deleted:result.meta.changes>0});}
  const track=await env.DB.prepare('SELECT file_id,cover_id FROM tracks WHERE owner=? AND id=?').bind(id,body.id).first();
  if(!track||(u.pathname==='/art'&&!track.cover_id))return json({error:'Not found'},404);
  const file=await tg(env.BOT_TOKEN,'getFile',{file_id:u.pathname==='/art'?track.cover_id:track.file_id});

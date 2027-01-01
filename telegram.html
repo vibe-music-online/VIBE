@@ -1669,8 +1669,8 @@ sleepButton.onclick=()=>{
 };
 showSleep();
 // Lyrics take the place of the cover in the big player. They are looked for only when asked, then kept on the phone.
-try{for(const v of [1,2])caches.delete('vibe-lyrics-v'+v+'-'+String(tg?.initDataUnsafe?.user?.id||'local')).catch(()=>{});}catch(e){} // chosen by older rules
-const lyricsStore='vibe-lyrics-v3-'+String(tg?.initDataUnsafe?.user?.id||'local'),lyricsButton=node('button','lyrics-open'),lyricsBox=node('div','lyrics-box');
+try{for(const v of [1,2,3])caches.delete('vibe-lyrics-v'+v+'-'+String(tg?.initDataUnsafe?.user?.id||'local')).catch(()=>{});}catch(e){} // chosen by older rules
+const lyricsStore='vibe-lyrics-v4-'+String(tg?.initDataUnsafe?.user?.id||'local'),lyricsButton=node('button','lyrics-open'),lyricsBox=node('div','lyrics-box');
 lyricsButton.type='button';lyricsButton.id='lyricsOpen';lyricsButton.setAttribute('aria-pressed','false');
 lyricsButton.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h11M4 18h14"/></svg><span>Текст</span>';
 lyricsBox.id='lyricsBox';lyricsBox.hidden=true;el('closeFull').after(lyricsButton);el('fullArt').after(lyricsBox);
@@ -1714,16 +1714,101 @@ function followLyrics(w,atOnce){
  const b=w.lines[i],top=b?b.offsetTop-lyricsBox.clientHeight*.34+b.offsetHeight/2:0,calm=atOnce||matchMedia('(prefers-reduced-motion: reduce)').matches;
  lyricsBox.scrollTo({top:Math.max(0,top),behavior:calm?'instant':'smooth'});
 }
+// Words heard by the speech model are laid against the words of the text, in order.
+const plainWord=x=>String(x||'').normalize('NFKC').toLowerCase().replace(/ё/g,'е').replace(/[^\p{L}\p{N}]+/gu,'');
+function alike(a,b){ // 0..1
+ if(a===b)return 1;const n=a.length,m=b.length,big=Math.max(n,m);if(big<3||Math.abs(n-m)>big*.5)return 0;
+ let row=Array.from({length:m+1},(_,i)=>i);
+ for(let i=1;i<=n;i++){let d=row[0];row[0]=i;for(let j=1;j<=m;j++){const up=row[j];row[j]=Math.min(up+1,row[j-1]+1,d+(a[i-1]===b[j-1]?0:1));d=up;}}
+ const s=1-row[m]/big;return s>=.6?s:0;
+}
+function matchWords(text,heard){ // text: words, heard: [word,start,end] -> for each text word the index heard or -1
+ const n=text.length,m=heard.length,w=m+1,score=new Float32Array((n+1)*w),from=new Uint8Array((n+1)*w),memo=new Map();
+ const sim=(a,b)=>{const k=a+' '+b;let v=memo.get(k);if(v===undefined)memo.set(k,v=alike(a,b));return v;};
+ for(let i=1;i<=n;i++)for(let j=1;j<=m;j++){
+  const up=score[(i-1)*w+j],left=score[i*w+j-1],s=sim(text[i-1],heard[j-1][0]);let best=up,f=1;if(left>best){best=left;f=2;}
+  // Neighbour words in a row are worth more than the same words scattered over the song.
+  if(s){const run=from[(i-1)*w+j-1]===3?.35:0,d=score[(i-1)*w+j-1]+s*(text[i-1].length<3?.5:1)+run;if(d>=best){best=d;f=3;}}
+  score[i*w+j]=best;from[i*w+j]=f;
+ }
+ const out=new Array(n).fill(-1);let i=n,j=m;while(i&&j){const f=from[i*w+j];if(f===3){out[--i]=--j;}else if(f===1)i--;else j--;}
+ return out;
+}
+function hearLines(lines,heard){ // lines: texts -> [{at,share}]
+ const words=[],own=[];lines.forEach((t,k)=>{for(const x of String(t).split(/[\s—–-]+/)){const p=plainWord(x);if(p){words.push(p);own.push(k);}}});
+ const hit=matchWords(words,heard),res=lines.map(()=>({at:null,share:0,total:0,n:0}));
+ let pos=0;own.forEach((k,i)=>{const r=res[k];if(i===0||own[i-1]!==k)pos=0;else pos++;r.total++;
+  if(hit[i]>=0){r.n++;if(r.at===null){const [,s,e]=heard[hit[i]];r.at=Math.max(s,e-.6)-pos*.28;r.pos=pos;}}});
+ for(const r of res)r.share=r.total?r.n/r.total:0;return res;
+}
+const middleOf=a=>[...a].sort((x,y)=>x-y)[a.length>>1];
+// data: {kind,lines|text}; heard: [[word,start,end]]. Gives {lines,how} or null when the ear was not good enough.
+function fitLines(data,heard,length){
+ const timed=data.kind==='timed',guide=timed?null:data.guide?.filter(l=>l[1]),texts=timed?data.lines.filter(l=>l[1]).map(l=>l[1]):guide?guide.map(l=>l[1]):String(data.text||'').split('\n').map(x=>x.trim()).filter(x=>x&&!/^\[.*\]$/.test(x));
+ if(texts.length<3||!heard.length)return null;
+ const r=hearLines(texts,heard),sure=i=>r[i].share>=.5&&r[i].n>=Math.min(2,r[i].total),good=texts.map((_,i)=>i).filter(sure);
+ if(timed){
+  const at=data.lines.filter(l=>l[1]).map(l=>l[0]),d=good.map(i=>r[i].at-at[i]),shift=d.length?middleOf(d):0,near=d.filter(x=>Math.abs(x-shift)<.8).length;
+  if(good.length<6||good.length<texts.length*.25)return null; // heard too little to judge
+  if(near>=good.length*.6)return {how:'shift',shift,lines:Math.abs(shift)<.15?data.lines:data.lines.map(([t,x])=>[Math.max(0,Math.round((t+shift)*100)/100),x])};
+ }
+ if(good.length<Math.max(4,texts.length*.6))return null;
+ // The longest chain of lines that go one after another with a believable distance; the rest were matched by mistake.
+ const need=i=>Math.min(.5,r[i].total*.09),best=new Map();let top=null;
+ for(let b=0;b<good.length;b++){let v=[r[good[b]].share,-1];for(let a=0;a<b;a++){const i=good[a],j=good[b];let least=0;for(let k=i;k<j;k++)least+=need(k);const gap=r[j].at-r[i].at;if(gap<least)continue;
+   // A hole between two neighbour lines costs a little, so that a line is not thrown to another chorus.
+   const s=best.get(a)[0]+r[j].share-Math.min(.6,Math.max(0,gap-(j-i)*9)*.02);if(s>v[0])v=[s,a];}best.set(b,v);if(top===null||v[0]>best.get(top)[0])top=b;}
+ const chain=[];for(let b=top;b>=0&&b!==null;b=best.get(b)[1])chain.unshift(good[b]);
+ if(chain.length<Math.max(4,texts.length*.55))return null;
+ const at=new Array(texts.length).fill(null);for(const i of chain)at[i]=Math.max(0,r[i].at);
+ const pace=middleOf(chain.slice(1).map((i,k)=>(at[i]-at[chain[k]])/Math.max(1,r.slice(chain[k],i).reduce((n,x)=>n+x.total,0))));
+ // Lines that were not heard: the distances between them are taken from a timing of another version, if there is one.
+ if(guide){const was=[...at];for(let i=0;i<texts.length;i++)if(was[i]===null){
+  let a=i,b=i;while(a>=0&&was[a]===null)a--;while(b<texts.length&&was[b]===null)b++;
+  const k=a<0?b:b>=texts.length?a:guide[i][0]-guide[a][0]<=guide[b][0]-guide[i][0]?a:b,t=was[k]+guide[i][0]-guide[k][0];
+  if(t>(i?at[i-1]??0:-1)&&t<(was[b]??length))at[i]=t;
+ }}
+ for(let i=0;i<texts.length;i++)if(at[i]===null){
+  let j=i;while(j<texts.length&&at[j]===null)j++;
+  const sum=(a,b)=>r.slice(a,b).reduce((n,x)=>n+x.total,0);
+  if(i===0){for(let k=j-1;k>=0;k--)at[k]=Math.max(0,at[k+1]-r[k].total*pace);}
+  else{const all=sum(i-1,j),room=j<texts.length?at[j]-at[i-1]:Infinity,step=Math.min(pace*1.15,room/all);for(let k=i;k<j;k++)at[k]=Math.min(length,at[k-1]+r[k-1].total*step);}
+  i=j;
+ }
+ const lines=[];texts.forEach((x,i)=>{const t=Math.round(at[i]*100)/100;lines.push([t,x]);
+  const end=at[i]+Math.max(1.5,r[i].total*pace*1.3),next=at[i+1]??length;if(next-end>=6)lines.push([Math.round(end*100)/100,'']);});
+ if(lines[0][0]>=6)lines.unshift([0,'']);
+ return {how:'ear',share:chain.length/texts.length,lines};
+}
+// The server listens to the song once, and the lines are put where they are sung in this very recording.
+// It takes up to a minute and goes on when another song is opened; the result is kept with the lyrics.
+const earBusy=new Map();
+function hearLyrics(w){
+ const d=w.data,id=String(w.track.id);if(d.ear||!d.length||d.kind!=='timed'&&d.kind!=='plain'||earBusy.get(id)>Date.now())return;
+ earBusy.set(id,Date.now()+10*60000);const text=d.text||d.lines.map(l=>l[1]).join(' '),language=/[іїєґ]/i.test(text)?'uk':/[а-яё]/i.test(text)?'ru':'';
+ if(d.kind==='plain')lyricsEar('Слушаю песню, чтобы подсветить строки…');
+ (async()=>{
+  let heard=null;
+  for(let i=0;i<12&&!heard;i++){const r=await request('/hear',{id,language},AbortSignal.timeout?.(150000)),x=await r.json();if(x.words)heard=x.words;else await new Promise(ok=>setTimeout(ok,8000));}
+  if(!heard)return;
+  const words=heard.map(x=>[plainWord(x[0]),x[1],x[2]]).filter(x=>x[0]),fit=fitLines(d,words,d.length);
+  const done={...d,ear:fit?fit.how:'no'};if(fit){done.kind='timed';done.lines=fit.lines;delete done.otherLength;delete done.guide;}
+  nativeLog('lyrics by ear '+id+': '+done.ear+' '+(fit?.shift??fit?.share??'')+' words '+words.length);
+  await keepLyrics(w.track,done);const now=lyric;if(now?.key!==w.key||now.data!==d)return;
+  now.data=done;if(fit&&(fit.how==='ear'||Math.abs(fit.shift)>=.15)){if(d.kind==='plain')now.raised=false;drawLyrics(now);}
+ })().catch(e=>nativeLog('lyrics by ear '+id+': '+e.message)).finally(()=>{if(lyric?.key===w.key)lyricsEar('');});
+}
+function lyricsEar(text){const old=lyricsBox.querySelector('.lyrics-ear');if(!text){old?.remove();return;}if(!old)lyricsBox.querySelector('.lyrics-plain')?.prepend(node('small','lyrics-ear',text));}
 async function loadLyrics(w){
  const mine=()=>lyric===w,stop=new AbortController();let timer;w.busy=true;w.asked=Date.now();
  try{
   let d=w.data?null:await readLyrics(w.track);if(!mine())return;
-  if(d){w.data=d;drawLyrics(w);if(!wrongLength(d))return;}
+  if(d){w.data=d;drawLyrics(w);if(!wrongLength(d)){hearLyrics(w);return;}}
   // Right after switching the length is not known yet, and without it the lines could not follow the music.
   for(let i=0;i<40&&!songLength();i++){await new Promise(r=>setTimeout(r,100));if(!mine())return;}
   const length=songLength();timer=setTimeout(()=>stop.abort(),25000);
   const fresh=await(await request('/lyrics',{id:String(w.track.id),seconds:length},stop.signal)).json();
-  d={...fresh,length,at:Date.now()};keepLyrics(w.track,d);if(!mine())return;w.data=d;drawLyrics(w);
+  d={...fresh,length,at:Date.now()};await keepLyrics(w.track,d);if(!mine())return;w.data=d;drawLyrics(w);hearLyrics(w);
  }catch(e){const text=explainError(e,'Попробуй ещё раз.');if(mine()&&!w.data)lyricsSay('Текст не загрузился',text,true);}
  finally{clearTimeout(timer);w.busy=false;}
 }
@@ -2259,6 +2344,7 @@ html body #full.full.open.with-lyrics:not(.lyrics-turn) #fullArt{display:none!im
 .lyrics-timed button.on{opacity:1}
 .lyrics-plain{padding:22px 0 60px}.lyrics-plain p{margin:0;color:#f4f4f7;font-size:19px;font-weight:600;line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere}
 html body #full #lyricsBox p{width:auto;max-width:none;padding:0}
+#lyricsBox .lyrics-ear{margin:0 0 16px}
 #lyricsBox small{display:block;margin-top:22px;color:#ffffff80;font-size:13px;line-height:1.4}
 .lyrics-none{display:flex;min-height:100%;flex-direction:column;align-items:center;justify-content:center;gap:8px;padding:30px 10px;text-align:center}
 .lyrics-none strong{font-size:21px}.lyrics-none p{margin:0;color:#ffffffa6;font-size:15px;line-height:1.4}
