@@ -275,6 +275,8 @@ async function findLyrics(title,artist,seconds){
 }
 const now=()=>Math.floor(Date.now()/1000);
 const PLAYER='https://vibe-music-online.github.io/VIBE/telegram.html?v=seek29';
+// The button under a saved song: the player opens with this very song.
+const listenButton=id=>({inline_keyboard:[[{text:'▶️ Слушать',web_app:{url:PLAYER+'&song='+encodeURIComponent(id)}}]]});
 const openButton={inline_keyboard:[[{text:'🎵 Открыть VIBE',web_app:{url:PLAYER}}]]};
 const guestButtons={inline_keyboard:[...openButton.inline_keyboard,[{text:'💬 Поддержка',callback_data:'help'}]]};
 const INVITE_DAYS=7;
@@ -527,7 +529,7 @@ export default {async fetch(req,env,ctx){
   await env.DB.prepare('INSERT INTO tracks(owner,id,file_id,title,artist,cover_id,old_name) VALUES(?,?,?,?,?,?,?) ON CONFLICT(owner,id) DO UPDATE SET file_id=excluded.file_id,title=excluded.title,artist=excluded.artist,cover_id=COALESCE(excluded.cover_id,tracks.cover_id),old_name=excluded.old_name').bind(owner,id,a.file_id,name.title,name.artist,a.thumbnail?.file_id||null,was(name)).run();
   const better=await checkedName(...raw);
   if(better&&(better.title!==name.title||better.artist!==name.artist)){await env.DB.prepare('UPDATE tracks SET title=?,artist=?,old_name=? WHERE owner=? AND id=? AND title=? AND artist=?').bind(better.title,better.artist,was(better),owner,id,name.title,name.artist).run();name=better;}
-  await say(env,m.chat.id,(a.thumbnail?.file_id?'✓ Сохранено в VIBE с обложкой':'✓ Сохранено в VIBE. Telegram не передал миниатюру. Можно ответить на это аудиосообщение фотографией обложки.')+(name.title!==raw[0].trim()||name.artist!==raw[1].trim()?'\n✏️ Поправил название: '+[name.artist,name.title].filter(Boolean).join(' – '):''));
+  await say(env,m.chat.id,(a.thumbnail?.file_id?'✓ Сохранено в VIBE с обложкой':'✓ Сохранено в VIBE. Telegram не передал миниатюру. Можно ответить на это аудиосообщение фотографией обложки.')+(name.title!==raw[0].trim()||name.artist!==raw[1].trim()?'\n✏️ Поправил название: '+[name.artist,name.title].filter(Boolean).join(' – '):''),{reply_markup:listenButton(id)});
  }
  return json({ok:true});
  }

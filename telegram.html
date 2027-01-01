@@ -1571,10 +1571,23 @@ function explainError(e,retry){
 // The last list is kept on the phone: it is shown at once and refreshed in the background.
 const tracksKey='vibe-tracks-v1:'+String(tg?.initDataUnsafe?.user?.id||'local');
 function keepTracks(){try{localStorage.setItem(tracksKey,JSON.stringify(tracks));}catch(e){}}
+// «Слушать» under a song in the chat opens the player with ?song=<id>. The address is cleaned, so that a reload does not start the song again.
+let askedSong=null;
+try{const u=new URL(location.href);askedSong=u.searchParams.get('song');if(askedSong){u.searchParams.delete('song');window.history.replaceState(null,'',u.href);}}catch(e){}
+function playAsked(){
+ if(!askedSong)return false;
+ if(selected){askedSong=null;return false;}
+ const t=tracks.find(x=>String(x.id)===askedSong);if(!t)return false;
+ askedSong=null;const go=()=>{playFrom('all',t);openBig();};
+ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',go,{once:true});else go();
+ return true;
+}
 function showTracks(){
  render();
  status.textContent=tracks.length?'':'Медиатека пуста. Отправь песню боту.';
- if(!selected&&lastId){const t=tracks.find(x=>String(x.id)===lastId);if(t)select(t,false,false);}
+ if(playAsked())return;
+ // The asked song may be missing from the list kept on the phone: wait for the answer of the server.
+ if(!selected&&lastId&&!askedSong){const t=tracks.find(x=>String(x.id)===lastId);if(t)select(t,false,false);}
 }
 function restoreTracks(){
  if(!init)return;
@@ -1618,7 +1631,8 @@ async function load(attempt=0){
   const first=tracks.find(t=>String(t.id)===lastId)||tracks[0];
   for(const t of new Set([first,...tracks.slice(0,3)]))if(t)getStreamTicket(t.id).catch(()=>{});
   if(changed){showTracks();if(selected)retryArt(selected);}else status.textContent='';
-  if(before.size&&added)toast('Добавлено песен: '+added);
+  const gone=askedSong&&!selected;if(askedSong){askedSong=null;if(gone)showTracks();}
+  if(gone)toast('Этой песни уже нет в VIBE');else if(before.size&&added)toast('Добавлено песен: '+added);
   setTimeout(saveLibrary,3000);setTimeout(tidyNames,4000);
  }catch(e){
   if(seq!==librarySeq)return;libraryFailed=true;
