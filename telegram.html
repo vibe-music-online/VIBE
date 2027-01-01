@@ -2016,6 +2016,26 @@ async function recoverStream(){
   if(ticket===serial){playerStatus.textContent='';buttons();}
  }catch(e){if(ticket!==serial||e.name==='AbortError')return;playbackFailed=e.name!=='NotAllowedError';playerStatus.textContent=/^HTTP/.test(e.message)?explainError(e,'Нажми ▶, чтобы попробовать снова.'):'Связь прервалась. Нажми ▶, чтобы загрузить песню снова.';buttons();}
 }
+// Every seek in a stream waits for the network again. So the first one fetches the whole song ahead of the neighbours,
+// and as soon as a seek hangs while the song is here, it goes on from the file at the same place: later seeks are instant.
+// On the lock screen the source is not changed, seeking there is fragile.
+let seekLoad=0;
+audio.addEventListener('seeking',async()=>{
+ const ticket=serial,t=selected,streaming=()=>ticket===serial&&streamTrack===serial&&!streamStarting;
+ if(!t||!streaming())return;
+ if(seekLoad!==ticket&&!cachedAudio(t.id)){seekLoad=ticket;if(!audioPending.has(String(t.id)))stopPrefetch();}
+ try{
+  const blob=await getAudio(t.id,controller.signal,false,true);
+  if(!streaming()||audio.paused||document.hidden||!audio.seeking&&audio.readyState>2)return;
+  // `resume` keeps the seek lines at the place until the file sounds from there.
+  const at=audio.currentTime,all=audio.duration;if(!(all>0)||!Number.isFinite(all))return;
+  nativeLog('seek goes on from the whole file at '+at.toFixed(1));
+  resume={id:String(t.id),at,all};streamTrack=0;
+  if(objectUrl)URL.revokeObjectURL(objectUrl);objectUrl=URL.createObjectURL(blob);audio.src=objectUrl;audio.load();
+  await audio.play();
+ }catch(e){if(ticket!==serial||e.name==='AbortError')return;nativeLog('whole file for a seek: '+e.message);if(!streamTrack){playbackFailed=e.name!=='NotAllowedError';playerStatus.textContent=explainError(e,'Нажми ▶, чтобы попробовать снова.');}}
+ if(ticket===serial)buttons();
+});
 // Embedded artwork without the whole file: MP3 keeps it in the ID3 block at the start.
 async function streamArt(t,signal,ticket){
  try{
