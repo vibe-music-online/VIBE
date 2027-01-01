@@ -431,8 +431,6 @@ export default {async fetch(req,env,ctx){
   return json({ok:true});
  }
  if(/^\/start(\s|$)/.test(m.text||'')){await say(env,m.chat.id,'VIBE Music: перешли мне аудиофайл из Telegram или открой библиотеку.',{reply_markup:isOwner?openButton:guestButtons});return json({ok:true});}
- // Temporary: the owner checks whether the SoundCloud player survives the lock screen.
- if(isOwner&&m.text==='/sctest'){await say(env,m.chat.id,'🧪 Проба SoundCloud. Сначала включи звук и нажми кнопку.',{reply_markup:{inline_keyboard:[[{text:'🧪 Открыть пробу',web_app:{url:'https://vibe-music-online.github.io/VIBE/soundcloud-test.html'}}]]}});return json({ok:true});}
  if(m.text==='/support'){
   if(isOwner)await say(env,m.chat.id,'💬 Сюда приходят сообщения в поддержку от твоих гостей. Чтобы ответить, смахни сообщение влево и напиши ответ.');
   else await askQuestion(env,owner);
