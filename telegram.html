@@ -951,18 +951,21 @@ function slideSeek(line,skip,allowed){
  addEventListener('pointermove',e=>{
   if(!mine(e))return;const g=slide,all=audio.songAll();if(selected?.id!==g.id||!known()){stop();return;}
   if(!g.on){
-   const dx=Math.abs(e.clientX-g.x),dy=Math.abs(e.clientY-g.y);if(dy>10&&dy>dx){slide=null;return;}if(dx<7)return;
+   const dx=Math.abs(e.clientX-g.x),dy=Math.abs(e.clientY-g.y);if(dy>10&&dy>dx){slide=null;return;}if(dx<7||dx<=dy)return;
    g.on=true;g.x=e.clientX;g.from=audio.songAt();try{line.setPointerCapture(g.pointer);tg?.HapticFeedback?.selectionChanged();}catch(e){}
   }
   g.to=Math.max(0,Math.min(all,g.from+(e.clientX-g.x)/line.offsetWidth*all));
   fillLines(g.to/all);showSlide(time(g.to)+' / '+time(all));
  });
- addEventListener('pointerup',e=>{
+ // The finger never goes quite straight. Once it slides, the page must not scroll: on the iPhone that took the finger away and the seek was lost.
+ line.addEventListener('touchmove',e=>{if(slide?.line===line&&slide.on&&e.cancelable)e.preventDefault();},{passive:false});
+ const finish=e=>{
   if(!mine(e))return;const g=slide;
   if(g.on){slidAt=Date.now();if(selected?.id===g.id&&known())try{audio.songGo(Math.min(g.to,Math.max(0,audio.songAll()-.5)));}catch(e){}}
   stop();
- });
- addEventListener('pointercancel',e=>{if(mine(e))stop();});
+ };
+ // If the phone takes the finger away all the same, the place shown last is kept.
+ addEventListener('pointerup',finish);addEventListener('pointercancel',finish);
  // The end of a slide is not a tap.
  line.addEventListener('click',e=>{if(Date.now()-slidAt<400){slidAt=0;e.preventDefault();e.stopPropagation();}},true);
 }
