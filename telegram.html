@@ -1712,6 +1712,8 @@ async function loadLyrics(w){
  try{
   let d=w.data?null:await readLyrics(w.track);if(!mine())return;
   if(d){w.data=d;drawLyrics(w);if(!wrongLength(d))return;}
+  // Right after switching the length is not known yet, and without it the lines could not follow the music.
+  for(let i=0;i<40&&!songLength();i++){await new Promise(r=>setTimeout(r,100));if(!mine())return;}
   const length=songLength();timer=setTimeout(()=>stop.abort(),25000);
   const fresh=await(await request('/lyrics',{id:String(w.track.id),seconds:length},stop.signal)).json();
   d={...fresh,length,at:Date.now()};keepLyrics(w.track,d);if(!mine())return;w.data=d;drawLyrics(w);
@@ -1722,7 +1724,7 @@ function lyricsTick(){
  if(lyricsBox.hidden||document.hidden)return;
  if(!selected){if(lyric||!lyricsBox.firstChild){lyric=null;lyricsSay('Сначала включи песню');}return;}
  if(lyric?.key!==wordsKey(selected)){lyric={key:wordsKey(selected),track:selected,data:null,lines:null,now:-2,touched:0};lyricsSay('Ищем текст…');loadLyrics(lyric);return;}
- if(lyric.data&&!lyric.busy&&Date.now()-lyric.asked>5000&&wrongLength(lyric.data))loadLyrics(lyric);
+ if(lyric.data&&!lyric.busy&&Date.now()-lyric.asked>6000&&wrongLength(lyric.data))loadLyrics(lyric);
  if(lyric.lines)followLyrics(lyric);
 }
 function showLyrics(on){
