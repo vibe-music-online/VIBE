@@ -1669,8 +1669,8 @@ sleepButton.onclick=()=>{
 };
 showSleep();
 // Lyrics take the place of the cover in the big player. They are looked for only when asked, then kept on the phone.
-try{caches.delete('vibe-lyrics-v1-'+String(tg?.initDataUnsafe?.user?.id||'local')).catch(()=>{});}catch(e){} // chosen before bestTiming()
-const lyricsStore='vibe-lyrics-v2-'+String(tg?.initDataUnsafe?.user?.id||'local'),lyricsButton=node('button','lyrics-open'),lyricsBox=node('div','lyrics-box');
+try{for(const v of [1,2])caches.delete('vibe-lyrics-v'+v+'-'+String(tg?.initDataUnsafe?.user?.id||'local')).catch(()=>{});}catch(e){} // chosen by older rules
+const lyricsStore='vibe-lyrics-v3-'+String(tg?.initDataUnsafe?.user?.id||'local'),lyricsButton=node('button','lyrics-open'),lyricsBox=node('div','lyrics-box');
 lyricsButton.type='button';lyricsButton.id='lyricsOpen';lyricsButton.setAttribute('aria-pressed','false');
 lyricsButton.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h11M4 18h14"/></svg><span>Текст</span>';
 lyricsBox.id='lyricsBox';lyricsBox.hidden=true;el('closeFull').after(lyricsButton);el('fullArt').after(lyricsBox);

@@ -229,23 +229,24 @@ function timedLines(lrc){
 }
 // Lines follow the music only when the found version is as long as the song: a remix or a live version would run away from them.
 const SAME_LENGTH=3;
-// People attach the same timing to recordings of other lengths, and then the lines hurry or lag by seconds. So equal
-// timings are put together, and the length that a timing really belongs to is the middle one of all its records.
+// People attach the same timing to recordings of other lengths, and then the lines hurry or lag, or run over an intro
+// without a voice. So equal timings are put together, and the oldest record of them (the ids grow) tells the length
+// that the timing was made for. When none was made for this length, the text is shown without following the music.
 function bestTiming(timed,seconds){
  const groups=[],middle=a=>[...a].sort((x,y)=>x-y)[a.length>>1];
- for(const x of timed.slice(0,60)){
+ for(const x of new Map(timed.map(x=>[x.id,x])).values()){
   const length=Number(x.duration)||0,lines=timedLines(x.syncedLyrics),sung=lines.filter(l=>l[1]);if(!length||sung.length<3)continue;
   // The first time of every line that is sung: two timings are equal when these differ by less than 0.7 s as a rule.
   const first=new Map();for(const [at,text] of sung){const k=songKey(text);if(k&&!first.has(k))first.set(k,at);}
   let late=0;const same=groups.find(g=>{const d=[...first].filter(([k])=>g.first.has(k)).map(([k,at])=>at-g.first.get(k));if(d.length<Math.min(5,first.size)||middle(d.map(Math.abs))>=.7)return false;late=middle(d);return true;});
-  if(same)same.all.push({length,lines,late});else groups.push({first,all:[{length,lines,late:0}]});
+  if(same)same.all.push({id:x.id,length,lines,late});else groups.push({first,all:[{id:x.id,length,lines,late:0}]});
  }
- const near=groups.filter(g=>g.all.some(x=>Math.abs(x.length-seconds)<=SAME_LENGTH)).map(g=>{
+ const fit=groups.map(g=>{
   // Inside a group the most usual timing is taken, neither the earliest nor the latest.
   const usual=middle(g.all.map(x=>x.late)),off=x=>Math.abs(x.late-usual);
-  return {away:Math.abs(middle(g.all.map(x=>x.length))-seconds),n:g.all.length,lines:g.all.reduce((a,b)=>off(b)<off(a)?b:a).lines};
- });
- return near.sort((a,b)=>a.away-b.away||b.n-a.n)[0]?.lines||null;
+  return {away:Math.round(Math.abs(g.all.reduce((a,b)=>b.id<a.id?b:a).length-seconds)),near:g.all.filter(x=>Math.abs(x.length-seconds)<=SAME_LENGTH).length,lines:g.all.reduce((a,b)=>off(b)<off(a)?b:a).lines};
+ }).filter(g=>g.away<=SAME_LENGTH+1);
+ return fit.sort((a,b)=>a.away-b.away||b.near-a.near)[0]?.lines||null;
 }
 async function findLyrics(title,artist,seconds){
  const name=noBrackets(title).slice(0,150),who=firstArtist(artist).slice(0,100),ask=params=>{
