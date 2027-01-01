@@ -2252,6 +2252,8 @@ html:has(body.paging),html:has(body.tabbing),body.paging,body.tabbing{overflow-x
 .heart-fx .flake{width:14px;height:14px;color:#fff}.heart-fx .f1{width:11px;height:11px;color:#9fe0ff}.heart-fx .f2{color:#cfe6ff}
 /* Winter: a hat for the cat, a cold background with northern lights at the top. The gradients stand still, so they cost nothing. */
 .cat-hat{display:none}.winter .cat-hat{display:inline}.brand-mark svg{overflow:visible}
+/* On a short page the background still reaches the bottom of the screen: otherwise it ends with a hard edge. */
+html{height:100%}body{min-height:100%}
 html.winter{background:#060a10}html.winter body{background:radial-gradient(ellipse 58% 75px at 16% 112px,#2ff0b84d,transparent) 0 0/100% 460px no-repeat,radial-gradient(ellipse 52% 62px at 66% 74px,#38c8ff47,transparent) 0 0/100% 460px no-repeat,radial-gradient(ellipse 46% 95px at 104% 150px,#8a6bff4d,transparent) 0 0/100% 460px no-repeat,linear-gradient(#0b2038,#091624 45%,#060a10) 0 0/100% 900px no-repeat #060a10}
 .ny-sky{position:fixed;left:0;top:0;width:100vw;height:100vh;z-index:2;pointer-events:none;mix-blend-mode:screen}
 .ny-hello{position:absolute;left:0;right:0;z-index:2;text-align:center;font-size:30px;font-weight:800;letter-spacing:-.6px;color:#fff;text-shadow:0 0 18px #ffb75acc;pointer-events:none;animation:ny-hello 14s ease both}@keyframes ny-hello{0%{opacity:0;transform:scale(.8)}6%,90%{opacity:1;transform:none}100%{opacity:0}}
