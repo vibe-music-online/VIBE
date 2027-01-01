@@ -971,14 +971,20 @@ let waveMode=null,waveSong=null;
 function clearGhosts(){for(const n of document.querySelectorAll('.mw-ghost'))n.remove();}
 function moveWave(title,mode,change){
  const h=el('mwTitle'),song=mode===null?null:selected?.id,live=waveSong!==null&&view==='home'&&!document.body.classList.contains('vibe-full-active')&&!matchMedia('(prefers-reduced-motion: reduce)').matches;
- const newTitle=h.textContent!==title,newMode=waveMode!==mode,newSong=waveSong!==(song??''),pills=[...el('mwMore').children],was=pills.map(b=>b.hidden?null:b.offsetLeft);
+ const line=el('mwNow'),hid=line.classList.contains('quiet'),newTitle=h.textContent!==title,newMode=waveMode!==mode,newSong=waveSong!==(song??''),pills=[...el('mwMore').children],was=pills.map(b=>b.hidden?null:b.offsetLeft);
  if(live&&newTitle){
   clearGhosts();const old=h.cloneNode(true);old.removeAttribute('id');old.className='mw-ghost';old.setAttribute('aria-hidden','true');old.style.top=h.offsetTop+'px';h.after(old);
   const gone=motion(old,[{opacity:1,transform:'none'},{opacity:0,transform:'translateY(-34px) scale(.9)'}],260);old.style.opacity='0';if(gone)gone.onfinish=gone.oncancel=()=>old.remove();else old.remove();
  }
  if(newTitle)h.textContent=title;change();waveMode=mode;waveSong=song??'';if(!live)return;
  if(newTitle)motion(h,[{opacity:0,transform:'translateY(38px) scale(.9)'},{opacity:1,transform:'none'}],420,60);
- if(newSong)motion(el('mwSong'),[{opacity:0,transform:'translateY(10px)'},{opacity:1,transform:'none'}],320,60);
+ // The first song: its line flies out from under the play button, and the buttons below make room for it.
+ const out=hid&&!line.classList.contains('quiet');
+ if(out){
+  motion(line,[{opacity:0,transform:'translateY(-84px) scale(.35)'},{opacity:1,offset:.45},{opacity:1,transform:'none'}],760,60);
+  motion(el('mwMore'),[{transform:'translateY(-72px)'},{transform:'none'}],520);
+ }
+ if(newSong)motion(el('mwSong'),[{opacity:0,transform:'translateY(10px)'},{opacity:1,transform:'none'}],out?480:320,out?150:60);
  if(!newMode)return;
  const at='translate(-50%,-50%)';motion(blob,[{transform:at},{transform:at+' scale(1.2)',offset:.35},{transform:at}],800);
  motion(el('mwPlay'),[{transform:'none'},{transform:'scale(1.1)',offset:.35},{transform:'none'}],480);
@@ -988,11 +994,11 @@ function drawWave(){
  const own=inWave(),on=own&&!audio.paused,other=own&&queueView!=='wave',liked=own&&isLiked(selected.id),b=el('mwPlay'),like=el('mwLike');
  if(runLine(on))paceBlob();
  // A song that is still loading has no position yet: it is about to play, not paused.
- moveWave(!other?'Моя волна':on||!audio.songAt()&&!playbackFailed?'Играет':'На паузе',own?queueView:null,()=>{el('mwWave').hidden=!other;el('mwLiked').hidden=own&&queueView==='favorites'||!tracks.some(t=>isLiked(t.id));});
+ moveWave(!other?'Моя волна':on||!audio.songAt()&&!playbackFailed?'Играет':'На паузе',own?queueView:null,()=>{el('mwNow').classList.toggle('quiet',!own&&!!tracks.length);el('mwWave').hidden=!other;el('mwLiked').hidden=own&&queueView==='favorites'||!tracks.some(t=>isLiked(t.id));});
  document.body.classList.toggle('no-song',!selected);
  b.innerHTML=on?pauseIcon:playIcon;b.setAttribute('aria-label',on?'Пауза':other?'Продолжить':'Включить мою волну');b.disabled=!tracks.length;
  el('mwPrev').disabled=el('mwNext').disabled=!own;
- if(!slide?.on)el('mwSong').textContent=own?(selected.artist?selected.artist+' — ':'')+(selected.title||'Без названия'):tracks.length?'В волне '+songsWord(tracks.length):'Перешли песню боту, и волна оживёт';
+ if(!slide?.on)el('mwSong').textContent=own?(selected.artist?selected.artist+' — ':'')+(selected.title||'Без названия'):tracks.length?'':'Перешли песню боту, и волна оживёт';
  like.hidden=!own;waveFill();like.innerHTML=liked?heartFull:heartLine;like.classList.toggle('liked',liked);like.setAttribute('aria-label',liked?'Убрать из любимых':'Добавить в любимые');
 }
 function fillLines(at){el('mwNow').style.setProperty('--at',String(inWave()?at:0));document.querySelector('.player').style.setProperty('--at',String(at));}
@@ -2807,10 +2813,12 @@ body[data-view="home"] .mywave{display:flex}body[data-view="home"] .library-tool
 @media(prefers-reduced-motion:reduce){.mw-blob i{animation:none!important}body,.mw-blob{transition:none}}
 .mw-snow{position:absolute;left:0;pointer-events:none}.winter .mywave h1{touch-action:pan-y;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}.winter .mywave h1::before{content:'';position:absolute;inset:-30px -14px -10px}
 .mywave h1{position:relative;margin:0 0 30px;font-size:clamp(44px,15.6vw,78px);line-height:1;font-weight:900;letter-spacing:-.055em;white-space:nowrap;color:#fff;text-shadow:0 2px 26px #0005}
-.mw-controls{position:relative;display:flex;align-items:center;gap:22px;margin-bottom:26px}
+.mw-controls{position:relative;z-index:1;display:flex;align-items:center;gap:22px;margin-bottom:26px}
 .mw-controls button{display:grid;place-items:center;width:52px;height:52px;padding:0;border:0;border-radius:50%;background:#0b0c16b8;color:#fff;position:relative;transition:transform .16s ease}.mw-controls button:active{transform:scale(.93)}.mw-controls button:disabled svg{opacity:.35}.mw-controls svg{width:22px;height:22px}
 .mw-controls .mw-play{width:96px;height:96px;background:#fff;color:#0b0c10;box-shadow:0 10px 40px #0006}.mw-play svg{width:40px;height:40px}
 .mw-now{touch-action:pan-y;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;position:relative;display:flex;align-items:center;width:100%;max-width:430px;min-height:58px;border-radius:30px;background:#ffffff1c;overflow:hidden}
+/* Before the first song the line is hidden but keeps its place, so nothing jumps when it appears. */
+.mw-now.quiet{visibility:hidden}.mw-now.quiet+.mw-more{transform:translateY(-72px)}
 .mw-fill{position:absolute;inset:0;background:#ffffff1f;transform-origin:0 50%;transform:scaleX(var(--at,0))}.mw-now.seeking .mw-fill{background:#ffffff4d}.mw-now.seeking .mw-song{font-size:18px;font-variant-numeric:tabular-nums}
 .mw-song{position:relative;flex:1;min-width:0;min-height:58px;padding:9px 6px 9px 22px;display:flex;align-items:center;justify-content:center;color:#fff;font-size:15px;line-height:1.25}.mw-song b{min-width:0;font-weight:700;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere}
 .mw-more{position:relative;display:flex;justify-content:center;gap:10px;margin-top:14px}.mw-more:not(:has(>:not([hidden]))){display:none}
