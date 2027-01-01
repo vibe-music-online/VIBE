@@ -242,7 +242,7 @@ function travel(art,from){
 }
 // Sections of the bottom bar move past each other: the old one is a still copy (see keepUnder), the new one is the page itself.
 var tabMove;
-const sectionAt=v=>v==='home'||v.startsWith('ar:')?0:v==='all'||v==='favorites'?1:2;
+const sectionAt=v=>v.startsWith('ar:')?sectionAt(artistFrom.view):v==='home'||v.startsWith('mx:')?0:v==='all'||v==='favorites'?1:2;
 function showView(v){
  const was=view,changed=v!==was;let old=null,spin=[];endTabs();
  // The page goes back to the left when an inner page returns to its own section.
@@ -391,7 +391,7 @@ function playSection(mix){
 // The white button of a section: it starts the songs, and while they play it is a pause.
 const sectionOn=()=>queueView===view&&!audio.paused;
 function listen(){if(queueView===view&&selected&&(sectionOn()||audio.songAt()>0&&viewTracks(view).some(t=>t.id===selected.id)))el('play').click();else playSection(false);}
-function paintListen(){const on=sectionOn();for(const b of list.querySelectorAll('.main'))if(b.dataset.on!==String(on)){b.dataset.on=String(on);const icon=on?pauseIcon:playIcon;if(b.closest('.liked-acts')){b.querySelector('span').innerHTML=icon;b.querySelector('small').textContent=on?'Пауза':'Слушать';}else b.innerHTML=icon+(on?'Пауза':'Слушать');}}
+function paintListen(){paintMixes();const on=sectionOn();for(const b of list.querySelectorAll('.main'))if(b.dataset.on!==String(on)){b.dataset.on=String(on);const icon=on?pauseIcon:playIcon;if(b.closest('.liked-acts')){b.querySelector('span').innerHTML=icon;b.querySelector('small').textContent=on?'Пауза':'Слушать';}else b.innerHTML=icon+(on?'Пауза':'Слушать');}}
 // The part above the songs: the list of playlists, or the title and buttons of the open section.
 function drawSection(){
  const q=query.trim().toLocaleLowerCase(),names=Object.keys(saved.playlists);
@@ -407,9 +407,10 @@ function drawSection(){
  const bar=node('nav','section-actions'),songs=viewTracks(view),name=view.slice(3);
  const put=(label,icon,fn)=>{const b=node('button',icon?'round':'main',icon?'':label);b.type='button';if(icon){b.innerHTML=icon;b.setAttribute('aria-label',label);}b.onclick=fn;bar.append(b);return b;};
  put('Слушать',null,listen).disabled=!songs.length;put('Перемешать',plIcons.mix,()=>playSection(true)).disabled=!songs.length;
- if(view.startsWith('ar:')){
-  const hero=node('section','pl-hero'),back=node('button','pl-back');back.type='button';back.innerHTML=plIcons.back;back.setAttribute('aria-label','На главную');back.onclick=closeArtist;
-  hero.append(back,artistArt(name),node('h2','',name),node('small','',songsWord(songs.length)+' · '+soundText(artistTime(name))),bar);list.append(hero);return;
+ if(/^(ar|mx):/.test(view)){
+  const hero=node('section','pl-hero'),back=node('button','pl-back'),mix=view.startsWith('mx:')&&mixes[name];back.type='button';back.innerHTML=plIcons.back;back.setAttribute('aria-label','Назад');back.onclick=()=>{if(!gliding)leavePage();};
+  if(mix)hero.append(back,mixArt(name,songs),node('h2','',mix.title),node('p','',mix.about),node('small','',songsWord(songs.length)),bar);
+  else hero.append(back,artistArt(name),node('h2','',name),node('small','',songsWord(songs.length)+' · '+soundText(artistTime(name))),bar);list.append(hero);return;
  }
  put('Добавить песни',plIcons.plus,()=>pickSongs(name));put('Изменить плейлист',plIcons.edit,()=>editPlaylist(name));
  const hero=node('section','pl-hero'),back=node('button','pl-back'),about=playlistInfo(name).about;back.type='button';back.innerHTML=plIcons.back;back.setAttribute('aria-label','Все плейлисты');back.onclick=closePlaylist;
@@ -489,11 +490,7 @@ audio.addEventListener('emptied',saveSound);
 addEventListener('pagehide',saveSound);document.addEventListener('visibilitychange',()=>{if(document.hidden)saveSound();});
 function soundText(seconds){const m=Math.floor(seconds/60),h=Math.floor(m/60);return h<1?m+' мин':h+' ч'+(m%60&&h<100?' '+m%60+' мин':'');}
 function artistTime(name){return viewTracks('ar:'+name,tracks).reduce((n,t)=>n+timeOf(t.id),0);}
-// Time under favourite artists: always minutes and hours, also at zero.
-function showSound(){
- for(const b of shelves.artists?.nodes.values()||[]){const a=b.artist,line=b.querySelector('small'),text=soundText(artistTime(a.name));if(line.textContent!==text)line.textContent=text;b.setAttribute('aria-label','Исполнитель '+a.name+', слушали '+text);}
- drawRecap();
-}
+function showSound(){drawRecap();}
 // Recap of a month ('2027-01') or a year ('2027'): a card on the main screen, a panel and a picture to share.
 const monthNames=['Январь','Февраль','Март','Апрель','Май','Июнь','Июль','Август','Сентябрь','Октябрь','Ноябрь','Декабрь'];
 function recapName(period){const [y,m]=period.split('-');return m?monthNames[m-1]+(y===monthNow().slice(0,4)?'':' '+y):y+' год';}
@@ -814,15 +811,45 @@ function noteSkip(){
  if(!selected||heardSerial!==serial||heardDone===serial||heardTime<1||audio.currentTime>30)return;
  const id=String(selected.id);heard.skips[id]=(heard.skips[id]||0)+1;heard.fresh=true;keepHeard();scheduleStats();
 }
-// Favourite artists are the ones played often: at least oftenPlays times in all. Likes only settle a tie.
-const oftenPlays=3;
-function topArtists(){
- const found=new Map(),liked=new Set(tracks.filter(t=>isLiked(t.id)).map(t=>String(t.id)));
- for(const t of tracks){
-  const plays=playsOf(t.id),likes=liked.has(String(t.id))?1:0;
-  for(const name of artistNames(t)){const k=artistKey(name),a=found.get(k)||{name,key:k,plays:0,likes:0};a.plays+=plays;a.likes+=likes;found.set(k,a);}
+// Mixes on the main screen. The forgotten and the most played ones are put together once a day, so a mix does not change while it plays.
+const mixes={
+ old:{title:'Забытое',about:'Давно не звучали'},
+ new:{title:'Новое',about:'Добавлены последними'},
+ top:{title:'Чаще всего',about:'Звучат больше других'}
+};
+const mixKey='vibe-mixes:'+String(tg?.initDataUnsafe?.user?.id||'local'),mixSize=25,mixLeast=4;
+let mixDay=null;try{mixDay=JSON.parse(localStorage.getItem(mixKey)||'null');}catch(e){}
+function mixSongs(id){
+ if(!tracks.length||!Object.hasOwn(mixes,id))return [];if(id==='new')return tracks.slice(0,mixSize);
+ // The history of another phone may come later: then the mixes are put together again.
+ const day=new Date().toDateString()+' '+Object.keys(others).length;
+ if(mixDay?.day!==day||!Array.isArray(mixDay.old)||!Array.isArray(mixDay.top)){
+  const ago=Date.now()-14*86400000,recent=new Set(recentIds()),fresh=new Set(tracks.slice(0,10).map(t=>t.id)),ids=a=>a.slice(0,mixSize).map(t=>String(t.id));
+  // Liked songs and the ones played before go first, the rest is by chance and changes every day.
+  const worth=new Map(tracks.map(t=>[t,(isLiked(t.id)?3:0)+Math.min(playsOf(t.id),5)*.6+Math.random()*2]));
+  mixDay={day,old:ids(tracks.filter(t=>!recent.has(String(t.id))&&!fresh.has(t.id)&&lastOf(t.id)<ago).sort((a,b)=>worth.get(b)-worth.get(a))),top:ids(tracks.filter(t=>playsOf(t.id)>1).sort((a,b)=>playsOf(b.id)-playsOf(a.id)||timeOf(b.id)-timeOf(a.id)))};
+  try{localStorage.setItem(mixKey,JSON.stringify(mixDay));}catch(e){}
  }
- return [...found.values()].filter(a=>a.plays>=oftenPlays).sort((a,b)=>b.plays-a.plays||b.likes-a.likes).slice(0,12);
+ const byId=new Map(tracks.map(t=>[String(t.id),t]));return mixDay[id].map(x=>byId.get(x)).filter(Boolean);
+}
+// Three covers lie like a fan on the colours of the mix.
+function mixArt(id,songs){
+ const art=node('span','mix-art mix-'+id);
+ for(const t of songs.slice(0,3)){const card=node('span','pl-art'),tile=node('span','pl-tile');tile.dataset.art=String(t.id);paintTile(tile,covers.get(t.id)||null,t.id);if(!covers.has(t.id))queueEmbedded(t);card.append(tile);art.append(card);}
+ return art;
+}
+const mixOn=id=>queueView==='mx:'+id&&!!selected&&!audio.paused;
+function playMix(id){
+ const v='mx:'+id,songs=viewTracks(v);if(!songs.length)return;
+ if(queueView===v&&selected&&songs.some(t=>t.id===selected.id))el('play').click();else playFrom(v,shuffle?songs[Math.floor(Math.random()*songs.length)]:songs[0]);
+}
+function mixTile({id,songs}){
+ const box=node('div','mix-tile'),open=node('button','mix-open'),play=node('button','mix-play'),{title,about}=mixes[id];open.type=play.type='button';box.mix=id;
+ open.append(mixArt(id,songs),node('strong','',title),node('small','',about));open.setAttribute('aria-label','Микс «'+title+'», '+songsWord(songs.length));
+ open.onclick=()=>{if(gliding)return;homeScroll=window.scrollY;goInside('mx:'+id);};play.onclick=()=>playMix(id);box.append(open,play);return box;
+}
+function paintMixes(){
+ for(const box of shelves.mixes?.nodes.values()||[]){const on=mixOn(box.mix),b=box.lastChild;if(b.dataset.on===String(on))continue;b.dataset.on=String(on);b.innerHTML=on?pauseIcon:playIcon;b.setAttribute('aria-label',(on?'Пауза, микс «':'Включить микс «')+mixes[box.mix].title+'»');}
 }
 // Photos of artists: memory, then the phone, then the server. An empty answer means there is no photo,
 // it is asked again in a week. Until then (and with no photo at all) the cover of a song is shown.
@@ -879,7 +906,7 @@ function drawHome(force){
  const home=el('home');home.hidden=view!=='home'||!tracks.length;if(home.hidden&&force!==true)return;
  const byId=new Map(tracks.map(t=>[String(t.id),t]));
  drawShelf('recent','Недавно слушали',recentIds().map(id=>byId.get(id)).filter(Boolean).map(t=>[JSON.stringify([t.id,t.title,t.artist,t.cover]),t]),songTile);
- drawShelf('artists','Любимые исполнители',topArtists().map(a=>[a.key,a]),a=>{const art=artistArt(a.name),b=shelfTile(art,a.name,' ','Исполнитель '+a.name);b.artist=a;b.onclick=()=>openArtist(a.name,art);return b;});
+ drawShelf('mixes','Миксы',Object.keys(mixes).map(id=>({id,songs:mixSongs(id)})).filter(m=>m.songs.length>=mixLeast).map(m=>[JSON.stringify([m.id,m.songs.length,m.songs.slice(0,3).map(t=>[t.id,t.cover])]),m]),mixTile);paintMixes();
  showSound();drawStory();placeLine();
 }
 const heartLine=lineIcon('M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1.1-1.1a5.5 5.5 0 0 0-7.8 7.8L12 21l8.8-8.6a5.5 5.5 0 0 0 0-7.8z'),heartFull=heartLine.replace('fill="none"','fill="currentColor"');
@@ -1041,7 +1068,7 @@ function showUnder(){
  const {copy,hold,side}=under,find=q=>copy.querySelector(q);
  find('.col-liked')?.replaceWith(likedShelf());
  for(const b of copy.querySelectorAll('.track[data-id]')){b.classList.toggle('active',b.dataset.id===String(selected?.id));b.closest('.row')?.querySelector('.heart')?.classList.toggle('liked',isLiked(b.dataset.id));}
- if(view.startsWith('ar:')){
+ if(view.startsWith('mx:')){
   drawHome(true);const home=el('home').cloneNode(true);el('home').hidden=true;home.hidden=false;find('#home').replaceWith(home);
   for(const id of ['mwTitle','mwPrev','mwPlay','mwNext','mwNow','mwMore'])find('#'+id).replaceWith(el(id).cloneNode(true));
  }
@@ -1063,7 +1090,7 @@ function leavePage(from=0){
  glide(from,innerWidth,from?200:300,()=>{
   const seen=under;under=null;restPage();
   if(view!==was){seen?.hold.remove();return;}
-  if(was==='favorites')closeLiked();else if(was.startsWith('pl:'))closePlaylist(true);else closeArtist(true);
+  if(was==='favorites')closeLiked();else if(was.startsWith('pl:'))closePlaylist(true);else if(was.startsWith('ar:'))closeArtist();else{view='home';render();window.scrollTo({top:homeScroll});}
   if(!seen)return;
   // The copy stays on top for a moment, while the pictures of the real page load.
   const off=()=>{seen.hold.remove();removeEventListener('touchstart',off);};
@@ -1081,7 +1108,7 @@ function closeLiked(){view='all';render();window.scrollTo({top:collectionScroll}
  let g=null;const notPage='.player,.bottom-nav,.sheet-back,#full,input,textarea';
  document.addEventListener('touchstart',e=>{
   if(g?.on)restPage();
-  g=!gliding&&e.touches.length===1&&!e.target.closest?.(notPage)&&!query.trim()&&(view==='favorites'||/^(pl|ar):/.test(view))?{x:e.touches[0].clientX,y:e.touches[0].clientY,d:0,on:false,t:e.timeStamp}:null;
+  g=!gliding&&e.touches.length===1&&!e.target.closest?.(notPage)&&!query.trim()&&(view==='favorites'||/^(pl|ar|mx):/.test(view))?{x:e.touches[0].clientX,y:e.touches[0].clientY,d:0,on:false,t:e.timeStamp}:null;
   // If the list is drawn again under the finger, the touch goes on at the removed element and never reaches the document.
   if(!g)return;const n=e.target,lost=f=>ev=>{if(!n.isConnected)f(ev);},stop=new AbortController(),o={passive:false,signal:stop.signal};
   n.addEventListener('touchmove',lost(move),o);
@@ -1117,7 +1144,7 @@ function drawLiked(songs){
  likedWatch.disconnect();likedWatch.observe(title);
 }
 // The menu of a song: a panel with its cover and name. Where the row has no heart, the panel offers it.
-const menuIcons={next:'M4 6h10M4 11h10M4 16h6M15 13.5v6l5-3z',drop:'M4 6h11M4 11h11M4 16h6M14.5 16.5h6',add:'M4 6h11M4 11h11M4 16h6M17 13v7M13.5 16.5h7',heart:'M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1.1-1.1a5.5 5.5 0 0 0-7.8 7.8L12 21.2l8.8-8.8a5.5 5.5 0 0 0 0-7.8z',info:'M12 3.5a8.5 8.5 0 1 0 0 17 8.5 8.5 0 0 0 0-17M12 11v5M12 7.8v.1',trash:'M5 7h14M10 7V4.5h4V7M7 7l.8 12.5h8.4L17 7M10.3 10.5v5.5M13.7 10.5v5.5'};
+const menuIcons={artist:'M12 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8M4.5 20c.6-4 3.6-6 7.5-6s6.9 2 7.5 6',next:'M4 6h10M4 11h10M4 16h6M15 13.5v6l5-3z',drop:'M4 6h11M4 11h11M4 16h6M14.5 16.5h6',add:'M4 6h11M4 11h11M4 16h6M17 13v7M13.5 16.5h7',heart:'M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1.1-1.1a5.5 5.5 0 0 0-7.8 7.8L12 21.2l8.8-8.8a5.5 5.5 0 0 0 0-7.8z',info:'M12 3.5a8.5 8.5 0 1 0 0 17 8.5 8.5 0 0 0 0-17M12 11v5M12 7.8v.1',trash:'M5 7h14M10 7V4.5h4V7M7 7l.8 12.5h8.4L17 7M10.3 10.5v5.5M13.7 10.5v5.5'};
 function songMenu(t,like=false){
  const {box,close}=openPanel(t.title||'Без названия'),head=box.querySelector('.sheet-head'),pic=node('span','pl-art'),tile=node('span','pl-tile'),names=node('span','pl-text'),queued=upNext.includes(t.id);
  tile.dataset.art=String(t.id);paintTile(tile,covers.get(t.id)||null,t.id);if(!covers.has(t.id))queueEmbedded(t);
@@ -1128,17 +1155,27 @@ function songMenu(t,like=false){
  const main=[[queued?'drop':'next',queued?'Убрать из очереди':'Играть следующей',()=>toggleNext(t)],['add','Добавить в плейлист',()=>addPlaylist(t)]];
  if(like)main.push(['heart',isLiked(t.id)?'Убрать из «Мне нравится»':'Добавить в «Мне нравится»',()=>toggleLike(t.id)]);
  if(view.startsWith('pl:')){const name=view.slice(3);main.push(['drop','Убрать из плейлиста',()=>{if(!saved.playlists[name])return;saved.playlists[name]=saved.playlists[name].filter(x=>String(x)!==String(t.id));persist();render();}]);}
+ for(const name of artistNames(t).slice(0,3))if(!view.startsWith('ar:')||artistKey(view.slice(3))!==artistKey(name))main.push(['artist','Все песни: '+name,later(()=>openArtist(name))]);
  main.push(['info','Информация',later(()=>trackInfo(t))]);
  group(main);group([['trash','Удалить из VIBE',later(()=>removeTrack(t)),'danger']]);
 }
 let homeScroll=0;
-function openArtist(name,art){
- const from=art.getBoundingClientRect();homeScroll=window.scrollY;
- keepUnder();view='ar:'+name;render();window.scrollTo({top:0});
- const hero=list.querySelector('.pl-hero'),cover=hero.querySelector('.pl-art');
- travel(cover,from);appear([...hero.children].filter(n=>n!==cover).concat([...list.querySelectorAll('.sort-bar,.row')]));
+// An inner page slides in from the right over the section it was opened from.
+function goInside(v){
+ const bar=list.querySelector('.liked-bar'),top=-page.getBoundingClientRect().top;
+ keepUnder();if(under&&bar)under.copy.querySelector('.liked-bar').style.cssText='top:'+top+'px;left:-15px;right:-15px';
+ view=v;render();window.scrollTo({top:0});showUnder();document.body.classList.add('page-in');glide(innerWidth,0,340,restPage);
 }
-function closeArtist(swiped){view='home';render();window.scrollTo({top:homeScroll});if(swiped!==true)appear([...el('home').children],0);}
+// The page of an artist opens from the menu of a song, so it goes back to where that song was, search included.
+let artistFrom={view:'home',query:'',scroll:0};
+function openArtist(name){
+ if(gliding)return;if(!view.startsWith('ar:'))artistFrom={view,query,scroll:window.scrollY};
+ query=el('searchLibrary').value='';goInside('ar:'+name);
+}
+function closeArtist(){
+ const from=artistFrom;view=from.view.startsWith('pl:')&&!Object.hasOwn(saved.playlists,from.view.slice(3))?'playlists':from.view;
+ query=el('searchLibrary').value=from.query;render();window.scrollTo({top:from.scroll});
+}
 // The section a song was started from: next, previous and shuffle stay inside it.
 const queueKey='vibe-queue:'+String(tg?.initDataUnsafe?.user?.id||'local');
 let queueView='all';try{queueView=localStorage.getItem(queueKey)||'all';}catch(e){}
@@ -1166,6 +1203,7 @@ function chooseSort(){
 }
 function viewTracks(v,from=ordered()){
  if(['all','home','wave','playlists'].includes(v))return from;
+ if(v.startsWith('mx:'))return mixSongs(v.slice(3));
  if(v.startsWith('ar:')){const k=artistKey(v.slice(3));return from.filter(t=>artistNames(t).some(n=>artistKey(n)===k));}
  // The songs of a year from its story, the most played first.
  if(v.startsWith('yr:'))return recapOf(v.slice(3)).songs.slice(0,50).map(x=>x.t);
@@ -1618,11 +1656,11 @@ function drawAll(){
 }
 function drawList(){
  coverWatch.disconnect();list.replaceChildren();
- const tabs=el('tabs');tabs.replaceChildren();for(const [id,label] of [['home','Главная'],['all','Коллекция'],['playlists','Плейлисты']]){const b=document.createElement('button');b.dataset.view=id;b.className='chip'+(view===id||id==='playlists'&&view.startsWith('pl:')||id==='home'&&view.startsWith('ar:')||id==='all'&&view==='favorites'?' active':'');b.textContent=label;b.onclick=()=>showView(id);tabs.append(b);}document.body.dataset.playlist=String((view==='favorites'||/^(pl|ar):/.test(view))&&!query.trim());document.body.dataset.view=view.split(':')[0];document.body.dataset.empty=String(!tracks.length);document.body.dataset.artist=String(view.startsWith('ar:'));drawHome();
+ const tabs=el('tabs');tabs.replaceChildren();for(const [id,label] of [['home','Главная'],['all','Коллекция'],['playlists','Плейлисты']]){const b=document.createElement('button');b.dataset.view=id;b.className='chip'+(['home','all','playlists'][sectionAt(view)]===id?' active':'');b.textContent=label;b.onclick=()=>showView(id);tabs.append(b);}document.body.dataset.playlist=String((view==='favorites'||/^(pl|ar|mx):/.test(view))&&!query.trim());document.body.dataset.view=view.split(':')[0];document.body.dataset.empty=String(!tracks.length);document.body.dataset.artist=String(view.startsWith('ar:'));drawHome();
  drawSection();
  const songs=filtered();
  if(view==='all'&&!query.trim()&&songs.length)list.append(node('h2','col-title','Все песни'));
- if(songs.length>1){
+ if(songs.length>1&&!view.startsWith('mx:')){
   const bar=node('nav','sort-bar'),b=node('button');b.type='button';b.innerHTML=lineIcon('M8 5v14m-3-3 3 3 3-3M16 19V5m-3 3 3-3 3 3');b.append(node('span','',sorts[sortMode]));b.setAttribute('aria-label','Порядок песен: '+sorts[sortMode]);b.onclick=chooseSort;
   bar.append(node('small','',view!=='all'&&!query.trim()?'':songsWord(songs.length)),b);list.append(bar);
  }
@@ -2705,6 +2743,10 @@ body[data-playlist="true"] .list-heading{display:none}
 .shelf-tile{flex:none;display:flex;flex-direction:column;width:132px;padding:0;border:0;background:transparent;text-align:left;transition:transform .16s ease}.shelf-tile:active{transform:scale(.97)}
 .shelf-tile .pl-art{width:132px;border-radius:18px;margin-bottom:8px;font-size:34px}.shelf-tile .pl-art.round,.pl-hero .pl-art.round{border-radius:50%}
 .shelf-tile strong,.shelf-tile small{display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.shelf-tile strong{font-size:14px;font-weight:600}.shelf-tile small{margin-top:2px;font-size:12px;color:#85858e}
+.mix-tile{position:relative;flex:none;width:168px}.mix-open{display:block;width:100%;padding:0;border:0;background:transparent;text-align:left;transition:transform .16s ease}.mix-open:active{transform:scale(.97)}.mix-open strong,.mix-open small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.mix-open strong{margin-top:9px;font-size:15px;font-weight:650}.mix-open small{margin-top:2px;font-size:12px;color:#85858e}
+.mix-art{--mw:168px;position:relative;display:block;overflow:hidden;width:var(--mw);height:var(--mw);border-radius:22px}.pl-hero .mix-art{--mw:min(56vw,230px);border-radius:28px;box-shadow:0 14px 44px #0009}.mix-old{background:radial-gradient(circle at 20% 12%,#a06bff,transparent 62%),linear-gradient(150deg,#4b2bd8,#c23bb4)}.mix-new{background:radial-gradient(circle at 20% 12%,#3fe0d0,transparent 62%),linear-gradient(150deg,#0f9bb8,#2450e0)}.mix-top{background:radial-gradient(circle at 20% 12%,#ffc04d,transparent 62%),linear-gradient(150deg,#ff7a2f,#e02466)}
+.mix-art.mix-art .pl-art{position:absolute;left:25%;top:20%;width:50%;border-radius:13%;box-shadow:0 6px 18px #0007;font-size:24px}.mix-art .pl-art:nth-child(1){z-index:3}.mix-art .pl-art:nth-child(2){z-index:2;transform:translate(-31%,5%) rotate(-13deg) scale(.88)}.mix-art .pl-art:nth-child(3){z-index:1;transform:translate(31%,5%) rotate(13deg) scale(.88)}
+.mix-play{position:absolute;right:8px;top:116px;display:grid;place-items:center;width:44px;height:44px;padding:0;border:0;border-radius:50%;background:#fff;color:#14101f;box-shadow:0 4px 14px #0006}.mix-play svg{width:20px;height:20px}
 .shelf-tile:has(.round) :is(strong,small){width:100%;text-align:center}
 .song-head{flex:none;display:flex;align-items:center;gap:13px;margin-bottom:2px}.song-head strong{font-size:19px}.song-head small{font-size:14px}
 .song-acts{flex:none;border-radius:20px;background:#22242b;overflow:hidden}.song-acts button{position:relative;display:flex;align-items:center;gap:14px;width:100%;min-height:56px;padding:8px 16px;border:0;background:transparent;color:#f2f4f8;font-size:16px;text-align:left;transition:background .15s ease}.song-acts button:active{background:#ffffff14}
