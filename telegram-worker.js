@@ -203,6 +203,9 @@ async function setup(db){
  await db.exec('CREATE TABLE IF NOT EXISTS guests (code TEXT PRIMARY KEY, made INTEGER NOT NULL, id TEXT, name TEXT);');
  // Requests for access: one row per person, state is 'wait' or 'no'.
  await db.exec("CREATE TABLE IF NOT EXISTS asks (id TEXT PRIMARY KEY, name TEXT NOT NULL, nick TEXT, at INTEGER NOT NULL, state TEXT NOT NULL);");
+ // Support: which person a message in this chat is about, and who is writing to support right now.
+ await db.exec('CREATE TABLE IF NOT EXISTS support (chat TEXT NOT NULL, id INTEGER NOT NULL, person TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY(chat,id));');
+ await db.exec('CREATE TABLE IF NOT EXISTS talks (id TEXT PRIMARY KEY, until INTEGER NOT NULL, album TEXT);');
  // Messages of every chat, so that /clean touches only the chat it was sent from.
  await db.exec('CREATE TABLE IF NOT EXISTS chat_log (owner TEXT NOT NULL, id INTEGER NOT NULL, at INTEGER NOT NULL, PRIMARY KEY(owner,id));');
  schemaReady=true;
@@ -210,6 +213,7 @@ async function setup(db){
 const now=()=>Math.floor(Date.now()/1000);
 const PLAYER='https://vibe-music-online.github.io/VIBE/telegram.html?v=seek29';
 const openButton={inline_keyboard:[[{text:'🎵 Открыть VIBE',web_app:{url:PLAYER}}]]};
+const guestButtons={inline_keyboard:[...openButton.inline_keyboard,[{text:'💬 Поддержка',callback_data:'help'}]]};
 const INVITE_DAYS=7;
 // The owner never waits for the database here. Others are remembered for a minute, so removing a person works almost at once.
 const guestSeen=new Map();
@@ -231,20 +235,70 @@ async function useInvite(env,code,person){
  await env.DB.prepare('DELETE FROM asks WHERE id=?').bind(String(person.id)).run();
  return name;
 }
-async function chatMenu(env,id){
+async function chatMenu(env,id,button=true){
  const commands=[{command:'start',description:'🎵 Открыть VIBE'},{command:'clean',description:'🧹 Очистить чат'}];
  if(id===env.OWNER_ID)commands.push({command:'invite',description:'👋 Пригласить друга'},{command:'friends',description:'👥 Кто пользуется'});
+ else commands.push({command:'support',description:'💬 Поддержка'});
  try{
   await tg(env.BOT_TOKEN,'setMyCommands',{commands,scope:{type:'chat',chat_id:Number(id)}});
-  await tg(env.BOT_TOKEN,'setChatMenuButton',{chat_id:Number(id),menu_button:{type:'commands'}});
+  if(button)await tg(env.BOT_TOKEN,'setChatMenuButton',{chat_id:Number(id),menu_button:{type:'commands'}});
  }catch(e){console.log('menu',e.message);}
 }
 // Writing the log must never stop a song from being saved.
 async function logMessage(env,chat,id,at=now()){try{await env.DB.prepare('INSERT OR IGNORE INTO chat_log(owner,id,at) VALUES(?,?,?)').bind(String(chat),id,at).run();}catch(e){console.log('log',e.message);}}
-async function say(env,chat,text,more){const sent=await tg(env.BOT_TOKEN,'sendMessage',{chat_id:chat,text,...more});await logMessage(env,chat,sent.message_id);}
+async function say(env,chat,text,more){const sent=await tg(env.BOT_TOKEN,'sendMessage',{chat_id:chat,text,...more});await logMessage(env,chat,sent.message_id);return sent.message_id;}
 async function welcome(env,id){
  await chatMenu(env,id);
- await say(env,Number(id),'Привет! Добро пожаловать в VIBE Music 🎧\n\nПересылай сюда песни из Telegram, и они появятся в твоём плеере. Он открывается кнопкой ниже.\n\nБиблиотека у тебя своя: другие пользователи её не видят. Список твоих песен хранится на сервере бота.',{reply_markup:openButton});
+ await say(env,Number(id),'Привет! Добро пожаловать в VIBE Music 🎧\n\nПересылай сюда песни из Telegram, и они появятся в твоём плеере. Он открывается кнопкой ниже.\n\nБиблиотека у тебя своя: другие пользователи её не видят. Список твоих песен хранится на сервере бота.\n\nЕсли что-то не получается, нажми «Поддержка».',{reply_markup:guestButtons});
+}
+// Support: a guest's message goes to the owner through the bot, and the owner's reply to it goes back.
+// Neither side sees the other's chat; `support` remembers the person behind each message.
+const TALK_MINUTES=30,SUPPORT_A_DAY=30;
+const replyButton={inline_keyboard:[[{text:'💬 Написать ещё',callback_data:'help'}]]};
+async function aboutPerson(env,chat,id,person){await env.DB.prepare('INSERT OR REPLACE INTO support(chat,id,person,at) VALUES(?,?,?,?)').bind(String(chat),id,person,now()).run();}
+async function askQuestion(env,id){
+ await env.DB.prepare('INSERT INTO talks(id,until) VALUES(?,?) ON CONFLICT(id) DO UPDATE SET until=excluded.until,album=NULL').bind(id,now()+TALK_MINUTES*60).run();
+ const sent=await say(env,Number(id),'💬 Напиши одним сообщением, что случилось. Можно приложить скриншот.\n\nЯ передам это владельцу VIBE вместе с твоим именем и ником, а ответ придёт сюда.',{reply_markup:{force_reply:true,input_field_placeholder:'Что случилось?'}});
+ await aboutPerson(env,id,sent,id);
+}
+// Text goes under its heading; anything else (a screenshot, a voice message) is copied after it.
+async function pass(env,m,to,heading,ending,person,more){
+ const short=m.text&&m.text.length<=3500,quiet={link_preview_options:{is_disabled:true}};
+ const head=await say(env,to,heading+(short?'\n\n'+m.text:'')+(ending?'\n\n'+ending:''),short?{...quiet,...more}:quiet);
+ await aboutPerson(env,to,head,person);
+ if(short)return;
+ const copy=(await tg(env.BOT_TOKEN,'copyMessage',{chat_id:to,from_chat_id:m.chat.id,message_id:m.message_id,...more})).message_id;
+ await logMessage(env,to,copy);await aboutPerson(env,to,copy,person);
+}
+// Returns true if the message belonged to support.
+async function support(env,m,owner,isOwner){
+ const reply=m.reply_to_message?.message_id;
+ if(m.text?.startsWith('/')||isOwner&&!reply)return false;
+ const about=reply?await env.DB.prepare('SELECT person FROM support WHERE chat=? AND id=?').bind(owner,reply).first():null;
+ if(isOwner){
+  if(!about)return false;
+  const name=(await env.DB.prepare('SELECT name FROM guests WHERE id=?').bind(about.person).first())?.name||'этот человек';
+  const sent=await pass(env,m,Number(about.person),'💬 Ответ поддержки VIBE','',about.person,{reply_markup:replyButton}).then(()=>true,()=>false);
+  await say(env,m.chat.id,sent?'✓ Ответ отправлен: '+name:'Ответ не доставлен: '+name+'. Возможно, бот у него остановлен.').catch(()=>{});
+  return true;
+ }
+ // A song is always a song, even in the middle of a question.
+ if(m.audio||m.document?.mime_type?.startsWith('audio/'))return false;
+ let more=false;
+ if(!about){
+  if(reply)return false;
+  const talk=await env.DB.prepare('SELECT until,album FROM talks WHERE id=?').bind(owner).first();
+  more=!!m.media_group_id&&talk?.album===m.media_group_id;
+  if(!more&&!(talk?.until>now()))return false;
+ }
+ const today=await env.DB.prepare('SELECT COUNT(*) AS n FROM support WHERE chat=? AND person=? AND at>?').bind(env.OWNER_ID,owner,now()-86400).first();
+ if(today.n>=SUPPORT_A_DAY){if(!more)await say(env,m.chat.id,'Сегодня сообщений уже много. Напиши, пожалуйста, завтра.').catch(()=>{});return true;}
+ // The other pictures of an album come as separate messages.
+ await env.DB.prepare('INSERT INTO talks(id,until,album) VALUES(?,0,?) ON CONFLICT(id) DO UPDATE SET until=0,album=excluded.album').bind(owner,m.media_group_id||null).run();
+ await env.DB.prepare('DELETE FROM support WHERE at<?').bind(now()-60*86400).run();
+ const sent=await pass(env,m,Number(env.OWNER_ID),'💬 Сообщение в поддержку\n\nОт: '+personName(m.from)+(m.from.username?' (@'+m.from.username+')':''),'↩️ Чтобы ответить, смахни это сообщение влево и напиши ответ.',owner).then(()=>true,()=>false);
+ if(!more)await say(env,m.chat.id,sent?'Сообщение отправлено ✅ Ответ придёт сюда.':'Не получилось отправить сообщение. Попробуй ещё раз позже.',sent?{}:{reply_markup:replyButton}).catch(()=>{});
+ return true;
 }
 // A stranger may ask for access with a button; only the owner decides. One request a week from a person, ASKS_A_DAY from everybody.
 const ASK_DAYS=7,ASKS_A_DAY=30;
@@ -255,7 +309,7 @@ async function pressed(env,q){
  const answer=(text,alert=false)=>tg(env.BOT_TOKEN,'answerCallbackQuery',{callback_query_id:q.id,text,show_alert:alert}).catch(()=>{});
  const rewrite=(text,more)=>tg(env.BOT_TOKEN,'editMessageText',{chat_id:q.message.chat.id,message_id:q.message.message_id,text,...more}).catch(()=>{});
  if(data==='ask'){
-  if(await allowed(env,id)){await rewrite('У тебя уже есть доступ 🎧',{reply_markup:openButton});return answer('У тебя уже есть доступ');}
+  if(await allowed(env,id)){await rewrite('У тебя уже есть доступ 🎧',{reply_markup:guestButtons});return answer('У тебя уже есть доступ');}
   const today=await env.DB.prepare('SELECT COUNT(*) AS n FROM asks WHERE at>?').bind(now()-86400).first();
   if(today.n>=ASKS_A_DAY)return answer('Сегодня слишком много запросов. Попробуй завтра.',true);
   const x={id,name:personName(q.from),nick:q.from.username||null};
@@ -266,6 +320,10 @@ async function pressed(env,q){
   }
   await rewrite('Запрос отправлен ✅\n\nЕсли владелец откроет доступ, бот напишет тебе сюда.');
   return answer(added.meta.changes>0?'Запрос отправлен':'Запрос уже отправлен');
+ }
+ if(data==='help'){
+  if(id===env.OWNER_ID||!await allowed(env,id))return answer('Поддержка доступна тем, кто пользуется VIBE.',true);
+  await askQuestion(env,id);return answer('');
  }
  const choice=/^(yes|no)_(\d+)$/.exec(data);
  if(!choice||id!==env.OWNER_ID)return answer('');
@@ -325,6 +383,8 @@ export default {async fetch(req,env,ctx){
  await tg(env.BOT_TOKEN,'setWebhook',{url:u.origin+'/webhook',secret_token:env.WEBHOOK_SECRET,allowed_updates:['message','callback_query']});
  // The commands behind the menu button next to the message field.
  await chatMenu(env,env.OWNER_ID);
+ // Guests get new commands too. The number is limited because one request may make only 50 calls.
+ for(const g of (await env.DB.prepare('SELECT DISTINCT id FROM guests WHERE id IS NOT NULL ORDER BY rowid DESC LIMIT 40').all()).results)await chatMenu(env,g.id,false);
  return json({ok:true});
  }
  if(u.pathname==='/webhook'&&req.method==='POST'){
@@ -370,7 +430,13 @@ export default {async fetch(req,env,ctx){
   await say(env,m.chat.id,gone.meta.changes>0?'Доступ закрыт. Песни этого человека сохранены: если пригласишь снова, они вернутся.':'Этого человека уже нет в списке.');
   return json({ok:true});
  }
- if(/^\/start(\s|$)/.test(m.text||'')){await say(env,m.chat.id,'VIBE Music: перешли мне аудиофайл из Telegram или открой библиотеку.',{reply_markup:openButton});return json({ok:true});}
+ if(/^\/start(\s|$)/.test(m.text||'')){await say(env,m.chat.id,'VIBE Music: перешли мне аудиофайл из Telegram или открой библиотеку.',{reply_markup:isOwner?openButton:guestButtons});return json({ok:true});}
+ if(m.text==='/support'){
+  if(isOwner)await say(env,m.chat.id,'💬 Сюда приходят сообщения в поддержку от твоих гостей. Чтобы ответить, смахни сообщение влево и напиши ответ.');
+  else await askQuestion(env,owner);
+  return json({ok:true});
+ }
+ if(await support(env,m,owner,isOwner))return json({ok:true});
  if(m.text==='/clean'){
   const work=cleanChat(env,m.chat.id,owner,m.message_id).then(done=>say(env,m.chat.id,done?'🧹 Чат очищен, песни на месте.':'Не получилось очистить чат. Попробуй ещё раз позже.',{reply_markup:openButton})).catch(e=>console.log('clean',e.message));
   if(ctx?.waitUntil)ctx.waitUntil(work);else await work;return json({ok:true});
