@@ -517,7 +517,7 @@ function recapPeriods(){
 // In the first ten days of a month the finished month is offered, in January the finished year.
 function recapNow(periods){
  const d=new Date(),now=monthNow();
- if(d.getDate()<=10){const y=d.getFullYear(),m=d.getMonth(),past=m?y+'-'+String(m).padStart(2,'0'):String(y-1);if(periods.includes(past))return past;}
+ if(d.getDate()<=10){const y=d.getFullYear(),m=d.getMonth(),past=m?y+'-'+String(m).padStart(2,'0'):storyYear()?y-1+'-12':String(y-1);if(periods.includes(past))return past;}
  return periods.includes(now)?now:periods.find(p=>p.includes('-'));
 }
 const recapCard=node('button','recap-card');recapCard.type='button';recapCard.append(node('span','recap-spark'),node('span','top-text'),node('span','pl-mark','›'));
@@ -580,6 +580,175 @@ function showPicture(data,period){
  img.src=data;img.alt='Итоги: '+recapName(period);box.append(img,node('p','recap-hint','Удерживай картинку, чтобы сохранить её.'));
  let can=false;try{can=!!navigator.canShare?.({files:[file]});}catch(e){}
  if(can){const b=node('button','sheet-done','Отправить');b.type='button';b.onclick=()=>navigator.share({files:[file]}).catch(e=>{if(e.name!=='AbortError')toast('Не отправилось. Сохрани картинку удержанием.');});box.append(b);}
+}
+// The story of the year: from 30 December to 10 January a snowman rolls its sign out on the main screen and falls to pieces,
+// and a card stays above the shelves. A long press on the cat shows the same with made-up numbers.
+const storyKey='vibe-story:'+String(tg?.initDataUnsafe?.user?.id||'local'),ofMonth=['января','февраля','марта','апреля','мая','июня','июля','августа','сентября','октября','ноября','декабря'];
+const plural=(n,one,few,many)=>{const a=n%10,b=n%100;return n+' '+(a===1&&b!==11?one:a>1&&a<5&&(b<12||b>14)?few:many);};
+function storyYear(){
+ const d=new Date(),y=d.getFullYear(),year=d.getMonth()===11&&d.getDate()>=30?y:d.getMonth()===0&&d.getDate()<=10?y-1:0;
+ if(year<2027)return 0;
+ const r=recapOf(String(year));return r.time>=3600&&r.songs.length>=3?year:0;
+}
+// Twelve months of all phones together.
+function yearMonths(year){
+ const out=Array.from({length:12},()=>({songs:{},plays:{},hours:Array(168).fill(0),days:Array(31).fill(0)}));
+ for(const [month,m] of [...Object.entries(months),...Object.values(farMonths).map(m=>[m.month,m])]){
+  if(!month.startsWith(year+'-'))continue;const to=out[Number(month.slice(5))-1];
+  for(const k of ['songs','plays'])for(const [id,v] of Object.entries(m[k]||{}))to[k][id]=(to[k][id]||0)+v;
+  for(const k in clockSizes)(m[k]||[]).forEach((v,i)=>{to[k][i]+=v;});
+ }
+ return out;
+}
+// Made-up months from the songs of the library, for the long press on the cat.
+function sampleMonths(){
+ return Array.from({length:12},(_,n)=>{
+  const m={songs:{},plays:{},hours:Array(168).fill(0),days:Array(31).fill(0)};
+  tracks.forEach((t,i)=>{if(i%12>n)return;const time=Math.round((400+(i*7919+n*104729)%5200)*(i%7===n%7?2.6:1));m.songs[t.id]=time;m.plays[t.id]=Math.ceil(time/190);});
+  const all=Object.values(m.songs).reduce((a,b)=>a+b,0);
+  m.hours=m.hours.map((_,i)=>{const h=i%24;return all/168*(h<3?3:h<8?.1:h<18?.8:1.4);});m.days=m.days.map((_,i)=>(i+n*5)%19===7?0:all/31*(.5+(i*37+n*11)%10/10));if(n===2)m.days[13]=21900;return m;
+ });
+}
+function yearStory(year,list,before=new Set()){
+ const songs={},plays={},hours=Array(168).fill(0),artists=new Map(),start=list.findIndex(m=>Object.keys(m.songs).length);let time=0;
+ list.forEach((m,n)=>{
+  for(const [id,v] of Object.entries(m.songs)){songs[id]=(songs[id]||0)+v;time+=v;}for(const [id,v] of Object.entries(m.plays))plays[id]=(plays[id]||0)+v;m.hours.forEach((v,i)=>{hours[i]+=v;});
+  for(const t of tracks){const v=m.songs[t.id];if(v)for(const name of artistNames(t)){const k=artistKey(name),a=artists.get(k)||{name,key:k,time:0,from:n};a.time+=v;artists.set(k,a);}}
+ });
+ const most=(a,b)=>b.time-a.time,top=box=>tracks.filter(t=>box[t.id]>=10).map(t=>({t,time:box[t.id]})).sort(most),ranked=top(songs).map(x=>({...x,plays:plays[x.t.id]||0})),stars=[...artists.values()].sort(most);
+ const path=list.map((m,n)=>({n,best:top(m.songs)[0]})).filter(x=>x.best);
+ const fresh=stars.find(a=>a.from>start&&!before.has(a.key)&&a.time>=600);
+ let day=null,run=0,streak=0;
+ list.forEach((m,n)=>{for(let d=0;d<new Date(year,n+1,0).getDate();d++){const v=m.days[d];run=v>=60?run+1:0;streak=Math.max(streak,run);if(v>(day?.time||0))day={n,d:d+1,time:v};}});
+ return {year,time,ranked,stars,path,fresh,day,streak,who:storyWho(hours,ranked,stars,time)};
+}
+// A joking title by habits: the one that stands out most.
+function storyWho(hours,ranked,stars,time){
+ const all=hours.reduce((a,b)=>a+b,0),part=f=>all>=1800?hours.reduce((a,v,i)=>a+(f(i%24,Math.floor(i/24))?v:0),0)/all:0,pc=v=>Math.round(v*100)+'%';
+ const night=part(h=>h<5),morning=part(h=>h>4&&h<10),friday=part((h,d)=>d===4),rest=part((h,d)=>d>4),one=time?ranked[0].time/time:0,many=stars.filter(a=>a.time>=60).length;
+ const best=[[night/.2,'🦉','Ночная сова',pc(night)+' музыки звучало после полуночи'],[morning/.3,'🐦','Ранняя пташка',pc(morning)+' музыки звучало до десяти утра'],[friday/.22,'🪩','Пятничный диджей','Громче всего было по пятницам'],[rest/.4,'🛋️','Душа выходных',pc(rest)+' музыки звучало в субботу и воскресенье'],[one/.12,'💘','Однолюб','Одна песня заняла '+pc(one)+' всего времени'],[many/40,'🧭','Исследователь',plural(many,'исполнитель','исполнителя','исполнителей')+' за один год']].sort((a,b)=>b[0]-a[0])[0];
+ return best[0]>=1?best.slice(1):['🎧','Меломан',songsWord(ranked.length)+', и каждая на своём месте'];
+}
+function storyCover(t,cls=''){
+ const art=node('span','pl-art '+cls),tile=node('span','pl-tile');tile.dataset.art=String(t.id);paintTile(tile,covers.get(t.id)||null,t.id);if(!covers.has(t.id))queueEmbedded(t);art.append(tile);return art;
+}
+let storyOpen=false;
+function openStory(year,sample=false){
+ if(storyOpen)return;
+ const prior=new Set();for(const [month,box] of [...Object.entries(months),...Object.values(farMonths).map(m=>[m.month,m])])if(month<String(year))for(const t of tracks)if(box.songs[t.id])for(const n of artistNames(t))prior.add(artistKey(n));
+ const s=sample?yearStory(year,sampleMonths()):yearStory(year,yearMonths(year),prior);if(s.ranked.length<3)return;
+ storyOpen=true;if(!sample)keepStory({year,opened:true});
+ const box=node('div','story'),bars=node('div','st-bars'),x=node('button','st-x','✕'),pages=[],hours=Math.floor(s.time/3600);
+ box.setAttribute('role','dialog');box.setAttribute('aria-modal','true');box.setAttribute('aria-label','Итоги '+year+' года');x.type='button';x.setAttribute('aria-label','Закрыть');
+ const page=(look,parts,more={})=>{const n=node('section','st-page '+look);parts.forEach((p,i)=>{p.style.setProperty('--i',i);n.append(p);});box.append(n);const p={n,stay:6,...more};pages.push(p);return p;};
+ const small=text=>node('p','',text),big=(text,cls='')=>node('h2',cls,text);
+ const cat=node('div','st-cat');{const svg=document.querySelector('.brand-mark svg').cloneNode(true);svg.innerHTML=svg.innerHTML.replaceAll('vibeMark','storyMark');cat.append(svg);}
+ page('mid c1',[cat,big('Твой '+year+' в\u00a0музыке'),small('Листай и вспоминай')],{stay:4.5});
+ const count=big(hours?'0 ч':soundText(s.time),'st-num');
+ page('c2',[small('За год музыка звучала'),count,small(hours>=48?'Это '+plural(Math.floor(hours/24),'сутки','суток','суток')+' без остановки':hours>=4?'Это как '+plural(Math.floor(hours/2),'фильм','фильма','фильмов')+' подряд':'И это только начало')],{start(){
+  if(!hours)return;const from=performance.now(),step=now=>{if(!box.isConnected)return;const k=Math.min(1,Math.max(0,(now-from-250)/1500));count.textContent=Math.round(hours*(1-(1-k)**3))+' ч';if(k<1)requestAnimationFrame(step);};requestAnimationFrame(step);}});
+ // The song of the year is guessed first: three covers, then the right one grows and plays.
+ {
+  const win=s.ranked[0],rest=s.ranked.slice(1,9).sort(()=>Math.random()-.5).slice(0,2),three=[win,...rest].sort(()=>Math.random()-.5),row=node('div','st-three'),guess=page('mid c3',[small('Угадай'),big('Какая песня стала главной?'),row],{stay:Infinity});
+  const open=pick=>{
+   if(guess.done)return;guess.done=true;const right=pick===win;try{tg?.HapticFeedback?.notificationOccurred(right?'success':'warning');}catch(e){}
+   for(const b of row.children){b.disabled=true;b.classList.add(b.song===win?'right':'wrong');}
+   setTimeout(()=>{
+    if(!box.isConnected)return;const parts=[storyCover(win.t,'st-win'),small(right?'Точно! Песня года':'А вот и песня года'),big(win.t.title||'Без названия','st-name'),small(win.t.artist||'Telegram'),small((win.plays?plural(win.plays,'раз','раза','раз')+', ':'')+soundText(win.time))];
+    parts.forEach((p,i)=>p.style.setProperty('--i',i*.6));guess.n.replaceChildren(...parts);guess.stay=9;part=0;
+   },750);
+   if(selected?.id!==win.t.id)playFrom(sample?'all':'yr:'+year,win.t);else if(audio.paused)el('play').click();
+  };
+  for(const song of three){const b=node('button');b.type='button';b.song=song;b.append(storyCover(song.t),node('small','',song.t.title||'Без названия'));b.onclick=()=>open(song);row.append(b);}
+ }
+ if(s.path.length>1){const grid=node('div','st-path');for(const {n,best} of s.path){const c=node('div');c.style.setProperty('--n',n);c.append(storyCover(best.t),node('b','',monthNames[n]),node('small','',best.t.title||'Без названия'));grid.append(c);}page('c4',[small('Путь года'),big('У каждого месяца своя песня','st-less'),grid],{stay:9});}
+ if(s.stars.length>1){const all=node('div','st-stars'),five=s.stars.slice(0,5);five.forEach((a,i)=>{const r=node('div');r.style.setProperty('--n',five.length-1-i);r.dataset.place=String(i+1);r.append(node('b','',String(i+1)),artistArt(a.name),node('span','',a.name),node('small','',soundText(a.time)));all.append(r);});page('c5',[small('Главные исполнители'),big('Они были рядом весь\u00a0год','st-less'),all],{stay:8});}
+ if(s.fresh){const art=artistArt(s.fresh.name);art.classList.add('st-win');page('mid c6',[art,small('Открытие года'),big(s.fresh.name,'st-name'),small('Впервые в '+['январе','феврале','марте','апреле','мае','июне','июле','августе','сентябре','октябре','ноябре','декабре'][s.fresh.from]+', и уже '+soundText(s.fresh.time))]);}
+ if(s.day)page('c7',[small('Самый музыкальный день'),big(s.day.d+' '+ofMonth[s.day.n]),small('Музыка звучала '+soundText(s.day.time)),...(s.streak>1?[big(plural(s.streak,'день','дня','дней')+' подряд','st-less st-gap'),small('Самая длинная серия с музыкой')]:[])]);
+ page('mid c8',[node('div','st-face',s.who[0]),small('По привычкам ты'),big(s.who[1]),small(s.who[2])]);
+ {
+  const card=node('div','st-card'),facts=node('dl'),go=node('button','st-btn','Слушать мой '+year),share=node('button','st-btn second','Поделиться картинкой');go.type=share.type='button';card.append(node('p','','VIBE'),big('Мой '+year),facts);
+  for(const [k,v] of [['Музыка звучала',soundText(s.time)],['Песня года',s.ranked[0].t.title||'Без названия'],['Исполнитель года',s.stars[0]?.name||'–'],['Звание',s.who[1]]]){const d=node('div');d.append(node('dt','',k),node('dd','',v));facts.append(d);}
+  go.onclick=()=>{close();shuffle=false;playFrom(sample?'all':'yr:'+year,s.ranked[0].t);buttons();};
+  share.onclick=async()=>{share.disabled=true;try{showPicture(await recapPicture(String(year)),String(year));}catch(e){console.debug('[VIBE story]',e);toast('Картинка не получилась. Попробуй ещё раз.');}finally{share.disabled=false;}};
+  page('c9',[card,go,share],{stay:Infinity});
+ }
+ bars.append(...pages.map(()=>{const i=node('i');i.append(node('b'));return i;}));box.append(bars,x);if(sample)box.append(node('p','st-sample','Пример, цифры придуманы'));
+ let at=-1,part=0,last=performance.now(),touch=null;
+ const go=i=>{if(i<0||i>=pages.length)return;at=i;part=0;pages.forEach((p,n)=>p.n.classList.toggle('on',n===i));pages[i].start?.();};
+ const close=()=>{if(!storyOpen)return;storyOpen=false;const a=motion(box,[{opacity:1,transform:'none'},{opacity:0,transform:'translateY(60px) scale(.96)'}],240);box.style.opacity='0';if(a)a.onfinish=a.oncancel=()=>box.remove();else box.remove();};
+ const tick=now=>{
+  if(!box.isConnected||!storyOpen)return;const d=Math.min(.1,(now-last)/1000);last=now;
+  if(!touch&&!document.querySelector('.sheet-back')&&Number.isFinite(pages[at].stay))part+=d/pages[at].stay;if(part>=1)go(at+1);
+  [...bars.children].forEach((b,i)=>{b.firstChild.style.transform='scaleX('+(i<at?1:i>at?0:Number.isFinite(pages[at].stay)?Math.min(1,part):1)+')';});requestAnimationFrame(tick);
+ };
+ x.onclick=close;
+ box.addEventListener('pointerdown',e=>{if(e.isPrimary)touch={x:e.clientX,y:e.clientY,at:e.timeStamp,button:!!e.target.closest('button')};});
+ box.addEventListener('pointerup',e=>{
+  const t=touch;touch=null;if(!t||!e.isPrimary)return;const dx=e.clientX-t.x,dy=e.clientY-t.y;
+  if(dy>80&&dy>Math.abs(dx)*1.3){close();return;}if(Math.abs(dx)>50&&Math.abs(dx)>Math.abs(dy)){go(at+(dx<0?1:-1));return;}
+  if(t.button||e.timeStamp-t.at>350||Math.hypot(dx,dy)>12)return;go(at+(e.clientX<innerWidth*.3?-1:1));
+ });
+ box.addEventListener('pointercancel',()=>{touch=null;});
+ document.body.append(box);motion(box,[{clipPath:'circle(8% at 50% 48%)',opacity:.4},{clipPath:'circle(110% at 50% 48%)',opacity:1}],520);go(0);requestAnimationFrame(tick);
+}
+let storyKept={};try{storyKept=JSON.parse(localStorage.getItem(storyKey)||'{}')||{};}catch(e){}
+function keepStory(next){storyKept=storyKept.year===next.year?{...storyKept,...next}:next;try{localStorage.setItem(storyKey,JSON.stringify(storyKept));}catch(e){}}
+const storyCard=node('button','recap-card story-card');storyCard.type='button';storyCard.append(node('span','recap-spark','⛄'),node('span','top-text'),node('span','pl-mark','›'));storyCard.children[1].append(node('strong'),node('small','','Нажми и вспомни свой год'));storyCard.onclick=()=>openStory(Number(storyCard.dataset.year));
+let snowTimer=null;
+function drawStory(){
+ if(view!=='home')return;const year=storyYear(),home=el('home');storyCard.hidden=!year;if(!year){storyCard.remove();return;}
+ if(storyCard.dataset.year!==String(year)){storyCard.dataset.year=String(year);storyCard.querySelector('strong').textContent='Твой '+year+' в музыке';}
+ if(home.firstChild!==storyCard)home.prepend(storyCard);
+ // The snowman comes once a day, until the story has been opened.
+ const today=new Date().toDateString();if(snowTimer||storyKept.year===year&&(storyKept.opened||storyKept.day===today))return;
+ snowTimer=setTimeout(function wait(){
+  if(storyYear()!==year||storyKept.year===year&&storyKept.opened){snowTimer=null;return;}
+  if(!snowReady()){snowTimer=setTimeout(wait,1500);return;}
+  snowTimer=null;keepStory({year,day:today});snowman(year);
+ },1600);
+}
+const snowReady=()=>view==='home'&&!document.hidden&&!storyOpen&&window.scrollY<200&&!document.body.matches('.vibe-full-active,.tabbing,.paging')&&!document.querySelector('.sheet-back,.snowshow,.ny-sky');
+function snowman(year,sample=false){
+ if(!Element.prototype.animate||matchMedia('(prefers-reduced-motion: reduce)').matches){if(sample)openStory(year,true);return;}
+ const show=node('div','snowshow'),team=node('div','sn-team'),sign=node('button','sn-sign'),man=node('div','sn-man'),hat=node('div','sn-hat'),hint=node('p','sn-hint','Нажми, чтобы посмотреть');sign.type='button';
+ sign.append(node('strong','','ИТОГИ ГОДА'),node('b','',String(year)));
+ man.innerHTML='<svg viewBox="0 0 130 210" fill="none"><defs><radialGradient id="snB" cx=".38" cy=".3" r=".8"><stop stop-color="#fff"/><stop offset=".65" stop-color="#e3eefc"/><stop offset="1" stop-color="#9fbce4"/></radialGradient></defs><g stroke="#6b4630" stroke-width="5" stroke-linecap="round"><path class="sn-wave" d="M92 100 120 78M112 84l11 1M112 84l1-11"/><path d="M42 106 8 112M17 110l-9-7"/></g><circle cx="66" cy="164" r="44" fill="url(#snB)"/><circle cx="66" cy="104" r="33" fill="url(#snB)"/><circle cx="66" cy="56" r="25" fill="url(#snB)"/><path d="M43 74c14 9 32 9 46 0l3 9c-16 10-36 10-52 0z" fill="#f0344f"/><path d="M50 82l-7 26 11 3 6-25z" fill="#c92643"/><path d="M58 57 30 63l28 4z" fill="#ff8a2b"/><g fill="#1b2030"><circle cx="57" cy="49" r="3.3"/><circle cx="75" cy="49" r="3.3"/><circle cx="64" cy="99" r="3.2"/><circle cx="64" cy="113" r="3.2"/></g><path d="M62 72c5 3 11 2 14-2" stroke="#1b2030" stroke-width="2.6" stroke-linecap="round"/></svg>';
+ hat.innerHTML='<svg viewBox="0 0 70 46"><path d="M15 2h40v30H15z" fill="#262b3d"/><path d="M15 23h40v9H15z" fill="#f0344f"/><rect x="3" y="31" width="64" height="9" rx="4.5" fill="#262b3d"/></svg>';
+ team.append(man,sign,hat);show.append(team,hint);document.body.append(show);
+ const play=(n,frames,duration,more={})=>n.animate(frames,{duration,easing:'ease-in-out',fill:'both',...more}),far=innerWidth+40;let done=false;
+ const leave=()=>{if(done)return;done=true;const a=play(show,[{opacity:1},{opacity:0}],260);play(team,[{scale:'1',translate:'0 0'},{scale:'.5',translate:'0 180px'}],260);a.onfinish=()=>show.remove();};
+ show.onclick=e=>{if(!e.target.closest('.sn-sign'))leave();};
+ sign.onclick=()=>{if(done)return;done=true;openStory(year,sample);setTimeout(()=>show.remove(),450);};
+ play(show,[{backgroundColor:'#0000'},{backgroundColor:'#04060fb8'}],700);
+ // Five pushes: the sign moves, the snowman rocks.
+ const push=[];for(let i=0;i<=5;i++){const x=far*(1-i/5);push.push({transform:'translateX('+x+'px)',offset:i/5,easing:'cubic-bezier(.45,0,.25,1)'});}
+ play(man,[{transform:'rotate(5deg)'},{transform:'rotate(-7deg)'}],250,{iterations:10,direction:'alternate'});play(hat,[{transform:'rotate(6deg)'},{transform:'rotate(-9deg)'}],250,{iterations:10,direction:'alternate'});
+ play(team,push,2500,{easing:'linear'}).finished.then(()=>{
+  if(done)return;play(man.querySelector('.sn-wave'),[{transform:'rotate(0)'},{transform:'rotate(-26deg)'}],190,{iterations:4,direction:'alternate'});
+  // A shiver, then it falls apart; the hat lands on the sign.
+  return play(man,[{transform:'none'},{transform:'translateX(-3px) rotate(-2deg)'},{transform:'translateX(3px) rotate(2deg)'},{transform:'none'}],130,{delay:800,iterations:4,fill:'none'}).finished;
+ }).then(()=>{
+  if(done)return;try{tg?.HapticFeedback?.impactOccurred('heavy');}catch(e){}
+  const w=man.offsetWidth,h=man.offsetHeight,left=man.offsetLeft,top=man.offsetTop;
+  play(man,[{transform:'none',opacity:1},{transform:'translateY('+h*.3+'px) scale(1.12,.55)',opacity:.9,offset:.55},{transform:'translateY('+h*.44+'px) scale(1.3,.1)',opacity:0}],420,{easing:'ease-in'});
+  for(let i=0;i<46;i++){
+   const size=6+Math.random()*15,y=h*(.12+.8*Math.random()),x=w*(.5+(Math.random()-.5)*(.35+.5*y/h)),away=(Math.random()-.5)*190,up=-20-Math.random()*70,floor=h-y-size*.4+Math.random()*8,n=node('i','sn-bit');
+   n.style.cssText='width:'+size+'px;height:'+size+'px;left:'+(left+x)+'px;top:'+(top+y)+'px';team.append(n);
+   play(n,[{transform:'scale(.4)',opacity:0},{transform:'translate('+away*.45+'px,'+up+'px)',opacity:1,offset:.3,easing:'ease-in'},{transform:'translate('+away+'px,'+floor+'px)',opacity:1,offset:.72},{transform:'translate('+away*1.06+'px,'+floor+'px) scale(.9)',opacity:0}],1150+Math.random()*350,{delay:90+Math.random()*130,easing:'ease-out'});
+  }
+  const shift=(team.offsetWidth-sign.offsetWidth)/2,to=sign.offsetLeft+sign.offsetWidth-hat.offsetWidth*.95-hat.offsetLeft,down=sign.offsetTop-hat.offsetHeight*.8-hat.offsetTop;
+  play(hat,[{transform:'none'},{transform:'translate('+to*.5+'px,-70px) rotate(-200deg)',offset:.45,easing:'ease-in'},{transform:'translate('+to+'px,'+down+'px) rotate(-350deg)',offset:.85},{transform:'translate('+to+'px,'+(down-7)+'px) rotate(-345deg)',offset:.92},{transform:'translate('+to+'px,'+down+'px) rotate(-350deg)'}],950,{easing:'ease-out'});
+  play(team,[{transform:'none'},{transform:'translateX('+shift+'px)'}],600,{delay:500});
+  play(sign,[{transform:'none'},{transform:'scale(1.07)'}],700,{delay:1250,iterations:Infinity,direction:'alternate',fill:'none'});play(hint,[{opacity:0},{opacity:1}],400,{delay:1200});
+ }).catch(()=>{});
+}
+{
+ // A long press on the cat shows the example at any time of the year.
+ let hold=null,shown=false;const off=e=>{clearTimeout(hold);hold=null;if(shown&&e?.type==='touchend'){shown=false;if(e.cancelable)e.preventDefault();}};
+ document.addEventListener('touchstart',e=>{off();shown=false;if(e.touches.length===1&&e.target.closest?.('.brand-mark')&&view==='home'&&tracks.length>2)hold=setTimeout(()=>{if(snowReady()){shown=true;snowman(new Date().getFullYear(),true);}},900);},{passive:true});
+ for(const ev of ['touchend','touchcancel','touchmove'])document.addEventListener(ev,off,{passive:ev!=='touchend'});
+ document.addEventListener('visibilitychange',()=>{if(!document.hidden&&tracks.length)drawHome();});
 }
 // A song counts as heard after 10 seconds (or half of a very short one); jumps along the song do not count.
 let heardSerial=0,heardDone=0,heardTime=0,heardAt=0;
@@ -668,7 +837,7 @@ function drawHome(force){
  const byId=new Map(tracks.map(t=>[String(t.id),t]));
  drawShelf('recent','Недавно слушали',recentIds().map(id=>byId.get(id)).filter(Boolean).map(t=>[JSON.stringify([t.id,t.title,t.artist,t.cover]),t]),songTile);
  drawShelf('artists','Любимые исполнители',topArtists().map(a=>[a.key,a]),a=>{const art=artistArt(a.name),b=shelfTile(art,a.name,' ','Исполнитель '+a.name);b.artist=a;b.onclick=()=>openArtist(a.name,art);return b;});
- showSound();placeLine();
+ showSound();drawStory();placeLine();
 }
 const heartLine=lineIcon('M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1.1-1.1a5.5 5.5 0 0 0-7.8 7.8L12 21l8.8-8.6a5.5 5.5 0 0 0 0-7.8z'),heartFull=heartLine.replace('fill="none"','fill="currentColor"');
 const solid=d=>'<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="'+d+'"/></svg>',playIcon=solid('M7.5 4.6v14.8c0 .8.9 1.3 1.5.8l10.6-7.4a1 1 0 0 0 0-1.6L9 3.8c-.6-.5-1.5 0-1.5.8z'),pauseIcon=solid('M7 4h3.2v16H7zM13.8 4H17v16h-3.2z');
@@ -955,6 +1124,8 @@ function chooseSort(){
 function viewTracks(v,from=ordered()){
  if(['all','home','wave','playlists'].includes(v))return from;
  if(v.startsWith('ar:')){const k=artistKey(v.slice(3));return from.filter(t=>artistNames(t).some(n=>artistKey(n)===k));}
+ // The songs of a year from its story, the most played first.
+ if(v.startsWith('yr:'))return recapOf(v.slice(3)).songs.slice(0,50).map(x=>x.t);
  if(v==='favorites')return from.filter(t=>isLiked(t.id));
  const name=v.slice(3),ids=new Set(Object.hasOwn(saved.playlists,name)?saved.playlists[name]:[]);
  return from.filter(t=>ids.has(String(t.id)));
@@ -2579,6 +2750,33 @@ html:has(body.paging),html:has(body.tabbing),body.paging,body.tabbing{overflow-x
 .heart-fx .tiny{width:15px;height:15px;color:#ff5f8f}.heart-fx .half{width:25px;height:25px;color:#ff5f8f}.heart-fx svg{display:block;width:100%;height:100%}
 .heart-fx .left{clip-path:polygon(0 0,50% 0,42% 32%,58% 52%,46% 74%,50% 100%,0 100%)}.heart-fx .right{clip-path:polygon(50% 0,100% 0,100% 100%,50% 100%,46% 74%,58% 52%,42% 32%)}
 .heart-fx .flake{width:14px;height:14px;color:#fff}.heart-fx .f1{width:11px;height:11px;color:#9fe0ff}.heart-fx .f2{color:#cfe6ff}
+/* The snowman with the sign and the story of the year. */
+.brand-mark{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+.story-card{margin:0 0 22px;background:linear-gradient(110deg,#ff4fd8b8,#7a3dffc4 52%,#23c4ffa8),#141417;box-shadow:0 0 24px #a45bff4d}.story-card .recap-spark{font-size:25px}.story-card small{color:#ffffffc9}
+.snowshow{position:fixed;inset:0;z-index:18900;overflow:hidden;touch-action:none;display:flex;flex-direction:column;align-items:center;justify-content:center}
+.sn-team{position:relative;width:min(92vw,370px);height:216px}.sn-man{position:absolute;right:0;bottom:0;width:35%;transform-origin:50% 100%}.sn-man svg{display:block;width:100%;overflow:visible}.sn-wave{transform-box:fill-box;transform-origin:0 100%}
+.sn-sign{position:absolute;left:0;bottom:6px;width:68%;height:128px;padding:0;border:2px solid #ffffffb0;border-radius:24px;background:linear-gradient(125deg,#ff4fd8,#7a3dff 52%,#23c4ff);box-shadow:0 14px 50px #7a3dff99;color:#fff;display:grid;align-content:center;justify-items:center;gap:2px}
+.sn-sign::before{content:'';position:absolute;left:10px;right:10px;top:-11px;height:19px;border-radius:12px 12px 9px 9px;background:radial-gradient(circle at 18% 100%,#fff 0 11px,transparent 12px),radial-gradient(circle at 52% 100%,#fff 0 9px,transparent 10px),radial-gradient(circle at 83% 100%,#fff 0 12px,transparent 13px),linear-gradient(transparent 3px,#f4f8ff 3px 13px,transparent 13px)}
+.sn-sign strong{font-size:clamp(24px,7.6vw,31px);font-weight:900;letter-spacing:-.03em}.sn-sign b{font-size:clamp(30px,10vw,40px);line-height:1;font-weight:900;letter-spacing:-.02em}
+.sn-hat{position:absolute;right:8.6%;bottom:calc(min(92vw,370px)*.35*1.2);width:17%;transform-origin:50% 90%;z-index:1;pointer-events:none}.sn-hat svg{display:block;width:100%}
+.sn-bit{position:absolute;border-radius:50%;background:radial-gradient(circle at 38% 30%,#fff,#dbe8fb 65%,#a9c4e8);pointer-events:none;opacity:0}.sn-hint{margin:30px 0 0;color:#fff;font-size:15px;opacity:0}
+.story{--top:14px;position:fixed;inset:0;z-index:19000;background:#090912;color:#fff;overflow:hidden;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}html.tg-fullscreen .story{--top:max(108px,calc(env(safe-area-inset-top,0px) + 56px))}
+.st-bars{position:absolute;z-index:2;top:var(--top);left:16px;right:16px;display:flex;gap:4px;pointer-events:none}.st-bars i{flex:1;height:3px;border-radius:3px;background:#ffffff3d;overflow:hidden}.st-bars b{display:block;height:100%;background:#fff;transform-origin:0 50%;transform:scaleX(0)}
+.st-x{position:absolute;z-index:3;right:12px;top:calc(var(--top) + 12px);width:44px;height:44px;padding:0;border:0;border-radius:50%;background:#ffffff1f;color:#fff}.st-sample{position:absolute;z-index:2;left:18px;top:calc(var(--top) + 24px);margin:0;font-size:12px;color:#ffffff9c;pointer-events:none}
+.st-page{position:absolute;inset:0;max-width:520px;margin:0 auto;padding:calc(var(--top) + 62px) 24px calc(30px + env(safe-area-inset-bottom,0px));display:flex;flex-direction:column;justify-content:center;opacity:0;visibility:hidden;transition:opacity .4s,visibility 0s .4s}.st-page.on{opacity:1;visibility:visible;transition:opacity .4s}
+.st-page::before{content:'';position:absolute;z-index:-1;inset:0 -50vw;background:radial-gradient(90% 50% at 30% 14%,var(--a),transparent),radial-gradient(90% 55% at 72% 94%,var(--b),transparent)}
+.c1{--a:#7a3dff99;--b:#ff4fd855}.c2{--a:#ff4fd888;--b:#7a3dff88}.c3{--a:#ff6a3d80;--b:#7a1d4d99}.c4{--a:#12b88a70;--b:#23c4ff60}.c5{--a:#1687ff88;--b:#23c4ff55}.c6{--a:#ffb03d70;--b:#ff4fd860}.c7{--a:#23c4ff70;--b:#7a3dff80}.c8{--a:#2c3f92;--b:#5b2b8a90}.c9{--a:#7a3dff66;--b:#23c4ff44}
+.st-page>*{opacity:0;flex:none}.st-page.on>*{animation:st-up .65s cubic-bezier(.2,.8,.2,1) both;animation-delay:calc(var(--i,0)*.25s + .15s)}@keyframes st-up{from{opacity:0;transform:translateY(32px)}to{opacity:1;transform:none}}
+.st-page p{margin:0;font-size:17px;line-height:1.4;color:#ffffffc4}.st-page h2{margin:8px 0 12px;font-size:clamp(36px,12vw,54px);line-height:1.02;font-weight:900;letter-spacing:-.045em;overflow-wrap:anywhere}.st-page .st-less{font-size:clamp(27px,8.4vw,36px)}.st-page .st-name{font-size:clamp(25px,8vw,36px);display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;padding-bottom:3px}.st-page .st-num{font-size:clamp(66px,22vw,104px);font-variant-numeric:tabular-nums}.st-gap{margin-top:38px!important}
+.mid{text-align:center;align-items:center}.st-cat{width:120px;height:120px;margin-bottom:34px}.st-cat svg{display:block;width:100%;height:100%;overflow:visible;transform-origin:50% 80%;animation:st-nod .55s ease-in-out infinite alternate}@keyframes st-nod{from{transform:rotate(-7deg)}to{transform:rotate(7deg) translateY(5px)}}
+.st-three{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;width:100%;margin-top:24px}.st-three button{min-width:0;padding:0;border:0;background:none;color:#fff;transition:transform .3s,opacity .3s}.st-three .pl-art{width:100%;border-radius:18px}.st-three small{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;margin-top:9px;font-size:13px;line-height:1.25}.st-three .right{transform:scale(1.1);opacity:1}.st-three .right .pl-art{box-shadow:0 0 0 3px #7cf5b3,0 0 36px #7cf5b38c}.st-three .wrong{opacity:.3;transform:scale(.9)}
+.st-page .st-win{width:min(58vw,30vh,240px);margin-bottom:28px;border-radius:26px;box-shadow:0 18px 70px #ff6a3d66}.st-page .st-win.round{border-radius:50%;box-shadow:0 18px 70px #ffb03d59}
+.st-path{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px 10px;margin-top:10px}.st-path div{min-width:0}.on .st-path div{animation:st-up .5s cubic-bezier(.2,.8,.2,1) both;animation-delay:calc(var(--n)*.16s + .7s)}.st-path .pl-art{width:100%;max-width:13vh;border-radius:13px}.st-path b,.st-path small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.st-path b{margin-top:5px;font-size:12px}.st-path small{font-size:11px;color:#ffffff9c}
+.st-stars>div{display:flex;align-items:center;gap:13px;margin-top:14px}.on .st-stars>div{animation:st-side .6s cubic-bezier(.2,.8,.2,1) both;animation-delay:calc(var(--n)*.45s + .7s)}@keyframes st-side{from{opacity:0;transform:translateX(70px)}to{opacity:1;transform:none}}.st-stars b{width:22px;font-size:22px}.st-stars [data-place="1"] b{color:#ffcf4a}.st-stars .pl-art{flex:none;width:54px;border-radius:50%}.st-stars span:not([class]){flex:1;min-width:0;font-size:18px;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.st-stars small{color:#ffffffb0;font-size:14px}
+.st-face{font-size:112px;line-height:1.15;margin-bottom:18px}.st-card{padding:24px;border-radius:28px;background:linear-gradient(135deg,#ff4fd8,#7a3dff 52%,#23c4ff);box-shadow:0 18px 60px #7a3dff66}.st-card dl{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin:20px 0 0}.st-card dt{font-size:13px;color:#ffffffd0}.st-card dd{margin:3px 0 0;font-size:17px;font-weight:800;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}
+.st-btn{min-height:54px;margin-top:20px;border:0;border-radius:18px;background:#fff;color:#14101f;font-size:17px;font-weight:700}.st-btn.second{margin-top:10px;background:#ffffff24;color:#fff}.st-btn:disabled{opacity:.5}
+@media(max-height:640px){.st-cat,.st-face{margin-bottom:8px}.st-stars>div{margin-top:8px}.st-stars .pl-art{width:42px}.st-gap{margin-top:18px!important}}
+@media(prefers-reduced-motion:reduce){.st-page.on>*,.on .st-path div,.on .st-stars>div{animation-name:st-fade}.st-cat svg{animation:none}@keyframes st-fade{from{opacity:0}to{opacity:1}}}
 /* Winter: a hat for the cat, a cold background with northern lights at the top. The gradients stand still, so they cost nothing. */
 .cat-hat{display:none}.winter .cat-hat{display:inline}.brand-mark svg{overflow:visible}
 /* On a short page the background still reaches the bottom of the screen: otherwise it ends with a hard edge. */
