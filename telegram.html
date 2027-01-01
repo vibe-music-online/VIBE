@@ -552,14 +552,14 @@ function openRecap(){
  box.append(chips,body,share);draw();chips.querySelector('.on')?.scrollIntoView({block:'nearest',inline:'center'});
 }
 function loadPicture(src){return new Promise(done=>{const img=new Image();img.onload=()=>done(img);img.onerror=()=>done(null);img.src=src;});}
-async function recapPicture(period){
- const r=recapOf(period),W=1080,H=1350,cv=document.createElement('canvas'),c=cv.getContext('2d'),top=r.songs[0]?.t,font=(size,weight)=>{c.font=weight+' '+size+'px -apple-system,system-ui,sans-serif';};cv.width=W;cv.height=H;
+async function recapPicture(period,sample=null){
+ const r=sample||recapOf(period),W=1080,H=1350,cv=document.createElement('canvas'),c=cv.getContext('2d'),top=r.songs[0]?.t,font=(size,weight)=>{c.font=weight+' '+size+'px -apple-system,system-ui,sans-serif';};cv.width=W;cv.height=H;
  const line=(text,x,y,width)=>{let s=text;while(s.length>1&&c.measureText(s).width>width)s=s.slice(0,-1);if(s!==text){while(s.length>1&&c.measureText(s+'…').width>width)s=s.slice(0,-1);s=s.trimEnd()+'…';}c.fillText(s,x,y);};
  c.fillStyle='#0b0914';c.fillRect(0,0,W,H);
  for(const [x,y,size,color] of [[120,140,760,'255,79,216'],[1000,420,800,'122,61,255'],[260,1330,780,'35,140,255']]){const g=c.createRadialGradient(x,y,0,x,y,size);g.addColorStop(0,'rgba('+color+',.5)');g.addColorStop(1,'rgba('+color+',0)');c.fillStyle=g;c.fillRect(0,0,W,H);}
  const mark=document.querySelector('.brand-mark svg')?.cloneNode(true);
  if(mark){if(!document.documentElement.classList.contains('winter'))mark.querySelector('.cat-hat')?.remove();mark.setAttribute('xmlns','http://www.w3.org/2000/svg');mark.setAttribute('viewBox','0 -7 48 55');mark.setAttribute('width','96');mark.setAttribute('height','110');const img=await loadPicture('data:image/svg+xml,'+encodeURIComponent(mark.outerHTML));if(img)c.drawImage(img,W-72-96,56,96,110);}
- const [y,m]=period.split('-');c.fillStyle='#ffffffc8';font(42,600);c.fillText(m?'Мой '+monthNames[m-1].toLowerCase()+' '+y:'Мой '+y+' год',72,112);
+ const [y,m]=period.split('-');c.fillStyle='#ffffffc8';font(42,600);c.fillText(m?'Мой '+monthNames[m-1].toLowerCase()+' '+y:(sample?'Пример: мой ':'Мой ')+y+' год',72,112);
  c.fillStyle='#fff';font(112,800);line(soundText(r.time),72,240,W-144);c.fillStyle='#ffffffb0';font(38,500);c.fillText('музыки · '+songsWord(r.count),72,302);
  if(top){
   const disk=covers.has(top.id)?null:await readCover(top),url=disk&&URL.createObjectURL(disk),img=covers.has(top.id)||url?await loadPicture(covers.get(top.id)||url):null;
@@ -722,12 +722,12 @@ function openStory(year,sample=false){
   const card=node('div','st-card'),facts=node('dl'),go=node('button','st-btn','Слушать мой '+year),share=node('button','st-btn second','Поделиться картинкой');go.type=share.type='button';card.append(node('p','','VIBE'),big('Мой '+year),facts);
   for(const [k,v] of [['Музыка звучала',soundText(s.time)],['Песня года',s.ranked[0].t.title||'Без названия'],['Исполнитель года',s.stars[0]?.name||'–'],['Звание',s.who[1]]]){const d=node('div');d.append(node('dt','',k),node('dd','',v));facts.append(d);}
   go.onclick=()=>{close();shuffle=false;playFrom(sample?'all':'yr:'+year,s.ranked[0].t);buttons();};
-  share.onclick=async()=>{share.disabled=true;try{showPicture(await recapPicture(String(year)),String(year));}catch(e){console.debug('[VIBE story]',e);toast('Картинка не получилась. Попробуй ещё раз.');}finally{share.disabled=false;}};
+  share.onclick=async()=>{share.disabled=true;try{showPicture(await recapPicture(String(year),sample?{time:s.time,count:s.ranked.length,songs:s.ranked,artists:s.stars}:null),String(year));}catch(e){console.debug('[VIBE story]',e);toast('Картинка не получилась. Попробуй ещё раз.');}finally{share.disabled=false;}};
   page('c9','all',[card,go,share],{stay:Infinity});
  }
  const road=winterRoad(pages.map(p=>p.stop));box.prepend(road.land);box.append(road.fall);bars.append(...pages.map(()=>{const i=node('i');i.append(node('b'));return i;}));box.append(bars,x);if(sample)box.append(node('p','st-sample','Пример, цифры придуманы'));
- let at=-1,part=0,last=performance.now(),touch=null;
- const go=i=>{if(i<0||i>=pages.length)return;at=i;part=0;pages.forEach((p,n)=>p.n.classList.toggle('on',n===i));road.go(i);pages[i].start?.();};
+ let at=-1,part=0,last=performance.now(),touch=null,pressed=null,turned=0;
+ const go=i=>{if(i<0||i>=pages.length)return;at=i;part=0;turned=performance.now();pages.forEach((p,n)=>p.n.classList.toggle('on',n===i));road.go(i);pages[i].start?.();};
  const close=()=>{if(!storyOpen)return;storyOpen=false;const a=motion(box,[{opacity:1,transform:'none'},{opacity:0,transform:'translateY(60px) scale(.96)'}],240);box.style.opacity='0';if(a)a.onfinish=a.oncancel=()=>box.remove();else box.remove();};
  const tick=now=>{
   if(!box.isConnected||!storyOpen)return;const d=Math.min(.1,(now-last)/1000);last=now;
@@ -735,7 +735,9 @@ function openStory(year,sample=false){
   [...bars.children].forEach((b,i)=>{b.firstChild.style.transform='scaleX('+(i<at?1:i>at?0:Number.isFinite(pages[at].stay)?Math.min(1,part):1)+')';});requestAnimationFrame(tick);
  };
  x.onclick=close;
- box.addEventListener('pointerdown',e=>{if(e.isPrimary)touch={x:e.clientX,y:e.clientY,at:e.timeStamp,button:!!e.target.closest('button')};});
+ // The touch that turns the page must not press a button that has just come up under the finger.
+ box.addEventListener('click',e=>{const b=e.target.closest('button');if(e.detail&&b&&(b!==pressed||b!==x&&performance.now()-turned<600)){e.preventDefault();e.stopPropagation();}},true);
+ box.addEventListener('pointerdown',e=>{pressed=e.target.closest('button');if(e.isPrimary)touch={x:e.clientX,y:e.clientY,at:e.timeStamp,button:!!e.target.closest('button')};});
  box.addEventListener('pointerup',e=>{
   const t=touch;touch=null;if(!t||!e.isPrimary)return;const dx=e.clientX-t.x,dy=e.clientY-t.y;
   if(dy>80&&dy>Math.abs(dx)*1.3){close();return;}if(Math.abs(dx)>50&&Math.abs(dx)>Math.abs(dy)){go(at+(dx<0?1:-1));return;}
@@ -2842,7 +2844,7 @@ html:has(body.paging),html:has(body.tabbing),body.paging,body.tabbing{overflow-x
 @keyframes sl-sway{from{transform:rotate(-2.5deg)}to{transform:rotate(2.5deg)}}@keyframes sl-hop{0%,55%,100%{transform:none}12%{transform:scale(1.1,.88)}32%{transform:translateY(-38%) scale(.96,1.05)}48%{transform:scale(1.08,.9)}}@keyframes sl-dance{from{transform:rotate(-7deg) translateY(0)}50%{transform:translateY(-7%)}to{transform:rotate(7deg) translateY(0)}}@keyframes sl-leap{0%,100%{transform:translateX(-55%) rotate(0)}24%{transform:translateY(-36%) rotate(-7deg)}46%{transform:translateX(55%)}50%{transform:translateX(55%) scaleX(-1)}74%{transform:translateY(-36%) scaleX(-1) rotate(-7deg)}96%{transform:translateX(-55%) scaleX(-1)}}@keyframes sl-float{0%{transform:translateY(40%) scale(.7);opacity:0}30%,65%{opacity:1}100%{transform:translateY(-70%) rotate(14deg);opacity:0}}
 .wa-wave{transform-box:fill-box;transform-origin:100% 100%;animation:sl-wave .55s ease-in-out infinite alternate}.wa-wave.r{transform-origin:0 100%;animation-delay:-.3s}@keyframes sl-wave{from{transform:rotate(-14deg)}to{transform:rotate(16deg)}}.wa-nod{transform-box:fill-box;transform-origin:30% 100%;animation:sl-wave 1.1s ease-in-out infinite alternate;animation-name:sl-nod}@keyframes sl-nod{from{transform:rotate(-4deg)}to{transform:rotate(6deg)}}
 .wa-light{animation:sl-light 1.2s ease-in-out infinite alternate}.l1{animation-delay:-.5s}.l2{animation-delay:-1s}@keyframes sl-light{from{opacity:.25}to{opacity:1}}.wa-smoke{transform-box:fill-box;animation:sl-smoke 2.6s ease-out infinite}@keyframes sl-smoke{from{transform:none;opacity:1}to{transform:translate(12px,-30px) scale(2.2);opacity:0}}
-.sl-team{left:0;bottom:calc(var(--land)*.14);display:flex;align-items:flex-end;gap:2px;transform:none}.on .sl-team{animation:sl-ride 5.2s linear infinite}@keyframes sl-ride{from{transform:translateX(-105%)}to{transform:translateX(105vw)}}.sl-team .wa{animation:sl-trot .42s ease-in-out infinite alternate}.sl-team .wa:nth-child(2){animation-delay:-.2s}@keyframes sl-trot{from{transform:translateY(0) rotate(-1.5deg)}to{transform:translateY(-6%) rotate(1.5deg)}}.sl-team .wa-leg{transform-box:fill-box;transform-origin:50% 0;animation:sl-leg .36s ease-in-out infinite alternate}.sl-team .wa-leg.b{animation-direction:alternate-reverse}@keyframes sl-leg{from{transform:rotate(-26deg)}to{transform:rotate(26deg)}}
+.sl-team{left:0;bottom:calc(var(--land)*.14);display:flex;align-items:flex-end;gap:2px;transform:none}.sl-stop>.sl-team{animation:sl-ride 5.2s linear infinite}@keyframes sl-ride{from{transform:translateX(-105%)}to{transform:translateX(105vw)}}.sl-team .wa{animation:sl-trot .42s ease-in-out infinite alternate}.sl-team .wa:nth-child(2){animation-delay:-.2s}@keyframes sl-trot{from{transform:translateY(0) rotate(-1.5deg)}to{transform:translateY(-6%) rotate(1.5deg)}}.sl-team .wa-leg{transform-box:fill-box;transform-origin:50% 0;animation:sl-leg .36s ease-in-out infinite alternate}.sl-team .wa-leg.b{animation-direction:alternate-reverse}@keyframes sl-leg{from{transform:rotate(-26deg)}to{transform:rotate(26deg)}}
 .sl-fall i{position:absolute;top:-10px;border-radius:50%;background:#fff;animation:sl-fall linear infinite}@keyframes sl-fall{to{transform:translate(var(--drift),104vh)}}
 @media(max-height:740px){.story{--land:15vh}.st-stars>div{margin-top:8px}.st-stars .pl-art{width:44px}.st-path{gap:7px 10px}.st-path .pl-art{max-width:8vh}}@media(max-height:600px){.story{--land:12vh}}@media(prefers-reduced-motion:reduce){.st-land *,.sl-fall i{animation:none!important;transition:none!important}.sl-fall{display:none}.sl-team{left:20%}}
 /* Winter: a hat for the cat, a cold background with northern lights at the top. The gradients stand still, so they cost nothing. */
