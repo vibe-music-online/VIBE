@@ -201,6 +201,8 @@ async function setup(db){
  if(!await hasOld()){try{await db.exec('ALTER TABLE tracks ADD COLUMN old_name TEXT');}catch(e){if(!await hasOld())throw e;}}
  // One row per invitation; id is the person who used it. A person with a row here has access.
  await db.exec('CREATE TABLE IF NOT EXISTS guests (code TEXT PRIMARY KEY, made INTEGER NOT NULL, id TEXT, name TEXT);');
+ // Requests for access: one row per person, state is 'wait' or 'no'.
+ await db.exec("CREATE TABLE IF NOT EXISTS asks (id TEXT PRIMARY KEY, name TEXT NOT NULL, nick TEXT, at INTEGER NOT NULL, state TEXT NOT NULL);");
  // Messages of every chat, so that /clean touches only the chat it was sent from.
  await db.exec('CREATE TABLE IF NOT EXISTS chat_log (owner TEXT NOT NULL, id INTEGER NOT NULL, at INTEGER NOT NULL, PRIMARY KEY(owner,id));');
  schemaReady=true;
@@ -221,10 +223,13 @@ async function allowed(env,id){
  return true;
 }
 // One link lets in one person. The single UPDATE decides who was first.
+const personName=person=>[person.first_name,person.last_name].filter(Boolean).join(' ').replace(/[\s/]+/g,' ').trim().slice(0,60)||'Без имени';
 async function useInvite(env,code,person){
- const name=[person.first_name,person.last_name].filter(Boolean).join(' ').replace(/[\s/]+/g,' ').trim().slice(0,60)||'Без имени';
+ const name=personName(person);
  const used=await env.DB.prepare('UPDATE guests SET id=?,name=? WHERE code=? AND id IS NULL AND made>?').bind(String(person.id),name,code,now()-INVITE_DAYS*86400).run();
- return used.meta.changes>0?name:null;
+ if(!used.meta.changes)return null;
+ await env.DB.prepare('DELETE FROM asks WHERE id=?').bind(String(person.id)).run();
+ return name;
 }
 async function chatMenu(env,id){
  const commands=[{command:'start',description:'🎵 Открыть VIBE'},{command:'clean',description:'🧹 Очистить чат'}];
@@ -237,6 +242,50 @@ async function chatMenu(env,id){
 // Writing the log must never stop a song from being saved.
 async function logMessage(env,chat,id,at=now()){try{await env.DB.prepare('INSERT OR IGNORE INTO chat_log(owner,id,at) VALUES(?,?,?)').bind(String(chat),id,at).run();}catch(e){console.log('log',e.message);}}
 async function say(env,chat,text,more){const sent=await tg(env.BOT_TOKEN,'sendMessage',{chat_id:chat,text,...more});await logMessage(env,chat,sent.message_id);}
+async function welcome(env,id){
+ await chatMenu(env,id);
+ await say(env,Number(id),'Привет! Добро пожаловать в VIBE Music 🎧\n\nПересылай сюда песни из Telegram, и они появятся в твоём плеере. Он открывается кнопкой ниже.\n\nБиблиотека у тебя своя: другие пользователи её не видят. Список твоих песен хранится на сервере бота.',{reply_markup:openButton});
+}
+// A stranger may ask for access with a button; only the owner decides. One request a week from a person, ASKS_A_DAY from everybody.
+const ASK_DAYS=7,ASKS_A_DAY=30;
+const askButton={inline_keyboard:[[{text:'🙋 Попросить доступ',callback_data:'ask'}]]};
+const askCard=(env,x)=>say(env,Number(env.OWNER_ID),'🙋 Просит доступ к VIBE\n\nИмя: '+x.name+(x.nick?'\nНик: @'+x.nick:'\nНика нет'),{link_preview_options:{is_disabled:true},reply_markup:{inline_keyboard:[[{text:'✅ Пустить',callback_data:'yes_'+x.id},{text:'✖️ Отказать',callback_data:'no_'+x.id}]]}});
+async function pressed(env,q){
+ const id=String(q.from.id),data=q.data||'';
+ const answer=(text,alert=false)=>tg(env.BOT_TOKEN,'answerCallbackQuery',{callback_query_id:q.id,text,show_alert:alert}).catch(()=>{});
+ const rewrite=(text,more)=>tg(env.BOT_TOKEN,'editMessageText',{chat_id:q.message.chat.id,message_id:q.message.message_id,text,...more}).catch(()=>{});
+ if(data==='ask'){
+  if(await allowed(env,id)){await rewrite('У тебя уже есть доступ 🎧',{reply_markup:openButton});return answer('У тебя уже есть доступ');}
+  const today=await env.DB.prepare('SELECT COUNT(*) AS n FROM asks WHERE at>?').bind(now()-86400).first();
+  if(today.n>=ASKS_A_DAY)return answer('Сегодня слишком много запросов. Попробуй завтра.',true);
+  const x={id,name:personName(q.from),nick:q.from.username||null};
+  const added=await env.DB.prepare("INSERT INTO asks(id,name,nick,at,state) VALUES(?,?,?,?,'wait') ON CONFLICT(id) DO UPDATE SET name=excluded.name,nick=excluded.nick,at=excluded.at,state='wait' WHERE asks.at<?").bind(id,x.name,x.nick,now(),now()-ASK_DAYS*86400).run();
+  if(added.meta.changes>0){
+   try{await askCard(env,x);}
+   catch(e){await env.DB.prepare('DELETE FROM asks WHERE id=?').bind(id).run();return answer('Не получилось отправить запрос. Попробуй ещё раз позже.',true);}
+  }
+  await rewrite('Запрос отправлен ✅\n\nЕсли владелец откроет доступ, бот напишет тебе сюда.');
+  return answer(added.meta.changes>0?'Запрос отправлен':'Запрос уже отправлен');
+ }
+ const choice=/^(yes|no)_(\d+)$/.exec(data);
+ if(!choice||id!==env.OWNER_ID)return answer('');
+ const who=choice[2],x=await env.DB.prepare('SELECT name,state FROM asks WHERE id=?').bind(who).first();
+ if(await allowed(env,who)){await rewrite('✅ '+(x?.name||'Этот человек')+' уже пользуется VIBE. Список: /friends');return answer('Доступ уже открыт');}
+ if(x?.state!=='wait'){await rewrite('Этот запрос уже закрыт. Пригласить человека: /invite');return answer('Запрос уже закрыт');}
+ if(choice[1]==='no'){
+  await env.DB.prepare("UPDATE asks SET state='no' WHERE id=?").bind(who).run();
+  await rewrite('✖️ Отказано: '+x.name+'\n\nЕсли передумаешь, отправь ссылку: /invite');return answer('Отказано');
+ }
+ // Both changes happen together, so a second press cannot add the same person twice.
+ const code=[...crypto.getRandomValues(new Uint8Array(16))].map(n=>n.toString(16).padStart(2,'0')).join('');
+ const [added]=await env.DB.batch([
+  env.DB.prepare("INSERT INTO guests(code,made,id,name) SELECT ?,?,id,name FROM asks WHERE id=? AND state='wait' AND NOT EXISTS(SELECT 1 FROM guests WHERE id=?)").bind(code,now(),who,who),
+  env.DB.prepare('DELETE FROM asks WHERE id=?').bind(who)]);
+ if(!added.meta.changes)return answer('Запрос уже закрыт');
+ const told=await welcome(env,who).then(()=>true,()=>false);
+ await rewrite('✅ '+x.name+' теперь пользуется VIBE. Список: /friends'+(told?'':'\n\nНаписать этому человеку бот не смог: возможно, он остановил бота.'));
+ return answer('Доступ открыт');
+}
 // /clean: logged messages of this chat for the last 48 hours except the songs of the library. Telegram does not let bots delete older ones.
 // Message numbers are shared by all chats of a bot, so never delete a number that is not in the log of this chat.
 async function cleanChat(env,chat,owner,last){
@@ -273,25 +322,28 @@ export default {async fetch(req,env,ctx){
  if(['/setup','/webhook'].includes(u.pathname))await setup(env.DB);
  if(u.pathname==='/setup'&&req.method==='POST'){
  if(req.headers.get('X-Setup-Secret')!==env.WEBHOOK_SECRET)return json({error:'Forbidden'},403);
- await tg(env.BOT_TOKEN,'setWebhook',{url:u.origin+'/webhook',secret_token:env.WEBHOOK_SECRET,allowed_updates:['message']});
+ await tg(env.BOT_TOKEN,'setWebhook',{url:u.origin+'/webhook',secret_token:env.WEBHOOK_SECRET,allowed_updates:['message','callback_query']});
  // The commands behind the menu button next to the message field.
  await chatMenu(env,env.OWNER_ID);
  return json({ok:true});
  }
  if(u.pathname==='/webhook'&&req.method==='POST'){
  if(req.headers.get('X-Telegram-Bot-Api-Secret-Token')!==env.WEBHOOK_SECRET)return json({error:'Forbidden'},403);
- const update=await req.json();const m=update.message;
+ const update=await req.json();const m=update.message,q=update.callback_query;
+ if(q){if(q.message?.chat?.type==='private'&&q.from&&!q.from.is_bot)await pressed(env,q);return json({ok:true});}
  if(m?.chat?.type!=='private'||!m.from||m.from.is_bot)return json({ok:true});
  const owner=String(m.from.id),isOwner=owner===env.OWNER_ID,start=/^\/start(?: ([a-f0-9]{32}))?$/.exec(m.text||'');
  if(!await allowed(env,owner)){
   const name=start?.[1]?await useInvite(env,start[1],m.from):null;
   if(!name){
-   if(m.text?.startsWith('/start'))await tg(env.BOT_TOKEN,'sendMessage',{chat_id:m.chat.id,text:start?.[1]?'Эта ссылка уже использована или устарела. Попроси новую у того, кто тебя пригласил.':'🎧 VIBE Music – личный плеер, вход по приглашению. Попроси ссылку у владельца.'}).catch(()=>{});
+   if(m.text?.startsWith('/start')){
+    await logMessage(env,m.chat.id,m.message_id,m.date);
+    await say(env,m.chat.id,(start?.[1]?'Эта ссылка уже использована или устарела. Попроси новую у того, кто тебя пригласил, или нажми кнопку ниже, чтобы отправить запрос владельцу.':'🎧 VIBE Music – личный плеер, вход по приглашению.\n\nХочешь попробовать? Нажми кнопку, и владелец получит запрос.')+' Он увидит твоё имя и ник в Telegram.',{reply_markup:askButton}).catch(()=>{});
+   }
    return json({ok:true});
   }
   guestSeen.set(owner,Date.now()+60*1000);
-  await logMessage(env,m.chat.id,m.message_id,m.date);await chatMenu(env,owner);
-  await say(env,m.chat.id,'Привет! Добро пожаловать в VIBE Music 🎧\n\nПересылай сюда песни из Telegram, и они появятся в твоём плеере. Он открывается кнопкой ниже.\n\nБиблиотека у тебя своя: другие пользователи её не видят. Список твоих песен хранится на сервере бота.',{reply_markup:openButton});
+  await logMessage(env,m.chat.id,m.message_id,m.date);await welcome(env,owner);
   await say(env,Number(env.OWNER_ID),'👋 '+name+' теперь пользуется VIBE. Список: /friends').catch(()=>{});
   return json({ok:true});
  }
@@ -307,6 +359,8 @@ export default {async fetch(req,env,ctx){
  if(isOwner&&m.text==='/friends'){
   const people=(await env.DB.prepare('SELECT id,name FROM guests WHERE id IS NOT NULL ORDER BY rowid LIMIT 40').all()).results;
   await say(env,m.chat.id,people.length?'👥 Пользуются VIBE:\n\n'+people.map(p=>p.name+'\nзакрыть доступ: /off_'+p.id).join('\n\n'):'Пока пользуешься только ты. Пригласить друга: /invite');
+  // /clean also removes the requests from the chat, so the ones still waiting are shown again here.
+  for(const x of (await env.DB.prepare("SELECT id,name,nick FROM asks WHERE state='wait' ORDER BY at DESC LIMIT 10").all()).results)await askCard(env,x);
   return json({ok:true});
  }
  const off=isOwner&&/^\/off_(\d+)$/.exec(m.text||'');

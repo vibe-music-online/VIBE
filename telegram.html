@@ -1244,7 +1244,7 @@ function explainError(e,retry){
  nativeLog('error '+e.name+': '+e.message+(playbackInfo?' · '+playbackInfo:''));
  const code=Number(/^HTTP (\d+)$/.exec(e.message)?.[1]);
  if(code===401)return 'Плеер открыт слишком давно. Закрой его и открой снова через кнопку бота.';
- if(code===403)return 'Нет доступа. VIBE работает по приглашению: попроси ссылку у того, кто им пользуется.';
+ if(code===403)return 'Нет доступа. VIBE работает по приглашению: нажми «Старт» в чате с ботом и попроси доступ.';
  if(code===404)return 'Этой песни больше нет в библиотеке.';
  if(code===413)return 'Файл больше 20 МБ, Telegram не отдаёт такие боту. Пришли боту эту песню файлом поменьше.';
  if(e.name==='NotAllowedError')return 'Телефон не дал включить песню автоматически. Нажми ▶.';
