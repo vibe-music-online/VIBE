@@ -216,6 +216,7 @@ const lineIcon=d=>'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" st
 const plIcons={back:lineIcon('M15 5l-7 7 7 7'),plus:lineIcon('M12 5v14M5 12h14'),edit:lineIcon('M4 20l1-4L16.5 4.5a2.1 2.1 0 0 1 3 3L8 19z'),mix:lineIcon('M3 6h2c5 0 7 12 12 12h4m-3-3 3 3-3 3M3 18h2c5 0 7-12 12-12h4m-3-3 3 3-3 3')};
 // No note while a cover is on its way: it appears only if there is still nothing to show.
 function paintTile(tile,src,id){
+ const ready=src&&readyPic(src);if(ready){ready.onerror=()=>fallbackArt(tile,id);tile.replaceChildren(ready);return;}
  if(src){const img=node('img');img.alt='';img.decoding='sync';img.src=src;img.onerror=()=>fallbackArt(tile,id);tile.replaceChildren(img);}
  else setTimeout(()=>{if(tile.isConnected&&!tile.childNodes.length)fallbackArt(tile,id);},900);
 }
@@ -1383,7 +1384,14 @@ const coverWatch=new IntersectionObserver(entries=>{
 let drawnAs='';
 function drawnKey(){return JSON.stringify([view,query,sortMode]);}
 function render(){const as=drawnKey(),same=as===drawnAs;drawnAs=as;if(same)keepPlace(drawAll);else drawAll();}
+// Covers already loaded move to the new drawing: a new picture needs a moment to load, and all rows would blink.
+let readyPics=null;
+function readyPic(src){return readyPics?.get(src)?.pop();}
 function drawAll(){
+ readyPics=new Map();for(const img of list.querySelectorAll('.art img,.pl-tile img'))if(img.complete&&img.naturalWidth)readyPics.set(img.src,[...readyPics.get(img.src)||[],img]);
+ try{drawList();}finally{readyPics=null;}
+}
+function drawList(){
  coverWatch.disconnect();list.replaceChildren();
  const tabs=el('tabs');tabs.replaceChildren();for(const [id,label] of [['home','Главная'],['all','Коллекция'],['playlists','Плейлисты']]){const b=document.createElement('button');b.dataset.view=id;b.className='chip'+(view===id||id==='playlists'&&view.startsWith('pl:')||id==='home'&&view.startsWith('ar:')||id==='all'&&view==='favorites'?' active':'');b.textContent=label;b.onclick=()=>showView(id);tabs.append(b);}document.body.dataset.playlist=String((view==='favorites'||/^(pl|ar):/.test(view))&&!query.trim());document.body.dataset.view=view.split(':')[0];document.body.dataset.empty=String(!tracks.length);document.body.dataset.artist=String(view.startsWith('ar:'));drawHome();
  drawSection();
@@ -1514,7 +1522,7 @@ function vibePaintMini(node,src,id){
  img.onerror=()=>{none();if(token===miniArtToken&&selected?.id===id)theme(id,null);};
  img.src=src;
 }
-function paint(node,src,id=selected?.id||'vibe'){if(node.id==='fullArt'){vibePaintFull(node,src,id);return;}if(node.id==='miniArt'){vibePaintMini(node,src,id);return;}node.replaceChildren();if(src){const img=document.createElement('img');img.alt='';img.onload=()=>{node.style.textShadow='none';node.replaceChildren(img);};img.onerror=()=>{img.remove();if(!node.childNodes.length)fallbackArt(node,id);if(selected?.id===id)theme(id,null);};img.src=src;if(!node.childNodes.length)fallbackArt(node,id);}else fallbackArt(node,id);}
+function paint(node,src,id=selected?.id||'vibe'){if(node.id==='fullArt'){vibePaintFull(node,src,id);return;}if(node.id==='miniArt'){vibePaintMini(node,src,id);return;}node.replaceChildren();const ready=src&&readyPic(src);if(ready){ready.onload=ready.onerror=null;node.style.textShadow='none';node.append(ready);return;}if(src){const img=document.createElement('img');img.alt='';img.onload=()=>{node.style.textShadow='none';node.replaceChildren(img);};img.onerror=()=>{img.remove();if(!node.childNodes.length)fallbackArt(node,id);if(selected?.id===id)theme(id,null);};img.src=src;if(!node.childNodes.length)fallbackArt(node,id);}else fallbackArt(node,id);}
 function setCover(id,src){nativeMetadata(id,src);if(selected?.id===id){paint(el('miniArt'),src,id);paint(el('fullArt'),src,id);if(src)theme(id,src);else{++toneToken;paintBlob([fallbackTone(id)]);el('full').style.setProperty('--album-rgb',fallbackTone(id).join(','));}}for(const b of list.querySelectorAll('.track'))if(b.dataset.id===String(id))paint(b.querySelector('.art'),src,id);for(const n of document.querySelectorAll('.pl-tile'))if(src&&n.dataset.art===String(id))paintTile(n,src,id);}function rememberCover(id,blob,version=''){if(covers.has(id))return covers.get(id);if(version!==null)keepCover(id,blob,version);const url=URL.createObjectURL(blob);covers.set(id,url);while(covers.size>60){const oldest=covers.keys().next().value;if(oldest===id)break;const old=covers.get(oldest);covers.delete(oldest);if(selected?.id!==oldest)URL.revokeObjectURL(old);}return url;}function embedded(blob,id,ticket){if(!window.jsmediatags||covers.has(id))return Promise.resolve(false);return new Promise(resolve=>{let done=false;const finish=v=>{if(!done){done=true;resolve(v);}};const timer=setTimeout(()=>finish(false),12000);try{window.jsmediatags.read(blob,{onSuccess:tag=>{try{const p=tag.tags.picture;if(done||!p?.data?.length){clearTimeout(timer);finish(false);return;}if(!covers.has(id)){const url=rememberCover(id,new Blob([new Uint8Array(p.data)],{type:p.format||'image/jpeg'}));setCover(id,url);}clearTimeout(timer);finish(true);}catch(e){clearTimeout(timer);finish(false);}},onError:()=>{clearTimeout(timer);finish(false);}});}catch(e){clearTimeout(timer);finish(false);}});}
 let tagLoader=null;
 function loadTags(){if(window.jsmediatags)return Promise.resolve(true);if(tagLoader)return tagLoader;tagLoader=new Promise(resolve=>{const urls=['https://unpkg.com/jsmediatags@3.9.7/dist/jsmediatags.min.js','https://cdnjs.cloudflare.com/ajax/libs/jsmediatags/3.9.7/jsmediatags.min.js'];let i=0;function next(){if(window.jsmediatags){resolve(true);return;}if(i===urls.length){resolve(false);return;}const script=document.createElement('script');script.src=urls[i++];script.onload=next;script.onerror=next;document.head.append(script);}next();});return tagLoader;}
