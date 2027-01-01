@@ -528,6 +528,13 @@ const heardRecord=sharedRecord(heardKey,()=>heard,(mine,base,kept)=>{
 });
 function keepHeard(){heardRecord.keep();}
 function pullCounts(){heardRecord.pull();monthsRecord.pull();}
+// The plays of a month are counted only since the evening of 1.01.2027, its seconds since 31.12.2026. The totals of this phone are
+// no older than that, so in January 2027 they fill the gap. Written at once: another window must not add them a second time.
+if(monthNow()==='2027-01'&&months['2027-01']){
+ const m=months['2027-01'];let more=false;m.plays??={};
+ for(const [id,n] of Object.entries(heard.plays))if(n>(m.plays[id]||0)){setOwn(m.plays,id,n);more=true;}
+ if(more){m.fresh=true;keepMonths();}
+}
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)pullCounts();});
 // Seconds of sound of every song. Pauses and jumps do not count. With the screen locked the events may come
 // rarely, so a step is checked against the clock and not against a fixed limit.
