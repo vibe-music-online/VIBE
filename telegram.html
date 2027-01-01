@@ -714,8 +714,9 @@ function snowman(year,sample=false){
  const show=node('div','snowshow'),team=node('div','sn-team'),sign=node('button','sn-sign'),man=node('div','sn-man'),hat=node('div','sn-hat'),hint=node('p','sn-hint','Нажми, чтобы посмотреть');sign.type='button';
  sign.append(node('strong','','ИТОГИ ГОДА'),node('b','',String(year)));
  man.innerHTML='<svg viewBox="0 0 130 210" fill="none"><defs><radialGradient id="snB" cx=".38" cy=".3" r=".8"><stop stop-color="#fff"/><stop offset=".65" stop-color="#e3eefc"/><stop offset="1" stop-color="#9fbce4"/></radialGradient></defs><g stroke="#6b4630" stroke-width="5" stroke-linecap="round"><path class="sn-wave" d="M92 100 120 78M112 84l11 1M112 84l1-11"/><path d="M42 106 8 112M17 110l-9-7"/></g><circle cx="66" cy="164" r="44" fill="url(#snB)"/><circle cx="66" cy="104" r="33" fill="url(#snB)"/><circle cx="66" cy="56" r="25" fill="url(#snB)"/><path d="M43 74c14 9 32 9 46 0l3 9c-16 10-36 10-52 0z" fill="#f0344f"/><path d="M50 82l-7 26 11 3 6-25z" fill="#c92643"/><path d="M58 57 30 63l28 4z" fill="#ff8a2b"/><g fill="#1b2030"><circle cx="57" cy="49" r="3.3"/><circle cx="75" cy="49" r="3.3"/><circle cx="64" cy="99" r="3.2"/><circle cx="64" cy="113" r="3.2"/></g><path d="M62 72c5 3 11 2 14-2" stroke="#1b2030" stroke-width="2.6" stroke-linecap="round"/></svg>';
- hat.innerHTML='<svg viewBox="0 0 70 46"><path d="M15 2h40v30H15z" fill="#262b3d"/><path d="M15 23h40v9H15z" fill="#f0344f"/><rect x="3" y="31" width="64" height="9" rx="4.5" fill="#262b3d"/></svg>';
- team.append(man,sign,hat);show.append(team,hint);document.body.append(show);
+ hat.innerHTML='<svg viewBox="0 0 70 46"><path d="M17 5q18-5 36 0l2 28H15z" fill="#4d5a8c"/><path d="M17 5q4-1.2 8-1.7L23 33h-8z" fill="#7484bd"/><path d="M15.6 23h38.8l.6 9H15z" fill="#f0344f"/><rect x="3" y="31" width="64" height="9" rx="4.5" fill="#6373ab"/></svg>';
+ // The hat sits on the head and moves with it until the snowman falls.
+ man.append(hat);team.append(man,sign);show.append(team,hint);document.body.append(show);
  const play=(n,frames,duration,more={})=>n.animate(frames,{duration,easing:'ease-in-out',fill:'both',...more}),far=innerWidth+40;let done=false;
  const leave=()=>{if(done)return;done=true;const a=play(show,[{opacity:1},{opacity:0}],260);play(team,[{scale:'1',translate:'0 0'},{scale:'.5',translate:'0 180px'}],260);a.onfinish=()=>show.remove();};
  show.onclick=e=>{if(!e.target.closest('.sn-sign'))leave();};
@@ -723,7 +724,7 @@ function snowman(year,sample=false){
  play(show,[{backgroundColor:'#0000'},{backgroundColor:'#04060fb8'}],700);
  // Five pushes: the sign moves, the snowman rocks.
  const push=[];for(let i=0;i<=5;i++){const x=far*(1-i/5);push.push({transform:'translateX('+x+'px)',offset:i/5,easing:'cubic-bezier(.45,0,.25,1)'});}
- play(man,[{transform:'rotate(5deg)'},{transform:'rotate(-7deg)'}],250,{iterations:10,direction:'alternate'});play(hat,[{transform:'rotate(6deg)'},{transform:'rotate(-9deg)'}],250,{iterations:10,direction:'alternate'});
+ play(man,[{transform:'rotate(5deg)'},{transform:'rotate(-7deg)'}],250,{iterations:10,direction:'alternate',fill:'backwards'});
  play(team,push,2500,{easing:'linear'}).finished.then(()=>{
   if(done)return;play(man.querySelector('.sn-wave'),[{transform:'rotate(0)'},{transform:'rotate(-26deg)'}],190,{iterations:4,direction:'alternate'});
   // A shiver, then it falls apart; the hat lands on the sign.
@@ -737,10 +738,13 @@ function snowman(year,sample=false){
    n.style.cssText='width:'+size+'px;height:'+size+'px;left:'+(left+x)+'px;top:'+(top+y)+'px';team.append(n);
    play(n,[{transform:'scale(.4)',opacity:0},{transform:'translate('+away*.45+'px,'+up+'px)',opacity:1,offset:.3,easing:'ease-in'},{transform:'translate('+away+'px,'+floor+'px)',opacity:1,offset:.72},{transform:'translate('+away*1.06+'px,'+floor+'px) scale(.9)',opacity:0}],1150+Math.random()*350,{delay:90+Math.random()*130,easing:'ease-out'});
   }
-  const shift=(team.offsetWidth-sign.offsetWidth)/2,to=sign.offsetLeft+sign.offsetWidth-hat.offsetWidth*.95-hat.offsetLeft,down=sign.offsetTop-hat.offsetHeight*.8-hat.offsetTop;
-  play(hat,[{transform:'none'},{transform:'translate('+to*.5+'px,-70px) rotate(-200deg)',offset:.45,easing:'ease-in'},{transform:'translate('+to+'px,'+down+'px) rotate(-350deg)',offset:.85},{transform:'translate('+to+'px,'+(down-7)+'px) rotate(-345deg)',offset:.92},{transform:'translate('+to+'px,'+down+'px) rotate(-350deg)'}],950,{easing:'ease-out'});
+  const size=hat.offsetWidth,tall=hat.offsetHeight,x=left+hat.offsetLeft,y=top+hat.offsetTop,shift=(team.offsetWidth-sign.offsetWidth)/2,to=sign.offsetLeft+sign.offsetWidth-size*1.2-x,down=sign.offsetTop-7-tall*.87-y;
+  hat.style.cssText='left:'+x+'px;top:'+y+'px;width:'+size+'px';team.append(hat);
+  play(hat,[{transform:'none'},{transform:'translate('+to*.5+'px,-70px) rotate(-200deg)',offset:.45,easing:'ease-in'},{transform:'translate('+to+'px,'+down+'px) rotate(-352deg)',offset:.85},{transform:'translate('+to+'px,'+(down-7)+'px) rotate(-347deg)',offset:.92},{transform:'translate('+to+'px,'+down+'px) rotate(-352deg)'}],950,{easing:'ease-out'});
   play(team,[{transform:'none'},{transform:'translateX('+shift+'px)'}],600,{delay:500});
-  play(sign,[{transform:'none'},{transform:'scale(1.07)'}],700,{delay:1250,iterations:Infinity,direction:'alternate',fill:'none'});play(hint,[{opacity:0},{opacity:1}],400,{delay:1200});
+  // The sign breathes together with the hat on it.
+  team.style.transformOrigin=sign.offsetLeft+sign.offsetWidth/2+'px '+(sign.offsetTop+sign.offsetHeight/2)+'px';
+  play(team,[{transform:'translateX('+shift+'px)'},{transform:'translateX('+shift+'px) scale(1.07)'}],700,{delay:1250,iterations:Infinity,direction:'alternate',fill:'none'});play(hint,[{opacity:0},{opacity:1}],400,{delay:1200});
  }).catch(()=>{});
 }
 {
@@ -2758,7 +2762,7 @@ html:has(body.paging),html:has(body.tabbing),body.paging,body.tabbing{overflow-x
 .sn-sign{position:absolute;left:0;bottom:6px;width:68%;height:128px;padding:0;border:2px solid #ffffffb0;border-radius:24px;background:linear-gradient(125deg,#ff4fd8,#7a3dff 52%,#23c4ff);box-shadow:0 14px 50px #7a3dff99;color:#fff;display:grid;align-content:center;justify-items:center;gap:2px}
 .sn-sign::before{content:'';position:absolute;left:10px;right:10px;top:-11px;height:19px;border-radius:12px 12px 9px 9px;background:radial-gradient(circle at 18% 100%,#fff 0 11px,transparent 12px),radial-gradient(circle at 52% 100%,#fff 0 9px,transparent 10px),radial-gradient(circle at 83% 100%,#fff 0 12px,transparent 13px),linear-gradient(transparent 3px,#f4f8ff 3px 13px,transparent 13px)}
 .sn-sign strong{font-size:clamp(24px,7.6vw,31px);font-weight:900;letter-spacing:-.03em}.sn-sign b{font-size:clamp(30px,10vw,40px);line-height:1;font-weight:900;letter-spacing:-.02em}
-.sn-hat{position:absolute;right:8.6%;bottom:calc(min(92vw,370px)*.35*1.2);width:17%;transform-origin:50% 90%;z-index:1;pointer-events:none}.sn-hat svg{display:block;width:100%}
+.sn-hat{position:absolute;left:26.5%;top:2.4%;width:48.5%;transform-origin:50% 87%;z-index:1;pointer-events:none}.sn-hat svg{display:block;width:100%}
 .sn-bit{position:absolute;border-radius:50%;background:radial-gradient(circle at 38% 30%,#fff,#dbe8fb 65%,#a9c4e8);pointer-events:none;opacity:0}.sn-hint{margin:30px 0 0;color:#fff;font-size:15px;opacity:0}
 .story{--top:14px;position:fixed;inset:0;z-index:19000;background:#090912;color:#fff;overflow:hidden;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}html.tg-fullscreen .story{--top:max(108px,calc(env(safe-area-inset-top,0px) + 56px))}
 .st-bars{position:absolute;z-index:2;top:var(--top);left:16px;right:16px;display:flex;gap:4px;pointer-events:none}.st-bars i{flex:1;height:3px;border-radius:3px;background:#ffffff3d;overflow:hidden}.st-bars b{display:block;height:100%;background:#fff;transform-origin:0 50%;transform:scaleX(0)}
