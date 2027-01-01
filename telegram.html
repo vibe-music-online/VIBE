@@ -459,6 +459,10 @@ let months=null,farMonths={};
 try{const m=JSON.parse(localStorage.getItem(monthsKey)||'null');if(m&&typeof m==='object')months=m;const o=JSON.parse(localStorage.getItem(farMonthsKey)||'null');if(o&&typeof o==='object')farMonths=o;}catch(e){}
 // Months are counted later than the totals: what was there before belongs to the month of the first start.
 if(!months)months=Object.keys(heard.time).length?{[monthNow()]:{songs:{...heard.time},fresh:true}}:{};
+// For the story of the year (30 December): how many times a song was played in the month (plays) and the seconds of sound
+// by weekday and hour of this phone's clock (hours: 168 numbers, Monday 0:00 comes first).
+function thisMonth(){const m=months[monthNow()]??={songs:{}};m.plays??={};if(m.hours?.length!==168)m.hours=Array(168).fill(0);m.fresh=true;return m;}
+const hourNow=()=>{const d=new Date();return (d.getDay()+6)%7*24+d.getHours();};
 function keepMonths(){try{localStorage.setItem(monthsKey,JSON.stringify(months));}catch(e){}}
 const ofOthers=(id,i)=>Object.values(others).reduce((n,o)=>n+(Number(o.songs?.[id]?.[i])||0),0);
 const timeOf=id=>(heard.time[id]||0)+ofOthers(id,0),playsOf=id=>(heard.plays[id]||0)+ofOthers(id,1),skipsOf=id=>(heard.skips[id]||0)+ofOthers(id,2);
@@ -473,10 +477,10 @@ function keepHeard(){try{localStorage.setItem(heardKey,JSON.stringify(heard));}c
 let soundId=null,soundAt=0,soundClock=0,soundNew=0;
 function countSound(){
  const at=audio.currentTime,clock=performance.now(),id=selected?String(selected.id):null,d=at-soundAt;
- if(id&&id===soundId&&d>0&&d<=(clock-soundClock)/1000+1){heard.time[id]=(heard.time[id]||0)+d;soundNew+=d;const m=months[monthNow()]??={songs:{}};m.songs[id]=(m.songs[id]||0)+d;m.fresh=true;}
+ if(id&&id===soundId&&d>0&&d<=(clock-soundClock)/1000+1){heard.time[id]=(heard.time[id]||0)+d;soundNew+=d;const m=thisMonth();m.songs[id]=(m.songs[id]||0)+d;m.hours[hourNow()]+=d;}
  soundId=id;soundAt=at;soundClock=clock;
 }
-function saveSound(){if(soundNew<=0)return;soundNew=0;heard.fresh=true;for(const k in heard.time)heard.time[k]=Math.round(heard.time[k]*10)/10;keepHeard();for(const m of Object.values(months))if(m.fresh)for(const k in m.songs)m.songs[k]=Math.round(m.songs[k]*10)/10;keepMonths();showSound();scheduleStats();}
+function saveSound(){if(soundNew<=0)return;soundNew=0;heard.fresh=true;for(const k in heard.time)heard.time[k]=Math.round(heard.time[k]*10)/10;keepHeard();for(const m of Object.values(months))if(m.fresh)for(const box of [m.songs,m.hours||[]])for(const k in box)box[k]=Math.round(box[k]*10)/10;keepMonths();showSound();scheduleStats();}
 audio.addEventListener('timeupdate',()=>{if(audio.seeking)return;countSound();if(soundNew>=10)saveSound();});
 for(const ev of ['pause','ended'])audio.addEventListener(ev,()=>{if(!audio.seeking)countSound();saveSound();});
 for(const ev of ['seeking','seeked','emptied'])audio.addEventListener(ev,()=>{soundId=null;});
@@ -587,7 +591,7 @@ audio.addEventListener('timeupdate',()=>{
  heardDone=serial;const id=String(selected.id),known=new Set(tracks.map(t=>String(t.id)));
  heard.recent=[id,...heard.recent.filter(x=>x!==id&&known.has(x))].slice(0,20);
  heard.at[id]=Math.floor(Date.now()/1000);heard.at=Object.fromEntries(heard.recent.map(k=>[k,heard.at[k]||0]));
- heard.plays[id]=(heard.plays[id]||0)+1;heard.fresh=true;heard.last[id]=heard.at[id];
+ heard.plays[id]=(heard.plays[id]||0)+1;{const m=thisMonth();m.plays[id]=(m.plays[id]||0)+1;keepMonths();}heard.fresh=true;heard.last[id]=heard.at[id];
  for(const box of [heard.plays,heard.time,heard.skips,heard.last])for(const k of Object.keys(box))if(!known.has(k))delete box[k];
  keepHeard();scheduleStats();
  drawHome();
@@ -1111,7 +1115,10 @@ async function syncStats(){
  finally{statsBusy=false;if(heard.fresh||months[monthNow()]?.fresh)scheduleStats();}
 }
 // Every month of every phone is a record of its own, vibe_month_<phone>_<month>: only the current one is written again and again.
-function cleanMonth(x){const songs={};for(const [id,v] of Object.entries(x?.songs||{}))if(Number.isFinite(v)&&v>0)setOwn(songs,id,v);return {songs};}
+function cleanMonth(x){
+ const good=v=>Number.isFinite(v)&&v>0,box=from=>{const to={};for(const [id,v] of Object.entries(from||{}))if(good(v))setOwn(to,id,v);return to;};
+ return {songs:box(x?.songs),plays:box(x?.plays),hours:Array.isArray(x?.hours)&&x.hours.length===168?x.hours.map(v=>good(v)?v:0):[]};
+}
 async function syncMonths(keys){
  const found=keys.map(k=>/^(vibe_month_([a-z0-9]+)_(\d{4}-\d\d))_meta$/.exec(k)).filter(Boolean),metas=found.length?await cloudCall('getItems',found.map(f=>f[0])):{};
  const next={},slots={};let changed=false;
@@ -1120,11 +1127,12 @@ async function syncMonths(keys){
   if(phone===heard.phone){
    slots[month]=meta;if(meta.rev&&meta.rev===months[month]?.synced)continue;
    const got=await readCloud(name,cleanMonth);if(!got?.data)continue;
-   const m=months[month]??={songs:{}};for(const [id,time] of Object.entries(got.data.songs))if(time>(m.songs[id]||0))m.songs[id]=time;
+   const m=months[month]??={songs:{}};m.plays??={};for(const k of ['songs','plays'])for(const [id,v] of Object.entries(got.data[k]))if(v>(m[k][id]||0))m[k][id]=v;
+   if(got.data.hours.length)m.hours=got.data.hours.map((v,i)=>Math.max(v,m.hours?.[i]||0));
    m.fresh=true;changed=true;continue;
   }
   const id=phone+'/'+month,old=farMonths[id];
-  if(old&&old.rev===meta.rev){next[id]=old;continue;}
+  if(old?.hours&&old.rev===meta.rev){next[id]=old;continue;}
   const got=await readCloud(name,cleanMonth).catch(()=>null);
   if(got?.data){next[id]={rev:got.rev,month,...got.data};changed=true;}else if(old)next[id]=old;
  }
@@ -1132,7 +1140,7 @@ async function syncMonths(keys){
  for(const [month,m] of Object.entries(months)){
   if(!m.fresh)continue;
   m.fresh=false;const rev=Math.max(Date.now(),(slots[month]?.rev||0)+1),songs={};for(const [id,time] of Object.entries(m.songs))if(time>=1)setOwn(songs,id,Math.round(time));
-  try{await writeCloud({songs},rev,slots[month]?.slot,'vibe_month_'+heard.phone+'_'+month,4000);m.synced=rev;}catch(e){m.fresh=true;throw e;}finally{keepMonths();}
+  try{await writeCloud({songs,plays:m.plays||{},hours:(m.hours||[]).map(Math.round)},rev,slots[month]?.slot,'vibe_month_'+heard.phone+'_'+month,4000);m.synced=rev;}catch(e){m.fresh=true;throw e;}finally{keepMonths();}
  }
 }
 function scheduleStats(){if(cloud&&!statsTimer&&!statsBusy)statsTimer=setTimeout(syncStats,Math.max(5000,statsAt+statsEvery-Date.now()));}
