@@ -210,6 +210,39 @@ async function setup(db){
  await db.exec('CREATE TABLE IF NOT EXISTS chat_log (owner TEXT NOT NULL, id INTEGER NOT NULL, at INTEGER NOT NULL, PRIMARY KEY(owner,id));');
  schemaReady=true;
 }
+// Lyrics come from LRCLIB, an open database without keys. Only the name of the song leaves the server.
+const songKey=x=>String(x||'').normalize('NFKC').toLowerCase().replace(/ё/g,'е').replace(/['’`]/g,'').replace(/[^\p{L}\p{N}]+/gu,' ').trim().split(' ').filter(w=>!['и','and','the'].includes(w)).join('');
+const noBrackets=x=>String(x||'').replace(/\s*[([].*$/,'').trim()||String(x||'').trim();
+const titleKeys=x=>[noBrackets(x),noBrackets(x).split(/\s+[-–—]\s+/)[0]].map(songKey).filter(Boolean);
+// «Король и Шут» is one name, but «Баста и Гуф» in the database are two, so only the names found there are split at «и».
+const artistKeys=(x,apart)=>[noBrackets(x),...String(x||'').replace(/[()[\]]/g,',').split(apart?/\s*[,;&/]\s*|\s+(?:feat|ft|x|и)\.?\s+/i:/\s*[,;&/]\s*|\s+(?:feat|ft|x)\.?\s+/i)].map(songKey).filter(Boolean);
+function timedLines(lrc){
+ const shift=(Number(/^\[offset:\s*([+-]?\d+)\]/im.exec(lrc)?.[1])||0)/1000,found=[];
+ for(const row of String(lrc||'').slice(0,40000).split(/\r?\n/)){
+  const tags=/^(?:\s*\[\d+:\d+(?:[.:]\d+)?\])+/.exec(row)?.[0];if(!tags)continue;
+  const text=row.slice(tags.length).replace(/<\d+:\d+(?:[.:]\d+)?>/g,'').replace(/\s+/g,' ').trim();
+  for(const m of tags.matchAll(/\[(\d+):(\d+)(?:[.:](\d+))?\]/g))found.push([Math.max(0,Math.round((m[1]*60+Number(m[2])+Number('0.'+(m[3]||0))-shift)*100)/100),text]);
+ }
+ found.sort((a,b)=>a[0]-b[0]);
+ // An empty line is a pause in the singing. A short one is left out, so that the last words stay lit.
+ return found.filter(([at,text],i)=>text||i+1<found.length&&found[i+1][0]-at>=5);
+}
+// Lines follow the music only when the found version is as long as the song: a remix or a live version would run away from them.
+const SAME_LENGTH=3;
+async function findLyrics(title,artist,seconds){
+ const name=noBrackets(title).slice(0,150),who=firstArtist(artist).slice(0,100),ask=params=>{
+  const url=new URL('https://lrclib.net/api/search');for(const [k,v] of Object.entries(params))url.searchParams.set(k,v);
+  return fetch(url,{headers:{Accept:'application/json','User-Agent':'music-player/1.0'},signal:AbortSignal.timeout(12000)}).then(r=>r.ok?r.json():null).then(x=>Array.isArray(x)?x:null).catch(()=>null);
+ };
+ const short=name.split(/\s+[-–—]\s+/)[0],answers=await Promise.all([ask({track_name:short,artist_name:who}),ask({q:who+' '+short}),ask({track_name:short})]);
+ const titles=titleKeys(title),artists=artistKeys(artist,false),far=x=>Math.abs((Number(x.duration)||0)-seconds);
+ const songs=answers.flatMap(x=>x||[]).filter(x=>x&&titleKeys(x.trackName).some(k=>titles.includes(k))&&artistKeys(x.artistName,true).some(k=>artists.includes(k))).sort((a,b)=>far(a)-far(b));
+ const timed=songs.filter(x=>x.syncedLyrics);
+ for(const x of timed){if(!seconds||far(x)>SAME_LENGTH)break;const lines=timedLines(x.syncedLyrics);if(lines.filter(l=>l[1]).length>2)return {kind:'timed',lines};}
+ for(const x of songs){const text=String(x.plainLyrics||timedLines(x.syncedLyrics).map(l=>l[1]).join('\n')).slice(0,20000).trim();if(text)return {kind:'plain',text,...(timed.length?{otherLength:true}:{})};}
+ if(songs.some(x=>x.instrumental))return {kind:'instrumental'};
+ return answers.includes(null)?null:{kind:'none'};
+}
 const now=()=>Math.floor(Date.now()/1000);
 const PLAYER='https://vibe-music-online.github.io/VIBE/telegram.html?v=seek29';
 const openButton={inline_keyboard:[[{text:'🎵 Открыть VIBE',web_app:{url:PLAYER}}]]};
@@ -515,6 +548,13 @@ export default {async fetch(req,env,ctx){
   return new Response(photo.body,{headers:{'Content-Type':photo.headers.get('content-type'),'Access-Control-Allow-Origin':'*','Cache-Control':'private, max-age=3600'}});
  }
  // Short-lived, person- and track-bound capability for native media GET/HEAD.
+ if(u.pathname==='/lyrics'&&req.method==='POST'){
+  const id=await identity(req.headers.get('X-Telegram-Init-Data')||'',env.BOT_TOKEN);if(!await allowed(env,id))return json({error:'Forbidden'},403);
+  const body=await req.json();if(typeof body.id!=='string'||!/^\d+$/.test(body.id))return json({error:'Invalid ID'},400);
+  const track=await env.DB.prepare('SELECT title,artist FROM tracks WHERE owner=? AND id=?').bind(id,body.id).first();if(!track)return json({error:'Not found'},404);
+  const seconds=Number(body.seconds),found=await findLyrics(track.title,track.artist,seconds>0&&seconds<36000?seconds:0);
+  return found?json(found):json({error:'Lyrics unavailable'},502);
+ }
  if(u.pathname==='/stream-ticket'&&req.method==='POST'){
   const owner=await identity(req.headers.get('X-Telegram-Init-Data')||'',env.BOT_TOKEN);if(!await allowed(env,owner))return json({error:'Forbidden'},403);
   const b=await req.json();if(typeof b.id!=='string'||!/^\d+$/.test(b.id))return json({error:'Invalid ID'},400);
