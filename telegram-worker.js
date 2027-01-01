@@ -229,6 +229,24 @@ function timedLines(lrc){
 }
 // Lines follow the music only when the found version is as long as the song: a remix or a live version would run away from them.
 const SAME_LENGTH=3;
+// People attach the same timing to recordings of other lengths, and then the lines hurry or lag by seconds. So equal
+// timings are put together, and the length that a timing really belongs to is the middle one of all its records.
+function bestTiming(timed,seconds){
+ const groups=[],middle=a=>[...a].sort((x,y)=>x-y)[a.length>>1];
+ for(const x of timed.slice(0,60)){
+  const length=Number(x.duration)||0,lines=timedLines(x.syncedLyrics),sung=lines.filter(l=>l[1]);if(!length||sung.length<3)continue;
+  // The first time of every line that is sung: two timings are equal when these differ by less than 0.7 s as a rule.
+  const first=new Map();for(const [at,text] of sung){const k=songKey(text);if(k&&!first.has(k))first.set(k,at);}
+  let late=0;const same=groups.find(g=>{const d=[...first].filter(([k])=>g.first.has(k)).map(([k,at])=>at-g.first.get(k));if(d.length<Math.min(5,first.size)||middle(d.map(Math.abs))>=.7)return false;late=middle(d);return true;});
+  if(same)same.all.push({length,lines,late});else groups.push({first,all:[{length,lines,late:0}]});
+ }
+ const near=groups.filter(g=>g.all.some(x=>Math.abs(x.length-seconds)<=SAME_LENGTH)).map(g=>{
+  // Inside a group the most usual timing is taken, neither the earliest nor the latest.
+  const usual=middle(g.all.map(x=>x.late)),off=x=>Math.abs(x.late-usual);
+  return {away:Math.abs(middle(g.all.map(x=>x.length))-seconds),n:g.all.length,lines:g.all.reduce((a,b)=>off(b)<off(a)?b:a).lines};
+ });
+ return near.sort((a,b)=>a.away-b.away||b.n-a.n)[0]?.lines||null;
+}
 async function findLyrics(title,artist,seconds){
  const name=noBrackets(title).slice(0,150),who=firstArtist(artist).slice(0,100),ask=params=>{
   const url=new URL('https://lrclib.net/api/search');for(const [k,v] of Object.entries(params))url.searchParams.set(k,v);
@@ -238,7 +256,7 @@ async function findLyrics(title,artist,seconds){
  const titles=titleKeys(title),artists=artistKeys(artist,false),far=x=>Math.abs((Number(x.duration)||0)-seconds);
  const songs=answers.flatMap(x=>x||[]).filter(x=>x&&titleKeys(x.trackName).some(k=>titles.includes(k))&&artistKeys(x.artistName,true).some(k=>artists.includes(k))).sort((a,b)=>far(a)-far(b));
  const timed=songs.filter(x=>x.syncedLyrics);
- for(const x of timed){if(!seconds||far(x)>SAME_LENGTH)break;const lines=timedLines(x.syncedLyrics);if(lines.filter(l=>l[1]).length>2)return {kind:'timed',lines};}
+ if(seconds){const lines=bestTiming(timed,seconds);if(lines)return {kind:'timed',lines};}
  for(const x of songs){const text=String(x.plainLyrics||timedLines(x.syncedLyrics).map(l=>l[1]).join('\n')).slice(0,20000).trim();if(text)return {kind:'plain',text,...(timed.length?{otherLength:true}:{})};}
  if(songs.some(x=>x.instrumental))return {kind:'instrumental'};
  return answers.includes(null)?null:{kind:'none'};
