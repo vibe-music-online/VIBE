@@ -1770,6 +1770,9 @@ el('searchLibrary').addEventListener('input',e=>{query=e.target.value;render();}
  field.addEventListener('focus',()=>{if(!matchMedia('(pointer:coarse)').matches)return;clearTimeout(backTimer);backTimer=null;if(!document.body.classList.contains('typing'))tall=innerHeight;document.body.classList.add('typing');});
  field.addEventListener('blur',()=>{if(!document.body.classList.contains('typing'))return;clearTimeout(backTimer);backTimer=setTimeout(home,innerHeight>=tall-60?60:600);});
  window.addEventListener('resize',()=>{if(backTimer&&innerHeight>=tall-60)home();});
+ // Left with the keyboard open, the page slid down and back on return, while iOS opened the keyboard anew. So it is closed on leaving; the text stays.
+ const leave=()=>{const n=document.activeElement;if(n?.matches?.('input,textarea'))n.blur();home();};
+ document.addEventListener('visibilitychange',()=>{if(document.hidden)leave();});tg?.onEvent?.('deactivated',leave);
  const outside=e=>document.activeElement===field&&!e.target.closest?.('#searchLibrary,.finder-go');
  document.addEventListener('touchstart',e=>{startY=outside(e)?e.touches[0].clientY:null;},{passive:true});
  document.addEventListener('touchmove',e=>{if(startY!==null&&Math.abs(e.touches[0].clientY-startY)>10){startY=null;field.blur();}},{passive:true});
