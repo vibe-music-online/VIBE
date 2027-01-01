@@ -435,6 +435,8 @@ function drawSection(){
 const placeKey='vibe-place:'+String(tg?.initDataUnsafe?.user?.id||'local');
 let resume=null,placeAt=-9;
 try{const p=JSON.parse(localStorage.getItem(placeKey)||'null');if(p&&p.id===lastId&&p.at>0&&p.all>p.at)resume=p;}catch(e){}
+// How much of that song had sounded before the restart (`got`, -1: already counted as played whole), for countWhole().
+let carried=resume&&{id:resume.id,got:Number(resume.got)||0};
 const resuming=()=>!!resume&&String(selected?.id)===resume.id;
 audio.songAt=()=>resuming()?resume.at:audio.currentTime;
 audio.songAll=()=>resuming()&&!(audio.duration>0&&Number.isFinite(audio.duration))?resume.all:audio.duration;
@@ -445,7 +447,7 @@ function savePlace(){
  if(resume||!selected||!audio.src||!(audio.currentTime>0)||!(audio.duration>0)||!Number.isFinite(audio.duration))return;
  const at=placeAt=audio.currentTime,all=audio.duration;
  // The first and the last seconds are not worth keeping: the song starts over.
- try{if(at<5||all-at<5)localStorage.removeItem(placeKey);else localStorage.setItem(placeKey,JSON.stringify({id:String(selected.id),at:Math.round(at*10)/10,all}));}catch(e){}
+ try{if(at<5||all-at<5)localStorage.removeItem(placeKey);else localStorage.setItem(placeKey,JSON.stringify({id:String(selected.id),at:Math.round(at*10)/10,all,got:wholeGot()}));}catch(e){}
 }
 audio.addEventListener('timeupdate',()=>{if(Math.abs(audio.currentTime-placeAt)>=3)savePlace();});
 for(const ev of ['pause','seeked'])audio.addEventListener(ev,savePlace);
@@ -500,7 +502,7 @@ let months=null,farMonths={};
 try{const m=JSON.parse(localStorage.getItem(monthsKey)||'null');if(m&&typeof m==='object')months=m;const o=JSON.parse(localStorage.getItem(farMonthsKey)||'null');if(o&&typeof o==='object')farMonths=o;}catch(e){}
 // Months are counted later than the totals: what was there before belongs to the month of the first start.
 if(!months)months=Object.keys(heard.time).length?{[monthNow()]:{songs:{...heard.time},fresh:true}}:{};
-// For the story of the year (30 December): how many times a song was played in the month (plays) and the seconds of sound
+// For the story of the year (30 December): how many times a song was played whole in the month (plays) and the seconds of sound
 // by this phone's clock: by weekday and hour (hours: 168 numbers, Monday 0:00 comes first) and by day of the month (days: 31 numbers).
 const clockSizes={hours:168,days:31};
 function thisMonth(){const m=months[monthNow()]??={songs:{}};m.plays??={};for(const [k,n] of Object.entries(clockSizes))if(m[k]?.length!==n)m[k]=Array(n).fill(0);m.fresh=true;return m;}
@@ -529,8 +531,9 @@ const heardRecord=sharedRecord(heardKey,()=>heard,(mine,base,kept)=>{
 function keepHeard(){heardRecord.keep();}
 function pullCounts(){heardRecord.pull();monthsRecord.pull();}
 // The plays of a month are counted only since the evening of 1.01.2027, its seconds since 31.12.2026. The totals of this phone are
-// no older than that, so in January 2027 they fill the gap. Written at once: another window must not add them a second time.
-if(monthNow()==='2027-01'&&months['2027-01']){
+// no older than that, so in January 2027 they fill the gap, once: later plays of a month mean whole songs (countWhole). Written at once: another window must not add them again.
+const filledKey='vibe-plays-filled:'+String(tg?.initDataUnsafe?.user?.id||'local');let filled=true;try{filled=!!localStorage.getItem(filledKey);localStorage.setItem(filledKey,'1');}catch(e){}
+if(!filled&&monthNow()==='2027-01'&&months['2027-01']){
  const m=months['2027-01'];let more=false;m.plays??={};
  for(const [id,n] of Object.entries(heard.plays))if(n>(m.plays[id]||0)){setOwn(m.plays,id,n);more=true;}
  if(more){m.fresh=true;keepMonths();}
@@ -539,9 +542,18 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden)pullCounts
 // Seconds of sound of every song. Pauses and jumps do not count. With the screen locked the events may come
 // rarely, so a step is checked against the clock and not against a fixed limit.
 let soundId=null,soundAt=0,soundClock=0,soundNew=0;
+// The recaps count a song as played when 80% of it has sounded: the very end is often skipped. Jumps add nothing.
+// heard.plays is another number: it grows after 10 seconds and serves the wave and the mixes.
+let wholeSerial=0,wholeDone=0,wholeTime=0;
+function countWhole(id,d){
+ if(wholeSerial!==serial){wholeSerial=serial;wholeTime=0;if(carried?.id===id){if(carried.got<0)wholeDone=serial;else wholeTime=carried.got;}carried=null;}
+ wholeTime+=d;const all=audio.duration;if(wholeDone===serial||!(all>0)||!Number.isFinite(all)||wholeTime<all*.8)return;
+ wholeDone=serial;const m=thisMonth();m.plays[id]=(m.plays[id]||0)+1;keepMonths();
+}
+function wholeGot(){return wholeSerial!==serial?carried?.id===String(selected?.id)?carried.got:0:wholeDone===serial?-1:Math.round(wholeTime*10)/10;}
 function countSound(){
  const at=audio.currentTime,clock=performance.now(),id=selected?String(selected.id):null,d=at-soundAt;
- if(id&&id===soundId&&d>0&&d<=(clock-soundClock)/1000+1){heard.time[id]=(heard.time[id]||0)+d;soundNew+=d;const m=thisMonth();m.songs[id]=(m.songs[id]||0)+d;m.hours[hourNow()]+=d;m.days[new Date().getDate()-1]+=d;}
+ if(id&&id===soundId&&d>0&&d<=(clock-soundClock)/1000+1){heard.time[id]=(heard.time[id]||0)+d;soundNew+=d;const m=thisMonth();m.songs[id]=(m.songs[id]||0)+d;m.hours[hourNow()]+=d;m.days[new Date().getDate()-1]+=d;countWhole(id,d);}
  soundId=id;soundAt=at;soundClock=clock;
 }
 function saveSound(){if(soundNew<=0)return;soundNew=0;heard.fresh=true;for(const k in heard.time)heard.time[k]=Math.round(heard.time[k]*10)/10;keepHeard();for(const m of Object.values(months))if(m.fresh)for(const box of [m.songs,m.hours||[],m.days||[]])for(const k in box)box[k]=Math.round(box[k]*10)/10;keepMonths();showSound();scheduleStats();}
@@ -863,7 +875,7 @@ audio.addEventListener('timeupdate',()=>{
  heardDone=serial;const id=String(selected.id),known=new Set(tracks.map(t=>String(t.id)));
  heard.recent=[id,...heard.recent.filter(x=>x!==id&&known.has(x))].slice(0,20);
  heard.at[id]=Math.floor(Date.now()/1000);heard.at=Object.fromEntries(heard.recent.map(k=>[k,heard.at[k]||0]));
- heard.plays[id]=(heard.plays[id]||0)+1;{const m=thisMonth();m.plays[id]=(m.plays[id]||0)+1;keepMonths();}heard.fresh=true;heard.last[id]=heard.at[id];
+ heard.plays[id]=(heard.plays[id]||0)+1;heard.fresh=true;heard.last[id]=heard.at[id];
  for(const box of [heard.plays,heard.time,heard.skips,heard.last])for(const k of Object.keys(box))if(!known.has(k))delete box[k];
  keepHeard();scheduleStats();
  drawHome();
