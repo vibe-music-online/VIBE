@@ -254,6 +254,7 @@ function showView(v){
   if(old&&bar)old.copy.querySelector('.liked-bar').style.cssText='top:'+top+'px;left:-15px;right:-15px';
   if(old)spin=[...page.querySelectorAll('.mw-blob i')].map(n=>n.getAnimations()[0]?.currentTime);
  }
+ if(!document.body.dataset.still&&document.body.dataset.finding){delete document.body.dataset.finding;query=el('searchLibrary').value='';}
  view=v;if(v==='home')query=el('searchLibrary').value='';render();if(!changed)return;
  if(!old){appear([...list.querySelectorAll('.section-actions,.col-liked,.pl-hero,.pl-row,.pl-new,.sort-bar,.row,.empty')],8);return;}
  window.scrollTo({top:0,behavior:'instant'});
@@ -403,7 +404,7 @@ function drawSection(){
   if(!q){if(!names.length)box.append(node('p','empty','Собери песни под настроение: в дорогу, на тренировку, на вечер.'));const add=node('button','pl-new','+ Новый плейлист');add.type='button';add.onclick=makePlaylist;box.append(add);}
   if(box.childNodes.length)list.append(box);return;
  }
- if(view==='home'||q)return;
+ if(view==='home'||q||finding())return;
  if(view==='all'){drawCollection();return;}
  if(view==='favorites'){drawLiked(viewTracks(view));return;}
  const bar=node('nav','section-actions'),songs=viewTracks(view),name=view.slice(3);
@@ -1698,7 +1699,7 @@ function findInTelegram(words){
  if(tg?.openTelegramLink)tg.openTelegramLink(link);else window.open(link,'_blank');
 }
 function askFinder(words){
- const {box,close}=openPanel('Поиск в Telegram'),form=node('form','pl-form'),name=node('input','sheet-find'),error=node('p','pl-error'),save=node('button','sheet-done','Найти «'+(words.length>22?words.slice(0,21).trim()+'…':words)+'»');
+ const {box,close}=openPanel('Поиск в Telegram'),form=node('form','pl-form'),name=node('input','sheet-find'),error=node('p','pl-error'),save=node('button','sheet-done',words?'Найти «'+(words.length>22?words.slice(0,21).trim()+'…':words)+'»':'Сохранить и открыть чат');
  name.type='text';name.placeholder='@имя_бота';name.value=finder?'@'+finder:'';name.maxLength=140;name.autocapitalize='none';name.autocomplete='off';name.spellcheck=false;name.setAttribute('autocorrect','off');name.setAttribute('aria-label','Имя бота');name.enterKeyHint='done';error.setAttribute('role','alert');save.type='submit';
  name.oninput=()=>{error.textContent='';};
  form.onsubmit=e=>{
@@ -1712,10 +1713,10 @@ function askFinder(words){
  };
  form.append(node('p','finder-note','Через какого бота ищешь музыку? Впиши только его имя, песню писать не нужно. VIBE запомнит бота на этом телефоне.'),name,error,node('p','finder-note','Потом откроется чат со списком песен: нажми на нужную, и она появится в VIBE.'),save);box.append(form);
 }
-function finderCard(songs){
+function finderCard(){
  const words=query.trim().replace(/\s+/g,' ').slice(0,100),part=node('section','finder'),b=node('button','finder-go'),mark=node('b'),text=node('span');
- b.type='button';mark.innerHTML=lineIcon('M17.5 11a6.5 6.5 0 1 1-13 0 6.5 6.5 0 0 1 13 0m-1.8 4.7 4.8 4.8');text.append(node('strong','','Найти в Telegram'),node('small','','«'+words+'»'));b.append(mark,text,node('i','','›'));b.onclick=()=>findInTelegram(words);
- part.append(node('h2','',songs?'Нет нужной песни?':'Такой песни у тебя ещё нет'),b);
+ b.type='button';mark.innerHTML=lineIcon('M17.5 11a6.5 6.5 0 1 1-13 0 6.5 6.5 0 0 1 13 0m-1.8 4.7 4.8 4.8');text.append(node('strong','','Найти в Telegram'),node('small','',words?'«'+words+'»':'Напиши песню или исполнителя'));b.append(mark,text,node('i','','›'));b.onclick=()=>findInTelegram(words);
+ part.append(b);
  if(finder){const other=node('button','finder-bot','Ищет @'+finder+' · поменять');other.type='button';other.onclick=()=>askFinder(words);part.append(other);}
  list.append(part);
 }
@@ -1725,7 +1726,9 @@ const coverWatch=new IntersectionObserver(entries=>{
 },{rootMargin:'400px 0px'});
 // The same section drawn again keeps its place; another section, search or order starts afresh.
 let drawnAs='';
-function drawnKey(){return JSON.stringify([view,query,sortMode]);}
+// The magnifier opens the search: «Найти в Telegram» is there at once, before anything is typed. Any section of the bar leaves it.
+const finding=()=>view==='all'&&!!document.body.dataset.finding;
+function drawnKey(){return JSON.stringify([view,query,sortMode,finding()]);}
 function render(){const as=drawnKey(),same=as===drawnAs;drawnAs=as;if(same)keepPlace(drawAll);else drawAll();}
 // Covers already loaded move to the new drawing: a new picture needs a moment to load, and all rows would blink.
 let readyPics=null;
@@ -1738,7 +1741,8 @@ function drawList(){
  coverWatch.disconnect();list.replaceChildren();
  const tabs=el('tabs');tabs.replaceChildren();for(const [id,label] of [['home','Главная'],['all','Коллекция'],['playlists','Плейлисты']]){const b=document.createElement('button');b.dataset.view=id;b.className='chip'+(['home','all','playlists'][sectionAt(view)]===id?' active':'');b.textContent=label;b.onclick=()=>showView(id);tabs.append(b);}document.body.dataset.playlist=String((view==='favorites'||/^(pl|ar|mx):/.test(view))&&!query.trim());document.body.dataset.view=view.split(':')[0];document.body.dataset.empty=String(!tracks.length);document.body.dataset.artist=String(view.startsWith('ar:'));drawHome();
  drawSection();
- const songs=filtered();
+ const look=finding()||view==='all'&&query.trim().length>1,songs=finding()&&!query.trim()?[]:filtered();
+ if(look){finderCard();if(query.trim())list.append(node('h2','finder-own',songs.length?'У тебя в VIBE':'Такой песни у тебя ещё нет'));}
  if(view==='all'&&!query.trim()&&songs.length)list.append(node('h2','col-title','Все песни'));
  if(songs.length>1&&!view.startsWith('mx:')){
   const bar=node('nav','sort-bar'),b=node('button');b.type='button';b.innerHTML=lineIcon('M8 5v14m-3-3 3 3 3-3M16 19V5m-3 3 3-3 3 3');b.append(node('span','',sorts[sortMode]));b.setAttribute('aria-label','Порядок песен: '+sorts[sortMode]);b.onclick=chooseSort;
@@ -1752,8 +1756,7 @@ function drawList(){
   const sub=document.createElement('small');sub.textContent=t.artist||'Telegram';
   meta.append(title,sub);b.append(art,meta);b.onpointerdown=()=>{if(init&&!cachedAudio(t.id))getStreamTicket(t.id).catch(()=>{});};b.onclick=()=>playFrom(view,t);const row=document.createElement('div');row.className='row';const heart=document.createElement('button');heart.className='heart'+(isLiked(t.id)?' liked':'');heart.textContent=isLiked(t.id)?'♥':'♡';heart.setAttribute('aria-label',isLiked(t.id)?'Убрать из любимых':'Добавить в любимые');heart.onclick=()=>toggleLike(t.id);const more=document.createElement('button');more.className='more';more.textContent='⋯';more.setAttribute('aria-label','Меню песни '+(t.title||''));row.append(b,heart,more);list.append(row);more.setAttribute('aria-haspopup','dialog');more.onclick=()=>songMenu(t);paint(art,covers.get(t.id)||null,t.id);if(!covers.has(t.id))coverWatch.observe(b);
  }
- const find=view==='all'&&query.trim().length>1;if(find)finderCard(songs.length);
- if(!find&&!songs.length&&view!=='home'&&(view!=='playlists'||query.trim()&&!list.childNodes.length)){const empty=document.createElement('p');empty.className='empty';empty.textContent=query?'Ничего не найдено.':view.startsWith('pl:')?'Плейлист пуст. Нажми + и отметь песни.':view==='favorites'?'Здесь пока пусто. Нажми на сердечко у песни, и она появится здесь.':'Здесь пока нет песен.';list.append(empty);}buttons();
+ if(!look&&!songs.length&&view!=='home'&&(view!=='playlists'||query.trim()&&!list.childNodes.length)){const empty=document.createElement('p');empty.className='empty';empty.textContent=query?'Ничего не найдено.':view.startsWith('pl:')?'Плейлист пуст. Нажми + и отметь песни.':view==='favorites'?'Здесь пока пусто. Нажми на сердечко у песни, и она появится здесь.':'Здесь пока нет песен.';list.append(empty);}buttons();
 }
 el('searchLibrary').addEventListener('input',e=>{query=e.target.value;render();});
 // iOS keeps the keyboard open after a tap outside the field: hide it on a tap, on scrolling and on the Search key.
@@ -1764,7 +1767,9 @@ el('searchLibrary').addEventListener('input',e=>{query=e.target.value;render();}
  document.addEventListener('touchmove',e=>{if(startY!==null&&Math.abs(e.touches[0].clientY-startY)>10){startY=null;field.blur();}},{passive:true});
  // The short delay lets the tapped button get its click before the page moves back down.
  document.addEventListener('touchend',()=>{if(startY!==null){startY=null;setTimeout(()=>field.blur(),60);}},{passive:true});
- field.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.isComposing)field.blur();});
+ field.addEventListener('keydown',e=>{if(e.key!=='Enter'||e.isComposing)return;field.blur();
+  // Nothing of one's own was found: the key goes straight to Telegram.
+  const words=field.value.trim().replace(/\s+/g,' ').slice(0,100);if(view==='all'&&words.length>1&&!filtered().length)findInTelegram(words);});
 }
 el('fullHeart').onclick=()=>{if(selected)toggleLike(selected.id);};
 // The glow takes the colour that covers most of the picture, not the brightest detail: a grey cover glows grey.
@@ -2434,8 +2439,8 @@ const nav=document.createElement('nav');nav.className='bottom-nav';nav.setAttrib
 new MutationObserver(place).observe(nav,{subtree:true,attributes:true,attributeFilter:['class']});if(window.ResizeObserver)new ResizeObserver(place).observe(nav);place();}
 
 const heart='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1.1-1.1a5.5 5.5 0 0 0-7.8 7.8L12 21l8.8-8.6a5.5 5.5 0 0 0 0-7.8z"/></svg>',more='<svg viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>';
-let mode='home';function sync(){const active=tabs.querySelector('.chip.active');if(active)mode=active.dataset.view.startsWith('pl:')?'playlists':active.dataset.view;nav.querySelectorAll('button').forEach(b=>b.classList.toggle('active',b.dataset.go===mode));heading.textContent=search.value.trim()?'Результаты':mode==='all'?'Коллекция':mode==='playlists'?(active?.textContent||'Плейлисты'):'';welcome.classList.toggle('show',document.body.dataset.view==='all'&&document.body.dataset.empty==='true'&&!search.value.trim());for(const row of list.querySelectorAll('.row')){const h=row.querySelector('.heart'),m=row.querySelector('.more');if(h){h.innerHTML=heart;h.setAttribute('aria-pressed',String(h.classList.contains('liked')));}if(m)m.innerHTML=more;if(!row.querySelector('.duration')){const d=document.createElement('span');d.className='duration';row.querySelector('.track')?.after(d);}}}
-nav.onclick=e=>{const b=e.target.closest('button');if(!b)return;const go=b.dataset.go;if(go==='search'){if(['home','favorites'].includes(document.body.dataset.view)){document.body.dataset.still='1';tabs.querySelector('[data-view="all"]').click();delete document.body.dataset.still;}search.focus();return;}const target=tabs.querySelector('[data-view="'+go+'"]');target?.click();window.scrollTo({top:0,behavior:'smooth'});};
+let mode='home';function sync(){const active=tabs.querySelector('.chip.active');if(active)mode=active.dataset.view.startsWith('pl:')?'playlists':active.dataset.view;nav.querySelectorAll('button').forEach(b=>b.classList.toggle('active',b.dataset.go===mode));heading.textContent=search.value.trim()?'Результаты':mode==='all'&&document.body.dataset.view==='all'&&document.body.dataset.finding?'Поиск':mode==='all'?'Коллекция':mode==='playlists'?(active?.textContent||'Плейлисты'):'';welcome.classList.toggle('show',document.body.dataset.view==='all'&&document.body.dataset.empty==='true'&&!document.body.dataset.finding&&!search.value.trim());for(const row of list.querySelectorAll('.row')){const h=row.querySelector('.heart'),m=row.querySelector('.more');if(h){h.innerHTML=heart;h.setAttribute('aria-pressed',String(h.classList.contains('liked')));}if(m)m.innerHTML=more;if(!row.querySelector('.duration')){const d=document.createElement('span');d.className='duration';row.querySelector('.track')?.after(d);}}}
+nav.onclick=e=>{const b=e.target.closest('button');if(!b)return;const go=b.dataset.go;if(go==='search'){if(document.body.dataset.view!=='all'||!document.body.dataset.finding){document.body.dataset.still=document.body.dataset.finding='1';tabs.querySelector('[data-view="all"]').click();delete document.body.dataset.still;}search.focus();return;}const target=tabs.querySelector('[data-view="'+go+'"]');target?.click();window.scrollTo({top:0,behavior:'smooth'});};
 tabs.addEventListener('click',()=>requestAnimationFrame(sync));search.addEventListener('input',()=>requestAnimationFrame(sync));new MutationObserver(sync).observe(list,{childList:true});sync();})();
 </script><style>
 /* VIBE 1.0 Midnight — full player */
@@ -2458,7 +2463,7 @@ body[data-section="favorites"] .brand,body[data-section="playlists"] .brand{marg
 const play='<svg viewBox="0 0 24 24" fill="currentColor"><path d="M7 4v16l13-8z"/></svg>',pause='<svg viewBox="0 0 24 24" fill="currentColor"><path d="M6 4h4v16H6zm8 0h4v16h-4z"/></svg>',prev='<svg viewBox="0 0 24 24" fill="currentColor"><path d="M5 5h2v14H5zM19 5v14L8 12z"/></svg>',next='<svg viewBox="0 0 24 24" fill="currentColor"><path d="M17 5h2v14h-2zM5 5l11 7-11 7z"/></svg>',heart='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1.1-1.1a5.5 5.5 0 0 0-7.8 7.8L12 21l8.8-8.6a5.5 5.5 0 0 0 0-7.8z"/></svg>';
 const quick=document.createElement('div');quick.className='quick';quick.innerHTML='<button class="qheart" data-q="fullHeart">'+heart+'</button><button class="qprev" data-q="prev" aria-label="Предыдущий">'+prev+'</button><button class="qplay" data-q="play" aria-label="Воспроизвести">'+play+'</button><button class="qnext" data-q="next" aria-label="Следующий">'+next+'</button>';footer.append(quick);
 quick.onclick=e=>{const b=e.target.closest('button');if(b){e.stopPropagation();$(b.dataset.q).click();}};
-function sync(){const shown=tabs.querySelector('.chip.active')?.dataset.view||'home',q=search.value.trim(),section=shown==='all'?'favorites':shown;document.body.dataset.section=section;quick.querySelector('.qplay').innerHTML=audio.paused?play:pause;quick.querySelectorAll('button').forEach(b=>b.disabled=$('play').disabled);const like=quick.querySelector('.qheart'),full=$('fullHeart');like.disabled=full.disabled;like.classList.toggle('liked',full.classList.contains('liked'));like.setAttribute('aria-label',full.getAttribute('aria-label'));nav.querySelectorAll('button').forEach(b=>{const go=b.dataset.go;b.classList.toggle('active',go==='search'?!!q:go===shown&&!q);});}
+function sync(){const shown=tabs.querySelector('.chip.active')?.dataset.view||'home',q=search.value.trim(),section=shown==='all'?'favorites':shown;document.body.dataset.section=section;quick.querySelector('.qplay').innerHTML=audio.paused?play:pause;quick.querySelectorAll('button').forEach(b=>b.disabled=$('play').disabled);const like=quick.querySelector('.qheart'),full=$('fullHeart');like.disabled=full.disabled;like.classList.toggle('liked',full.classList.contains('liked'));like.setAttribute('aria-label',full.getAttribute('aria-label'));nav.querySelectorAll('button').forEach(b=>{const go=b.dataset.go;const seek=!!q||document.body.dataset.view==='all'&&!!document.body.dataset.finding;b.classList.toggle('active',go==='search'?seek:go===shown&&!seek);});}
 nav.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.go==='search'){window.scrollTo({top:0,behavior:'smooth'});setTimeout(()=>search.focus(),250);}});tabs.addEventListener('click',()=>requestAnimationFrame(sync));search.addEventListener('input',()=>requestAnimationFrame(sync));new MutationObserver(sync).observe(tabs,{childList:true});new MutationObserver(sync).observe($('fullHeart'),{attributes:true,attributeFilter:['class','disabled']});new MutationObserver(sync).observe($('miniArt'),{childList:true,subtree:true,attributes:true,attributeFilter:['src']});new MutationObserver(sync).observe($('current'),{childList:true});new MutationObserver(sync).observe($('artist'),{childList:true});for(const ev of ['play','pause','loadedmetadata','emptied'])audio.addEventListener(ev,sync);$('fullHeart').addEventListener('click',()=>requestAnimationFrame(sync));sync();})();
 </script><style>
 /* VIBE 1.2 — compact library and stable artwork */
@@ -2861,7 +2866,7 @@ body[data-playlist="true"] .list-heading{display:none}
 .sheet-x{flex:none;width:40px;height:40px;padding:0;border:0;border-radius:50%;background:#26282f;color:#c5cad4}
 .sheet-items{flex:1;min-height:0;overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain}.sheet .pl-row{background:#22242b}.sheet .pl-row.on{background:#1b2c42}
 .sheet-find,.pl-field input,.pl-field textarea{box-sizing:border-box;width:100%;border:1px solid #ffffff18;border-radius:16px;background:#0f1014;color:#f2f4f8;font:16px system-ui;padding:13px 14px;resize:none}.sheet-find{flex:none}
-.finder{padding:26px 0 8px}#list .row:has(+ .finder){border-bottom-left-radius:22px;border-bottom-right-radius:22px}.finder h2{font-size:21px;letter-spacing:-.5px;margin:0 2px 12px}.finder-go{display:flex;align-items:center;gap:14px;width:100%;border:0;border-radius:20px;background:#151517;color:inherit;padding:13px 14px;text-align:left}.finder-go b{width:46px;height:46px;flex:none;border-radius:14px;background:#1687ff;color:#fff;display:grid;place-items:center}.finder-go svg{width:24px;height:24px}.finder-go span{min-width:0;flex:1}.finder-go strong,.finder-go small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.finder-go strong{font-size:16.5px}.finder-go small{color:#85858e;font-size:13px;margin-top:2px}.finder-go i{color:#4da3ff;font-style:normal;font-size:22px}.finder-go:active{background:#1f1f23}.finder-bot{display:block;min-height:44px;margin:2px auto 0;border:0;background:none;color:#85858e;font-size:13px}.finder-note{color:#9a9aa5;font-size:15px;line-height:1.45;margin:0}
+.finder{padding:4px 0 0}.finder-own{font-size:21px;letter-spacing:-.5px;margin:22px 2px 10px}.finder-go{display:flex;align-items:center;gap:14px;width:100%;border:0;border-radius:20px;background:#151517;color:inherit;padding:13px 14px;text-align:left}.finder-go b{width:46px;height:46px;flex:none;border-radius:14px;background:#1687ff;color:#fff;display:grid;place-items:center}.finder-go svg{width:24px;height:24px}.finder-go span{min-width:0;flex:1}.finder-go strong,.finder-go small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.finder-go strong{font-size:16.5px}.finder-go small{color:#85858e;font-size:13px;margin-top:2px}.finder-go i{color:#4da3ff;font-style:normal;font-size:22px}.finder-go:active{background:#1f1f23}.finder-bot{display:block;min-height:44px;margin:2px auto 0;border:0;background:none;color:#85858e;font-size:13px}.finder-note{color:#9a9aa5;font-size:15px;line-height:1.45;margin:0}
 .sheet-done{flex:none;min-height:52px;border:0;border-radius:18px;background:#1687ff;color:#fff;font-weight:700}.sheet-done:disabled{background:#26282f;color:#7c828d}
 .pl-form{display:flex;flex-direction:column;gap:13px;margin:0}.pl-pick{display:flex;align-items:center;gap:14px}.pl-side{display:grid;gap:6px;justify-items:start;color:#8d939e}
 .pl-photo{position:relative;flex:none;display:grid;place-items:center;width:84px;height:84px;border-radius:22px;border:1px solid #ffffff28;overflow:hidden;color:#fff}.pl-photo input{position:absolute;inset:0;opacity:0;width:100%;height:100%}.pl-photo img{width:100%;height:100%;object-fit:cover;pointer-events:none}.pl-photo svg{width:30px;pointer-events:none}
