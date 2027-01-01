@@ -23,13 +23,13 @@ function showFull(open){const f=el('full'),footer=document.querySelector('.playe
 showFull(false);el('openFull').addEventListener('click',openBig);el('openFull').addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();openBig();}});el('closeFull').addEventListener('click',()=>closeBig());el('full').addEventListener('vibe-close',e=>closeBig(e.detail));document.addEventListener('keydown',e=>{if(e.key==='Escape')closeBig();});
 // The mini player grows into the big one and its cover flies to the new place; closing goes the same way back.
 var bigMove;
-function bigParts(drag=0){
+function bigParts(drag=0,fade=false){
  const f=el('full'),art=el('fullArt'),page=f.getBoundingClientRect(),mini=document.querySelector('.player').getBoundingClientRect(),from=el('miniArt').getBoundingClientRect(),to=art.getBoundingClientRect();
  if(!f.animate||matchMedia('(prefers-reduced-motion: reduce)').matches||!mini.width||!from.width||!to.width)return null;
  const k=from.width/to.width,x=from.left+from.width/2-to.left-to.width/2,y=from.top+from.height/2-to.top-to.height/2;
  return [
   [f,{clipPath:'inset('+(mini.top-page.top)+'px '+(page.right-mini.right)+'px '+Math.max(0,page.bottom-mini.bottom)+'px '+(mini.left-page.left)+'px round 23px)',translate:'0px 0px'},{clipPath:'inset(0px 0px 0px 0px round 0px)',translate:'0px '+drag+'px'}],
-  [art,{translate:x+'px '+y+'px',scale:String(k),borderRadius:10/k+'px'},{translate:'0px 0px',scale:'1',borderRadius:getComputedStyle(art).borderRadius}],
+  [art,{translate:x+'px '+y+'px',scale:String(k),borderRadius:10/k+'px',opacity:1},{translate:'0px 0px',scale:'1',borderRadius:getComputedStyle(art).borderRadius,opacity:fade?0:1}],
   ...[f.querySelector('.nowinfo'),el('audioHome'),el('controlsHome'),el('closeFull'),el('lyricsOpen'),el('sleepOpen')].filter(Boolean).map(n=>[n,{opacity:0,translate:'0px 36px'},{opacity:1,translate:'0px 0px'},true])
  ];
 }
@@ -50,7 +50,7 @@ function openBig(){
 function closeBig(drag=0){
  if(!el('full').classList.contains('open')||bigMove&&!bigMove.opening)return;
  if(bigMove){const mine=bigMove={opening:false,moves:bigMove.moves};mine.moves.forEach(a=>a.reverse());settleBig(mine);return;}
- showLyrics(false);const parts=bigParts(drag);if(parts)runBig(false,parts);else showFull(false);
+ const fade=lyricsOn;showLyrics(false,true);const parts=bigParts(drag,fade);if(parts)runBig(false,parts);else showFull(false);
 }
 let tracks=[],selected=null,objectUrl=null,coverUrl=null,controller=null,serial=0,shuffle=false,repeat=0,history=[];const covers=new Map();const lastKey='vibe-last:'+String(tg?.initDataUnsafe?.user?.id||'local');let lastId=null;try{lastId=localStorage.getItem(lastKey);}catch(e){}
 const key='vibe-library-v1:'+String(tg?.initDataUnsafe?.user?.id||'local');
@@ -1692,11 +1692,11 @@ function drawLyrics(w){
  if(d.kind==='plain'){
   const box=node('div','lyrics-plain');box.append(node('p','',d.text));
   if(d.otherLength&&d.length)box.append(node('small','','Есть только разметка для версии другой длины, поэтому строки не подсвечиваются.'));
-  box.append(note);lyricsBox.replaceChildren(box);lyricsBox.scrollTop=0;return;
+  box.append(note);lyricsBox.replaceChildren(box);lyricsBox.scrollTop=0;raiseLines(w);return;
  }
  const box=node('div','lyrics-timed');
  w.lines=d.lines.map(([at,text])=>{const b=node('button','',text||'♪');b.type='button';if(!text)b.setAttribute('aria-label','Проигрыш');b.onclick=()=>{if(lyric!==w||!songLength())return;w.touched=0;try{audio.songGo(at);}catch(e){}followLyrics(w);};box.append(b);return b;});
- box.append(note);lyricsBox.replaceChildren(box);lyricsBox.scrollTop=0;followLyrics(w,true);
+ box.append(note);lyricsBox.replaceChildren(box);lyricsBox.scrollTop=0;followLyrics(w,true);raiseLines(w);
 }
 // Lights the line that sounds now. While a finger leafs through the text, and 4 seconds after, it does not scroll by itself.
 function followLyrics(w,atOnce){
@@ -1727,15 +1727,33 @@ function lyricsTick(){
  if(lyric.data&&!lyric.busy&&Date.now()-lyric.asked>6000&&wrongLength(lyric.data))loadLyrics(lyric);
  if(lyric.lines)followLyrics(lyric);
 }
-function showLyrics(on){
- if(on===!lyricsBox.hidden)return;
- lyricsBox.hidden=!on;el('full').classList.toggle('with-lyrics',on);lyricsButton.setAttribute('aria-pressed',String(on));
- clearInterval(wordsTimer);wordsTimer=null;lyric=null;lyricsBox.replaceChildren();
- if(on){wordsTimer=setInterval(lyricsTick,150);lyricsTick();}
- motion(on?lyricsBox:el('fullArt'),[{opacity:0},{opacity:1}],260);
+// The cover grows smaller and melts while the lines rise one after another; the way back is the same in reverse.
+// Both stay on the screen for the time of the change (lyrics-turn). A tap in the middle turns the movement back.
+let lyricsOn=false,lyricsTurn=null;
+function lyricsSettled(){
+ const t=lyricsTurn;lyricsTurn=null;el('full').classList.remove('lyrics-turn');
+ if(!lyricsOn){lyricsBox.hidden=true;clearInterval(wordsTimer);wordsTimer=null;lyric=null;lyricsBox.replaceChildren();}
+ t?.moves.forEach(m=>m.cancel());
+}
+function showLyrics(on,atOnce){
+ if(on===lyricsOn){if(atOnce&&lyricsTurn)lyricsSettled();return;}
+ const art=el('fullArt'),back=lyricsTurn?.moves;lyricsOn=on;lyricsBox.hidden=false;lyricsButton.setAttribute('aria-pressed',String(on));
+ el('full').classList.add('lyrics-turn');el('full').classList.toggle('with-lyrics',on);
+ if(on&&!wordsTimer){wordsTimer=setInterval(lyricsTick,150);lyricsTick();}
+ if(atOnce||!art.animate||matchMedia('(prefers-reduced-motion: reduce)').matches){lyricsSettled();return;}
+ const move=(n,frames,duration,delay=0)=>n.animate(frames,{duration,delay,easing:easeOut,fill:'both'}),small={opacity:0,scale:'.78'},big={opacity:1,scale:'1'};
+ if(back)back.forEach(m=>m.reverse());
+ const mine=lyricsTurn={moves:back||(on
+  ?[move(art,[big,small],340),move(lyricsBox,[{opacity:0},{opacity:1}],300,90)]
+  :[move(lyricsBox,[{opacity:1,translate:'0px 0px'},{opacity:0,translate:'0px 30px'}],220),move(art,[small,big],440,70)])};
+ Promise.all(mine.moves.map(m=>m.finished)).then(()=>{if(lyricsTurn===mine)lyricsSettled();},()=>{});
+}
+function raiseLines(w){
+ if(w.raised)return;w.raised=true;const top=lyricsBox.scrollTop,end=top+lyricsBox.clientHeight;let i=0;
+ for(const n of w.lines||lyricsBox.querySelectorAll('.lyrics-plain')){if(n.offsetTop+n.offsetHeight<top)continue;if(n.offsetTop>end)break;motion(n,[{opacity:0,translate:'0px 34px'},{translate:'0px 0px'}],460,70+40*i++);}
 }
 for(const ev of ['touchstart','touchmove','wheel'])lyricsBox.addEventListener(ev,()=>{if(lyric)lyric.touched=Date.now();},{passive:true});
-lyricsButton.onclick=()=>showLyrics(lyricsBox.hidden);
+lyricsButton.onclick=()=>showLyrics(!lyricsOn);
 // Native iOS / Telegram lock-screen integration. Feature guarded.
 let nativeArtTicket=0,nativeLastPosition=0,nativeLastBucket=-1;
 function nativeMetadata(id,src){
@@ -2163,7 +2181,9 @@ html body #full.full.open #sleepOpen.on{color:var(--tint);border-color:color-mix
 html body #full.full.open #lyricsOpen{position:absolute;top:max(108px,calc(env(safe-area-inset-top,0px) + 64px));left:80px;height:44px;display:flex;align-items:center;gap:7px;margin:0;padding:0 14px 0 12px;border:1px solid rgba(255,255,255,.14);border-radius:22px;background:rgba(15,18,26,.76);color:#fff;font-size:14px;font-weight:600;white-space:nowrap;z-index:10001;touch-action:manipulation}
 #lyricsOpen svg{flex:none;width:19px;height:19px;display:block}
 html body #full.full.open #lyricsOpen[aria-pressed=true]{color:var(--tint);border-color:color-mix(in srgb,var(--tint) 40%,transparent)}
-html body #full.full.open.with-lyrics #fullArt{display:none!important}
+html body #full.full.open.with-lyrics:not(.lyrics-turn) #fullArt{display:none!important}
+#full.lyrics-turn #fullArt,#full.lyrics-turn:not(.with-lyrics) #lyricsBox{pointer-events:none}
+#lyricsOpen{transition:color .3s ease,border-color .3s ease}
 #lyricsBox{position:relative;grid-row:1;grid-column:1;align-self:stretch;min-height:0;margin-top:76px;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;scrollbar-width:none;-webkit-mask-image:linear-gradient(transparent,#000 26px,#000 calc(100% - 44px),transparent);mask-image:linear-gradient(transparent,#000 26px,#000 calc(100% - 44px),transparent)}
 #lyricsBox[hidden]{display:none}#lyricsBox::-webkit-scrollbar{display:none}
 .lyrics-timed{padding:22px 0 55%}
