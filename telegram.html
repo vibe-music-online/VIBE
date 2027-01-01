@@ -1688,12 +1688,13 @@ function buttons(){
 }
 // «Найти в Telegram» opens the chat with VIBE with «@bot query» already typed in, and the music bot answers there at once.
 // VIBE itself searches for nothing. Everyone names a bot of their own; the name stays on this phone and is never suggested.
-const finderKey='vibe-finder:'+String(tg?.initDataUnsafe?.user?.id||'local'),chatLink='https://t.me/VibeCloudMusicBot';
+const finderKey='vibe-finder:'+String(tg?.initDataUnsafe?.user?.id||'local'),vibeBot='@VibeCloudMusicBot';
 const finderName=v=>/^(?:https?:\/\/)?(?:(?:t|telegram)\.me\/|@)?([a-z]\w{2,31})\/?$/i.exec(String(v||'').trim())?.[1]||'';
 let finder='';try{finder=finderName(localStorage.getItem(finderKey));}catch(e){}
 function findInTelegram(words){
  if(!finder){askFinder(words);return;}
- const link=chatLink+'?text='+encodeURIComponent('@'+finder+' '+words);
+ // Not t.me/<bot>?text=…: from a mini app the iPhone opens that chat with an empty field. This link keeps the text.
+ const link='https://t.me/msg?to='+encodeURIComponent(vibeBot)+'&text='+encodeURIComponent('@'+finder+' '+words);
  if(tg?.openTelegramLink)tg.openTelegramLink(link);else window.open(link,'_blank');
 }
 function askFinder(words){
