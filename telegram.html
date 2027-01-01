@@ -149,7 +149,17 @@ function keepPlace(draw){
 function playlistIds(){return Object.hasOwn(saved.playlists,view.slice(3))?saved.playlists[view.slice(3)]:[];}
 // Every word has to be in the title or the artist, in any order: «артист песня» finds the song too.
 const searchable=x=>String(x||'').toLocaleLowerCase().replace(/ё/g,'е');
-function filtered(){const words=searchable(query).split(/\s+/).filter(Boolean);if((view==='playlists'||view==='home')&&!words.length)return [];return viewTracks(view).filter(t=>{const name=searchable((t.title||'')+' '+(t.artist||''));return words.every(w=>name.includes(w));});}
+// «Anna Asti» also finds «Анна Асти», and «Мияги» finds «Miyagi»: both sides are spelled in the same simplified Latin letters.
+// A Latin «c» is either «к» or «ц», so there are two spellings. Short pieces are compared as typed: too much would fit them.
+const inLatin={а:'a',б:'b',в:'v',г:'g',ґ:'g',д:'d',е:'e',є:'ye',ж:'zh',з:'z',и:'i',і:'i',ї:'yi',й:'y',к:'k',л:'l',м:'m',н:'n',о:'o',п:'p',р:'r',с:'s',т:'t',у:'u',ф:'f',х:'h',ц:'ts',ч:'ch',ш:'sh',щ:'sh',ъ:'',ы:'y',ь:'',э:'e',ю:'yu',я:'ya'},spellings=new Map();
+function spelled(text){
+ let both=spellings.get(text);if(both)return both;
+ const base=text.replace(/[а-яіїєґ]/g,x=>inLatin[x]??x).normalize('NFD').replace(/[^\p{L}\p{N}\s]/gu,'').replace(/shch|sch/g,'sh').replace(/dzh/g,'j').replace(/oo/g,'u').replace(/ee/g,'i').replace(/kh/g,'h').replace(/ph/g,'f').replace(/tz/g,'ts').replace(/ck/g,'k').replace(/w/g,'v').replace(/q/g,'k').replace(/x/g,'ks').replace(/j/g,'y').replace(/y[oe]/g,'e').replace(/yu/g,'u').replace(/y/g,'i');
+ both=['k','ts'].map(c=>base.replace(/c(?!h)/g,c).replace(/([a-z])\1+/g,'$1'));
+ if(spellings.size>5000)spellings.clear();spellings.set(text,both);return both;
+}
+function soundsIn(name,word){const names=spelled(name);return spelled(word).some(w=>w.length>2&&names.some(n=>n.includes(w)));}
+function filtered(){const words=searchable(query).split(/\s+/).filter(Boolean);if((view==='playlists'||view==='home')&&!words.length)return [];return viewTracks(view).filter(t=>{const name=searchable((t.title||'')+' '+(t.artist||''));return words.every(w=>name.includes(w)||soundsIn(name,w));});}
 function setOwn(box,name,value){Object.defineProperty(box,name,{value,enumerable:true,writable:true,configurable:true});}
 function setPlaylist(name,ids){setOwn(saved.playlists,name,ids);}
 // saved.info[name]={about,pic}: the description and the picture chosen by the owner, both optional.
