@@ -1574,20 +1574,50 @@ function keepTracks(){try{localStorage.setItem(tracksKey,JSON.stringify(tracks))
 // «Слушать» under a song in the chat opens the player with ?song=<id>. The address is cleaned, so that a reload does not start the song again.
 let askedSong=null;
 try{const u=new URL(location.href);askedSong=u.searchParams.get('song');if(askedSong){u.searchParams.delete('song');window.history.replaceState(null,'',u.href);}}catch(e){}
+// The song starts at once, before the list of songs has come: its number is enough. askedWait is the number whose name is still unknown.
+let askedWait=null,askedOpened=false,askedLater=false,libraryReady=false;const lastBefore=lastId;
 function playAsked(){
- if(!askedSong)return false;
+ if(!askedSong||!init)return false;
  if(selected){askedSong=null;return false;}
- const t=tracks.find(x=>String(x.id)===askedSong);if(!t)return false;
- askedSong=null;const go=()=>{playFrom('all',t);openBig();};
- if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',go,{once:true});else go();
+ if(document.readyState==='loading'){if(!askedLater){askedLater=true;document.addEventListener('DOMContentLoaded',playAsked,{once:true});}return true;}
+ const id=askedSong,known=tracks.find(x=>String(x.id)===id);askedSong=null;askedOpened=true;if(!known)askedWait=id;
+ playFrom('all',known||{id,title:'Загружаем песню…',artist:'',has_cover:false});showFull(true);hurryAsked(selected,serial);settleAsked();
  return true;
 }
+function settleAsked(){
+ if(!askedWait||!libraryReady)return;
+ const id=askedWait;askedWait=null;if(String(selected?.id)!==id)return;
+ const t=tracks.find(x=>String(x.id)===id);
+ if(t){selected=t;current.textContent=t.title||'Без названия';artist.textContent=t.artist||'Telegram';el('fullTitle').textContent=current.textContent;el('fullArtist').textContent=artist.textContent;nativeMetadata(t.id,covers.get(t.id)||null);buttons();retryArt(t);return;}
+ closeBig();toast('Этой песни уже нет в VIBE');
+ const back=tracks.find(x=>String(x.id)===lastBefore)||tracks[0];if(back)select(back,false,false);
+}
+// iPhone may wait long for a stream of a new song. If there is no sound soon, the whole file is downloaded too, and the one that is ready first plays.
+// The download is not wasted: the song is kept on the phone anyway.
+async function hurryAsked(t,ticket){
+ let heardIt=false;audio.addEventListener('playing',()=>{heardIt=true;},{once:true});
+ await new Promise(done=>setTimeout(done,1500));
+ if(heardIt||ticket!==serial||!streamStarting)return;
+ try{
+  const blob=await getAudio(t.id,controller.signal,false,true);
+  if(heardIt||ticket!==serial||!streamStarting||audio.paused)return;
+  nativeLog('whole file was faster than the stream');
+  streamTrack=0;streamStarting=false;objectUrl=URL.createObjectURL(blob);audio.src=objectUrl;audio.load();
+  await audio.play();if(ticket!==serial)return;
+  playerStatus.textContent='';buttons();
+  if(!covers.has(t.id)&&await loadTags()&&!covers.has(t.id))embedded(blob,t.id,ticket);
+ }catch(e){if(ticket!==serial||e.name==='AbortError')return;nativeLog('whole file: '+e.message);if(!streamTrack){playbackFailed=e.name!=='NotAllowedError';playerStatus.textContent=explainError(e,'Нажми ▶, чтобы попробовать снова.');buttons();}}
+}
+// The button already shows a pause while the sound is still on its way, so after a second the big player says what is going on.
+const loadingText='Загружаем песню…';let loadingTimer=null;
+function loadingDone(){clearTimeout(loadingTimer);loadingTimer=null;if(playerStatus.textContent===loadingText)playerStatus.textContent='';}
+for(const ev of ['play','waiting'])audio.addEventListener(ev,()=>{clearTimeout(loadingTimer);loadingTimer=setTimeout(()=>{if(!audio.paused&&audio.readyState<3&&!playerStatus.textContent&&el('full').classList.contains('open'))playerStatus.textContent=loadingText;},1000);});
+for(const ev of ['playing','pause','error'])audio.addEventListener(ev,loadingDone);
 function showTracks(){
  render();
  status.textContent=tracks.length?'':'Медиатека пуста. Отправь песню боту.';
  if(playAsked())return;
- // The asked song may be missing from the list kept on the phone: wait for the answer of the server.
- if(!selected&&lastId&&!askedSong){const t=tracks.find(x=>String(x.id)===lastId);if(t)select(t,false,false);}
+ if(!selected&&lastId){const t=tracks.find(x=>String(x.id)===lastId);if(t)select(t,false,false);}
 }
 function restoreTracks(){
  if(!init)return;
@@ -1631,8 +1661,8 @@ async function load(attempt=0){
   const first=tracks.find(t=>String(t.id)===lastId)||tracks[0];
   for(const t of new Set([first,...tracks.slice(0,3)]))if(t)getStreamTicket(t.id).catch(()=>{});
   if(changed){showTracks();if(selected)retryArt(selected);}else status.textContent='';
-  const gone=askedSong&&!selected;if(askedSong){askedSong=null;if(gone)showTracks();}
-  if(gone)toast('Этой песни уже нет в VIBE');else if(before.size&&added)toast('Добавлено песен: '+added);
+  libraryReady=true;settleAsked();
+  if(before.size&&added&&!askedOpened)toast('Добавлено песен: '+added);
   setTimeout(saveLibrary,3000);setTimeout(tidyNames,4000);
  }catch(e){
   if(seq!==librarySeq)return;libraryFailed=true;
@@ -2334,7 +2364,7 @@ if('mediaSession' in navigator){
  audio.addEventListener('timeupdate',()=>{if(nativePendingSeek?.track===serial&&!audio.seeking&&Math.abs(audio.currentTime-nativePendingSeek.value)<0.5)nativeFinishSeek('timeupdate confirmed');else nativePosition();});document.addEventListener('visibilitychange',()=>{nativeLog('visibility '+document.visibilityState+' position='+audio.currentTime+' duration='+audio.duration+' paused='+audio.paused);});
  nativePosition(true);
 }
-buttons();restoreTracks();load();syncCloud();setTimeout(syncStats,2500);clearTimeout(startupWatch);
+buttons();restoreTracks();playAsked();load();syncCloud();setTimeout(syncStats,2500);clearTimeout(startupWatch);
 })();
 </script><style>
 /* VIBE compact library */
