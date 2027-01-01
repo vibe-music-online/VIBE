@@ -2185,10 +2185,10 @@ html body #full.full.open #sleepOpen.on{color:var(--tint);border-color:color-mix
 /* Lyrics: the button stands next to the collapse button, the text takes the place of the cover. */
 html body #full.full.open #lyricsOpen{position:absolute;top:max(108px,calc(env(safe-area-inset-top,0px) + 64px));left:80px;height:44px;display:flex;align-items:center;gap:7px;margin:0;padding:0 14px 0 12px;border:1px solid rgba(255,255,255,.14);border-radius:22px;background:rgba(15,18,26,.76);color:#fff;font-size:14px;font-weight:600;white-space:nowrap;z-index:10001;touch-action:manipulation}
 #lyricsOpen svg{flex:none;width:19px;height:19px;display:block}
-html body #full.full.open #lyricsOpen[aria-pressed=true]{color:var(--tint);border-color:color-mix(in srgb,var(--tint) 40%,transparent)}
+html body #full.full.open #lyricsOpen[aria-pressed=true]{border-color:color-mix(in srgb,var(--tint) 55%,transparent)}
 html body #full.full.open.with-lyrics:not(.lyrics-turn) #fullArt{display:none!important}
 #full.lyrics-turn #fullArt,#full.lyrics-turn:not(.with-lyrics) #lyricsBox{pointer-events:none}
-#lyricsOpen{transition:color .3s ease,border-color .3s ease}
+#lyricsOpen{transition:border-color .3s ease}
 #lyricsBox{position:relative;grid-row:1;grid-column:1;align-self:stretch;min-height:0;margin-top:76px;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;scrollbar-width:none;-webkit-mask-image:linear-gradient(transparent,#000 26px,#000 calc(100% - 44px),transparent);mask-image:linear-gradient(transparent,#000 26px,#000 calc(100% - 44px),transparent)}
 #lyricsBox[hidden]{display:none}#lyricsBox::-webkit-scrollbar{display:none}
 .lyrics-timed{padding:22px 0 55%}
