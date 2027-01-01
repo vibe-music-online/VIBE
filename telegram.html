@@ -258,16 +258,52 @@ function openPanel(title){
  const fit=()=>{if(vv){back.style.top=vv.offsetTop+'px';back.style.height=vv.height+'px';}};
  const gone=()=>{back.remove();vv?.removeEventListener('resize',fit);vv?.removeEventListener('scroll',fit);};
  let closing=false;
+ let down=0; // how far the finger has pulled the panel down
+ const dim=()=>'rgba(0,0,0,'+(.667*Math.max(0,1-down/(box.offsetHeight||1))).toFixed(3)+')';
  const close=()=>{
   if(closing)return;closing=true;back.style.pointerEvents='none';back.classList.add('closing');if(back.contains(document.activeElement))document.activeElement.blur();
-  const a=box.animate&&!matchMedia('(prefers-reduced-motion: reduce)').matches&&box.animate([{transform:'none'},{transform:'translateY(100%)'}],{duration:220,easing:'cubic-bezier(.4,0,.8,.4)',fill:'forwards'});
-  if(!a){gone();return;}back.animate([{backgroundColor:'#000a'},{backgroundColor:'#0000'}],{duration:220,fill:'forwards'});a.finished.then(gone,gone);
+  const a=box.animate&&!matchMedia('(prefers-reduced-motion: reduce)').matches&&box.animate([{transform:down?'translateY('+down+'px)':'none'},{transform:'translateY(100%)'}],{duration:220,easing:down?'ease-out':'cubic-bezier(.4,0,.8,.4)',fill:'forwards'});
+  if(!a){gone();return;}back.animate([{backgroundColor:dim()},{backgroundColor:'#0000'}],{duration:220,fill:'forwards'});a.finished.then(gone,gone);
  };
  vv?.addEventListener('resize',fit);vv?.addEventListener('scroll',fit);fit();
  x.onclick=close;back.onclick=e=>{if(e.target===back)close();};head.append(node('strong','',title),x);box.append(head);back.append(box);document.body.append(back);
  motion(back,[{backgroundColor:'#0000'},{backgroundColor:'#000a'}],260);
  // The panel is filled by the caller right after this, before the first frame.
  motion(box,[{transform:'translateY(100%)'},{transform:'none'}],340);
+ // A swipe down closes the panel. A list scrolled down scrolls first. A form is pulled only by its title, so that typed text is not lost.
+ box.addEventListener('touchmove',()=>{},{passive:false}); // iOS has to know before the touch that it may be stopped
+ let drop=null;
+ box.addEventListener('touchstart',e=>{
+  drop?.();if(closing||e.touches.length!==1)return;const n=e.target;if(n.closest('input,textarea,form'))return;
+  for(let p=n;p&&p!==back;p=p.parentElement)if(p.scrollTop>0)return;
+  const {identifier:id,clientX:x,clientY:y}=e.touches[0],stop=new AbortController(),o={passive:false,signal:stop.signal};let from=null,trail=[];
+  const rest=()=>{
+   stop.abort();drop=null;if(from===null||closing)return;
+   const was=down,shade=dim();down=0;box.style.transform=back.style.backgroundColor='';
+   if(was){motion(box,[{transform:'translateY('+was+'px)'},{transform:'none'}],240);motion(back,[{backgroundColor:shade},{backgroundColor:'#000a'}],240);}
+  };
+  drop=rest;
+  // The listeners are on the touched element itself: it may be redrawn under the finger, then its events no longer reach the panel.
+  n.addEventListener('touchmove',ev=>{
+   if(closing||ev.touches.length!==1){rest();return;}
+   const t=ev.touches[0],dx=t.clientX-x,dy=t.clientY-y;if(t.identifier!==id)return;
+   if(from===null){
+    if(dy<-4||Math.abs(dx)>8&&Math.abs(dx)>=dy){rest();return;}
+    if(dy<4||dy<Math.abs(dx)*1.2)return;
+    if(!ev.cancelable){rest();return;}
+    from=t.clientY;for(const a of [...box.getAnimations(),...back.getAnimations()])a.cancel();
+   }
+   if(ev.cancelable)ev.preventDefault();
+   down=Math.max(0,t.clientY-from);trail.push([ev.timeStamp,down]);trail=trail.filter(p=>ev.timeStamp-p[0]<100);
+   box.style.transform='translateY('+down+'px)';back.style.backgroundColor=dim();
+  },o);
+  n.addEventListener('touchend',ev=>{
+   const a=trail[0],speed=a&&ev.timeStamp>a[0]?(down-a[1])/(ev.timeStamp-a[0]):0;
+   // Far enough, or a short quick flick. Moving back up at the end keeps the panel.
+   if(from!==null&&speed>-.2&&(down>Math.min(130,box.offsetHeight*.3)||down>24&&speed>.4)){stop.abort();drop=null;close();}else rest();
+  },o);
+  n.addEventListener('touchcancel',rest,o);
+ },{passive:true});
  return {box,close};
 }
 function doneButton(close){const b=node('button','sheet-done','Готово');b.type='button';b.onclick=close;return b;}
