@@ -1840,7 +1840,7 @@ try{windows=new BroadcastChannel(windowKey);windows.onmessage=e=>{if(e.data==='w
 if(fromChat)try{localStorage.setItem(windowKey,JSON.stringify({id:windowId,at:windowBorn}));}catch(e){}
 function outdated(){try{const w=JSON.parse(localStorage.getItem(windowKey)||'null');return !!w&&w.id!==windowId&&w.at>windowBorn&&w.at<=Date.now();}catch(e){return false;}}
 async function leaveOld(){
- const stays=()=>document.visibilityState!=='visible'||!audio.paused||!outdated()||typeof tg?.close!=='function';
+ const stays=()=>document.visibilityState!=='visible'||!audio.paused||widget?.on||!outdated()||typeof tg?.close!=='function';
  if(leaving||stays())return;leaving=true;newerHere=false;
  try{windows?.postMessage('who');}catch(e){}
  await new Promise(done=>setTimeout(done,200));leaving=false;
@@ -2007,16 +2007,40 @@ function askSound(now=false){
   if(view==='all'&&soundWords()===words)render();
  },now?0:600);
 }
-// The originals: right names and covers from a catalogue. A tap looks for that very song in Telegram, so it comes to VIBE for good.
+// An original that SoundCloud gives only to its own little player: the widget in a panel. It sounds while the panel is open.
+// Its sound is not ours: it is in no queue, and the lock screen shows what the widget says.
+const widgetHost='https://w.soundcloud.com';let widget=null;
+function openOriginal(x){
+ widget?.close();audio.pause();
+ const {box,close}=openPanel(x.title),frame=document.createElement('iframe'),note=node('p','sc-note','Если песня не началась сама, нажми ▶ в окошке.'),add=node('button','sheet-done','Добавить в VIBE через Telegram'),stop=new AbortController();
+ const tell=(method,value)=>frame.contentWindow?.postMessage(JSON.stringify({method,value}),widgetHost),mine=widget={close,pause:()=>tell('pause'),on:false};
+ frame.className='sc-frame';frame.title='SoundCloud: '+x.artist+' – '+x.title;frame.allow='autoplay; encrypted-media';
+ frame.src=widgetHost+'/player/?url='+encodeURIComponent('https://api.soundcloud.com/tracks/'+x.embed)+'&auto_play=true&visual=true&show_comments=false&hide_related=true&show_reposts=false&show_teaser=false';
+ addEventListener('message',e=>{
+  if(e.origin!==widgetHost||e.source!==frame.contentWindow)return;let m;try{m=JSON.parse(e.data)?.method;}catch(err){return;}
+  if(m==='ready')for(const name of ['play','pause','finish','error'])tell('addEventListener',name);
+  else if(m==='play'){mine.on=true;audio.pause();note.textContent='Играет, пока открыто это окошко.';}
+  else if(m==='pause'||m==='finish')mine.on=false;
+  else if(m==='error'){mine.on=false;note.textContent='SoundCloud не включил эту песню. Проверь VPN или добавь её через Telegram.';}
+ },{signal:stop.signal});
+ audio.addEventListener('play',()=>{if(mine.on)mine.pause();},{signal:stop.signal});
+ // The panel leaves the page by several ways (the cross, a swipe, a tap beside it): the sound ends with it.
+ const watch=new MutationObserver(()=>{if(box.isConnected)return;watch.disconnect();stop.abort();if(widget===mine)widget=null;});watch.observe(document.body,{childList:true});
+ add.type='button';add.onclick=()=>{close();findInTelegram(originalWords(x));};
+ box.append(frame,note,add,node('p','sc-note','После этого она будет играть сразу, без интернета и VPN, в очереди и в «Мне нравится».'));
+}
+const originalWords=x=>(x.artist+' '+x.title).replace(/\s+/g,' ').slice(0,100);
+// The originals: right names and covers from a catalogue. Where SoundCloud lets it, a tap plays the song in its widget;
+// otherwise it looks for that very song in Telegram, so it comes to VIBE for good.
 function originalsSection(songs){
  const bare=x=>searchable(x).replace(/\s*[([].*$/,'').replace(/[^\p{L}\p{N}]+/gu,''),own=new Set(tracks.filter(t=>!t.sound).map(t=>bare(t.title)+'|'+bare(t.artist)));
  songs=songs.filter(x=>!own.has(bare(x.title)+'|'+bare(x.artist)));if(!songs.length)return;
- list.append(node('h2','finder-own sc-title','Оригиналы'),node('p','sc-note','Нажми на песню, и откроется её поиск в Telegram'));
+ list.append(node('h2','finder-own sc-title','Оригиналы'),node('p','sc-note','▶ играет сразу в окошке SoundCloud, › открывает поиск в Telegram'));
  for(const x of songs){
   const b=node('button','orig'),pic=node('span','orig-art','♫'),text=node('span','orig-text');b.type='button';
   if(x.art){const img=new Image();img.alt='';img.onload=()=>pic.replaceChildren(img);img.src=x.art;if(img.complete&&img.naturalWidth)pic.replaceChildren(img);}
   text.append(node('strong','',x.title),node('small','',x.artist+(x.seconds?' · '+Math.floor(x.seconds/60)+':'+String(x.seconds%60).padStart(2,'0'):'')));
-  b.append(pic,text,node('i','','›'));b.onclick=()=>findInTelegram((x.artist+' '+x.title).replace(/\s+/g,' ').slice(0,100));list.append(b);
+  const plays=/^\d{1,20}$/.test(x.embed||'');b.append(pic,text,node('i',plays?'plays':'',plays?'▶\uFE0E':'›'));b.onclick=()=>plays?openOriginal(x):findInTelegram(originalWords(x));list.append(b);
  }
 }
 function soundSection(){
@@ -2431,7 +2455,7 @@ function sleepEnds(songOver){
  if(sleep.song){if(songOver!==true)return false;setSleep(null);return true;}
  const late=Date.now()-sleep.at;if(late<0){showSleep();return false;}
  if(audio.paused&&selected&&!audio.src&&!resume&&!playbackFailed&&late<60000)return false;
- setSleep(null);if(!audio.paused)audio.pause();return true;
+ setSleep(null);widget?.pause();if(!audio.paused)audio.pause();return true;
 }
 // Pressed ▶ long after the time ran out on a pause: that is a new wish to listen, not the old timer.
 audio.addEventListener('play',()=>{if(sleep?.at&&Date.now()-sleep.at>60000)setSleep(null);});
@@ -3115,6 +3139,7 @@ html body #full.full.open #soundOpen:not([hidden]){position:absolute;top:max(108
 #soundOpen[hidden],html body #full .sleep-open.on~#soundOpen.sound-open{display:none!important}#soundOpen svg{width:22px;height:22px;display:block}
 .sc-mark{display:inline-block;width:15px;height:15px;margin-right:5px;vertical-align:-2.5px;color:#ff6a1f}.sc-mark svg{width:15px;height:15px;display:block}
 .orig{display:flex;align-items:center;gap:12px;width:100%;min-height:62px;padding:7px 4px;border:0;border-bottom:1px solid #ffffff12;background:none;color:inherit;text-align:left}.orig:active{background:#ffffff0d}.orig-art{flex:none;width:48px;height:48px;border-radius:12px;overflow:hidden;background:#1d1e24;color:#85858e;display:grid;place-items:center}.orig-art img{width:100%;height:100%;object-fit:cover;display:block}.orig-text{flex:1;min-width:0}.orig strong,.orig small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.orig small{margin-top:3px;color:#85858e;font-size:13px}.orig i{color:#4da3ff;font-style:normal;font-size:22px;padding:0 8px}
+.orig i.plays{font-size:16px;color:#ff6a2b}.sc-frame{display:block;width:100%;height:300px;border:0;border-radius:18px;background:#1d1e24}
 .sc-note{margin:0 2px 10px;color:#85858e;font-size:13px}.sc-note button{min-height:36px;padding:0 8px;border:0;background:none;color:#4da3ff;font-size:13px}.finder-own.sc-title{margin-bottom:4px}
 #lyricsOpen svg{flex:none;width:19px;height:19px;display:block}
 html body #full.full.open #lyricsOpen[aria-pressed=true]{border-color:color-mix(in srgb,var(--tint) 55%,transparent)}

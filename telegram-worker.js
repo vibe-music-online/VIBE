@@ -500,6 +500,19 @@ async function originals(words){
  }
  return keep(key,out);
 }
+// The same originals in SoundCloud itself. They are closed to other players, but where the owner of the rights lets everyone embed the song,
+// its own little player (the widget) plays it. «preview» is half a minute there too, so it is left out.
+async function soundOfficial(env,words){
+ const key='official:'+words.toLowerCase(),known=cached(key);if(known)return known;
+ const url=new URL(SOUND_API+'/tracks');url.search=new URLSearchParams({q:words,access:'blocked',limit:'100'}).toString();
+ const r=await soundGet(env,url);if(!r.ok){await r.body?.cancel();throw Error(r.status===429?'sound busy':'sound');}
+ const d=await r.json(),found=Array.isArray(d)?d:d?.collection;if(!Array.isArray(found))throw Error('sound');
+ return keep(key,found.filter(t=>t&&t.access==='blocked'&&t.embeddable_by==='all'&&/^\d{1,20}$/.test(String(t.id))&&t.title)
+  .map(t=>({id:String(t.id),title:String(t.title),artist:String(t.metadata_artist||t.user?.username||''),seconds:Math.round((Number(t.duration)||0)/1000),plays:Number(t.playback_count)||0})).sort((a,b)=>b.plays-a.plays));
+}
+// «Song (feat. …)» and «Song» are one recording, «Song (Remix)» is another: besides the name the length has to agree.
+const songName=x=>bare(String(x||'').replace(/\s*[([]\s*(?:feat|ft|with|from)\b[^)\]]*[)\]]/gi,''));
+const officialOf=(x,all)=>all.find(t=>songName(t.title)===songName(x.title)&&bare(t.artist).includes(bare(x.artist))&&Math.abs(t.seconds-x.seconds)<=8)?.id;
 // A link to the sound for the phone. SoundCloud signs it for a short time; the pass of the application never leaves the server.
 async function soundStream(env,id){
  const r=await soundGet(env,SOUND_API+'/tracks/'+encodeURIComponent('soundcloud:tracks:'+id)+'/streams');
@@ -669,9 +682,11 @@ export default {async scheduled(event,env,ctx){
   try{
    if(u.pathname==='/sound-stream'){const n=/^sc(\d{1,20})$/.exec(typeof body.id==='string'?body.id:'');return n?json(await soundStream(env,n[1])):json({error:'Invalid ID'},400);}
    const words=typeof body.q==='string'?body.q.trim().replace(/\s+/g,' '):'';if(words.length<2||words.length>100)return json({error:'Invalid search'},400);
-   const [sound,list]=await Promise.allSettled([soundSearch(env,words),originals(words)]),songs=sound.status==='fulfilled'?sound.value:[];
+   // Both searches in SoundCloud wait for one pass, otherwise each would ask for its own.
+   const pass=soundToken(env),[sound,list,official]=await Promise.allSettled([pass.then(()=>soundSearch(env,words)),originals(words),pass.then(()=>soundOfficial(env,words))]),songs=sound.status==='fulfilled'?sound.value:[];
    // An original that plays from SoundCloud anyway is not offered twice.
-   const more=(list.status==='fulfilled'?list.value:[]).filter(x=>!songs.some(t=>bare(t.title)===bare(x.title)&&(bare(t.artist).includes(bare(x.artist))||Math.abs(t.seconds-x.seconds)<4))).slice(0,6);
+   const more=(list.status==='fulfilled'?list.value:[]).filter(x=>!songs.some(t=>bare(t.title)===bare(x.title)&&(bare(t.artist).includes(bare(x.artist))||Math.abs(t.seconds-x.seconds)<4))).slice(0,6)
+    .map(x=>{const embed=official.status==='fulfilled'&&officialOf(x,official.value);return embed?{...x,embed}:x;});
    if(sound.status==='rejected'&&!more.length)throw sound.reason;
    return json({songs,originals:more,...(sound.status==='rejected'?{failed:true}:{})});
   }catch(e){
