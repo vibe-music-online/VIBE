@@ -1394,7 +1394,7 @@ async function removeTrack(t){
  if(!confirm('Удалить «'+t.title+'» из библиотеки VIBE? Сообщение в Telegram останется.'))return;
  const id=String(t.id);if(gone.has(id))return;
  refused.delete(id);gone.add(id);goneWait.push(id);keepGone();goneTries=0;sendGone();
- if(selected?.id===t.id)prefetchController?.abort();tracks=tracks.filter(x=>x.id!==t.id);keepTracks();
+ if(selected?.id===t.id)stopPrefetch();tracks=tracks.filter(x=>x.id!==t.id);keepTracks();
  if(selected?.id===t.id){serial++;controller?.abort();audio.pause();audio.removeAttribute('src');audio.load();if(objectUrl)URL.revokeObjectURL(objectUrl);objectUrl=null;selected=null;current.textContent='Выбери песню';artist.textContent='VIBE · Telegram';el('fullTitle').textContent=current.textContent;el('fullArtist').textContent=artist.textContent;paint(el('miniArt'),null);paint(el('fullArt'),null);}
  await crumble(id);render();if(!refused.has(id))toast('Песня удалена');
 }
@@ -1557,7 +1557,7 @@ async function syncMonths(keys){
 function scheduleStats(){if(cloud&&!statsTimer&&!statsBusy)statsTimer=setTimeout(syncStats,Math.max(5000,statsAt+statsEvery-Date.now()));}
 document.addEventListener('visibilitychange',()=>{if(document.hidden?heard.fresh:Date.now()-statsAt>60000)syncStats();});
 // VIBE: bounded in-memory audio cache and four upcoming tracks, warmed sequentially.
-const audioCache=new Map(),audioPending=new Map();let prefetchTimer=null,prefetchController=null;
+const audioCache=new Map(),audioPending=new Map();let prefetchTimer=null;
 // Songs kept on the phone start at once; the oldest are dropped first.
 const diskSongs=500;
 const diskName='vibe-audio-v1-'+String(tg?.initDataUnsafe?.user?.id||'local');
@@ -1680,25 +1680,36 @@ function neighbours(){
  // The current file is kept too: it becomes "previous" after the next switch.
  return [...new Set([next,selected,prev].filter(Boolean))];
 }
-function stopPrefetch(){clearTimeout(prefetchTimer);prefetchTimer=null;prefetchController?.abort();prefetchController=null;prefetchKey='';}
+// Downloads in progress, by song. A switch keeps the ones still needed: an almost finished file must not start over.
+const warming=new Map();let warmRun=0;
+function stopPrefetch(keep=[]){clearTimeout(prefetchTimer);prefetchTimer=null;prefetchKey='';warmRun++;for(const [id,ctl] of [...warming])if(!keep.includes(id)){warming.delete(id);ctl.abort();}}
 function warmNext(){
  if(!selected||audio.paused||!init)return;
  const targets=neighbours(),key=serial+':'+targets.map(t=>t.id).join();
  if(key===prefetchKey)return;
- stopPrefetch();prefetchKey=key;
- const signal=(prefetchController=new AbortController()).signal;
+ stopPrefetch(targets.map(t=>String(t.id)));prefetchKey=key;
+ const run=warmRun,streaming=streamTrack===serial,left=[...targets],began=Date.now();
  for(const t of targets)if(t!==selected&&!cachedAudio(t.id))getStreamTicket(t.id).catch(()=>{});
  // Covers of the neighbours are small: have them ready before the switch.
  for(const t of targets)if(t!==selected)retryArt(t);
- // Let the current stream fill its buffer first, then download one file at a time.
- prefetchTimer=setTimeout(async()=>{
-  for(const t of targets){
-   if(signal.aborted)return;
-   try{await getAudio(t.id,signal,false,true);}catch(e){if(!signal.aborted)nativeLog('prefetch '+t.id+': '+e.message);}
+ const work=async()=>{
+  while(left.length&&run===warmRun){
+   const t=left.shift(),id=String(t.id);if(cachedAudio(id))continue;
+   const ctl=warming.get(id)||new AbortController();warming.set(id,ctl);
+   try{await getAudio(t.id,ctl.signal,false,true);}catch(e){if(!ctl.signal.aborted)nativeLog('prefetch '+id+': '+e.message);}
+   finally{if(warming.get(id)===ctl)warming.delete(id);}
   }
- },3000);
+ };
+ // A stream fills its buffer first, then files come one at a time. A song played from a file needs no network:
+ // the next and the previous one are fetched at once, together.
+ const start=()=>{
+  if(run!==warmRun)return;
+  if(streaming&&audio.readyState<4&&Date.now()-began<3000){prefetchTimer=setTimeout(start,300);return;}
+  work();if(!streaming)work();
+ };
+ prefetchTimer=setTimeout(start,streaming?800:0);
 }
-audio.addEventListener('playing',warmNext);window.addEventListener('pagehide',stopPrefetch);
+audio.addEventListener('playing',warmNext);window.addEventListener('pagehide',()=>stopPrefetch());
 // A stream needs several slow round trips before the first sound, a saved file needs none. So every song
 // is saved on the phone once, one at a time. Switching songs does not interrupt it, unlike warmNext().
 let saving=false,saveControl=null;const saveTries=new Map();
@@ -2232,7 +2243,8 @@ async function select(t,remember,autoplay=true,fresh=false){
  if(resume&&String(t.id)!==resume.id)resume=null;placeAt=-9;if(!resume)try{localStorage.removeItem(placeKey);}catch(e){}
  selected=t;played.add(t.id);nativeMetadata(t.id,covers.get(t.id)||null);try{localStorage.setItem(lastKey,String(t.id));lastId=String(t.id);}catch(e){}const ticket=++serial;playbackFailed=false;streamTrack=0;streamStarting=false;
  if(fresh){audioCache.delete(String(t.id));audioPending.delete(String(t.id));invalidateStreamTicket(t.id);}playbackInfo='';
- stopPrefetch();shuffleNext=null;
+ // A song that is already here starts without the network, so the downloads go on; otherwise it gets the whole line.
+ stopPrefetch(fresh?[]:cachedAudio(t.id)?[...warming.keys()]:[String(t.id)]);shuffleNext=null;
  controller?.abort();controller=new AbortController();
  audio.pause();audio.removeAttribute('src');audio.load();
  clearTimeout(nativeSeekTimer);nativeSeekTimer=null;nativePendingSeek=null;nativeSeekInFlight=null;nativeLastPosition=0;
