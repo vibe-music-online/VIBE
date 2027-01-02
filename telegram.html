@@ -542,7 +542,15 @@ let wholeSerial=0,wholeDone=0,wholeTime=0;
 function countWhole(id,d){
  if(wholeSerial!==serial){wholeSerial=serial;wholeTime=0;if(carried?.id===id){if(carried.got<0)wholeDone=serial;else wholeTime=carried.got;}carried=null;}
  wholeTime+=d;const all=audio.duration;if(wholeDone===serial||!(all>0)||!Number.isFinite(all)||wholeTime<all*.8)return;
- wholeDone=serial;const m=thisMonth();m.whole[id]=(m.whole[id]||0)+1;keepMonths();
+ wholeDone=serial;if(!underLimit(id))return;const m=thisMonth();m.whole[id]=(m.whole[id]||0)+1;keepMonths();
+}
+// One song counts at most 5 times a day: left on repeat for a night, it would be the main song of the whole month.
+const wholeDayKey='vibe-whole-day:'+String(tg?.initDataUnsafe?.user?.id||'local'),wholeLimit=5;
+function underLimit(id){
+ const day=monthNow()+'-'+new Date().getDate();let box=null;
+ try{box=JSON.parse(localStorage.getItem(wholeDayKey)||'null');}catch(e){}
+ if(box?.day!==day||!box.songs)box={day,songs:{}};if((box.songs[id]||0)>=wholeLimit)return false;
+ setOwn(box.songs,id,(box.songs[id]||0)+1);try{localStorage.setItem(wholeDayKey,JSON.stringify(box));}catch(e){}return true;
 }
 function wholeGot(){return wholeSerial!==serial?carried?.id===String(selected?.id)?carried.got:0:wholeDone===serial?-1:Math.round(wholeTime*10)/10;}
 function countSound(){
@@ -576,6 +584,27 @@ function recapOf(period){
  }
  const best=(a,b)=>b.time-a.time;return {time,count:[...sum.values()].filter(v=>v>=10).length,songs:songs.sort(mainFirst),artists:[...artists.values()].sort(best)};
 }
+// The period before this one, to compare with. Before January 2027 nothing was counted properly.
+const inMonth=['январе','феврале','марте','апреле','мае','июне','июле','августе','сентябре','октябре','ноябре','декабре'];
+function recapBefore(period){
+ const [y,m]=period.split('-').map(Number),past=!m?String(y-1):m>1?y+'-'+String(m-1).padStart(2,'0'):y-1+'-12';
+ if(past<'2027')return null;const r=recapOf(past);return r.time>=60?{...r,period:past}:null;
+}
+// Only finished periods are compared: a month that has just begun is always shorter.
+function recapChange(period,time,past){
+ if(!past||period>=(period.includes('-')?monthNow():monthNow().slice(0,4)))return '';
+ const [y,m]=past.period.split('-'),where=m?inMonth[m-1]:y+' году',d=time-past.time;
+ return Math.abs(d)<60?'Столько же, сколько в '+where:'На '+soundText(Math.abs(d))+(d>0?' больше':' меньше')+', чем в '+where;
+}
+// The find of the month: a song added in this month and played whole at least twice. Songs added before 2.01.2027 have no date.
+const addedMonth=t=>{const d=t.added?new Date(t.added*1000):null;return d?d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0'):'';};
+function recapFind(period,songs){return period.includes('-')&&songs.find(x=>x.plays>1&&addedMonth(x.t)===period)||null;}
+// The loudest day of a month and the longest run of days with music.
+function recapDay(period){
+ const [y,m]=period.split('-');if(!m)return null;let best=null,run=0,streak=0;
+ yearMonths(y)[m-1].days.forEach((v,i)=>{run=v>=60?run+1:0;streak=Math.max(streak,run);if(v>(best?.time||0))best={day:i+1,time:v};});
+ return best?.time>=600?{...best,streak,name:best.day+' '+ofMonth[m-1]}:null;
+}
 // The first counted day is 31.12.2026, so there is no recap of the year 2026.
 function recapPeriods(){
  const all=[...new Set([...Object.keys(months),...Object.values(farMonths).map(m=>m.month)])].sort().reverse(),years=[...new Set(all.map(m=>m.slice(0,4)))].filter(y=>y>'2026');
@@ -599,21 +628,31 @@ function drawRecap(){
 function openRecap(){
  const periods=recapPeriods();let period=recapNow(periods);if(!period)return;
  const {box,close}=openPanel('Итоги'),chips=node('div','recap-chips'),body=node('div','sheet-items recap'),share=node('button','sheet-done','Поделиться картинкой');share.type='button';box.classList.add('tall');
- const row=(i,art,name,sub,time,part,play,plays)=>{
+ const row=(i,art,name,sub,time,part,play,plays,was)=>{
   const b=node(play?'button':'div','top-row'),text=node('span','top-text');if(play){b.type='button';b.onclick=play;}
-  b.dataset.place=String(i+1);text.append(node('strong','',name));if(sub)text.append(node('span','recap-by',sub));text.append(node('span','top-bar'));
+  b.dataset.place=String(i+1);text.append(node('strong','',name));if(sub)text.append(node('span','recap-by',sub));if(was)text.append(node('span','recap-was',was));text.append(node('span','top-bar'));
   b.style.setProperty('--part',String(part));b.append(node('span','top-place',String(i+1)),art,text,node('small','',soundText(time)));if(plays)b.lastChild.prepend(plural(plays,'раз','раза','раз'),node('br'));return b;
+ };
+ const playSong=t=>()=>{close();if(selected?.id!==t.id)playFrom('all',t);else if(audio.paused)el('play').click();};
+ // A row without a place: the find and the loudest day.
+ const fact=(art,name,sub,lines,play)=>{
+  const b=node(play?'button':'div','top-row'),text=node('span','top-text'),side=node('small','',lines[0]);if(play){b.type='button';b.onclick=play;}
+  text.append(node('strong','',name));if(sub)text.append(node('span','recap-by',sub));if(lines[1])side.append(node('br'),lines[1]);b.append(art,text,side);return b;
  };
  const draw=()=>{
   for(const b of chips.children){const on=b.dataset.period===period;b.classList.toggle('on',on);b.setAttribute('aria-pressed',String(on));}
-  const r=recapOf(period),hero=node('div','recap-hero');hero.append(node('small','',recapName(period)),node('strong','',soundText(r.time)),node('small','',songsWord(r.count)));body.replaceChildren(hero);body.scrollTop=0;
+  const r=recapOf(period),hero=node('div','recap-hero');hero.append(node('small','',recapName(period)),node('strong','',soundText(r.time)),node('small','',songsWord(r.count)));
+  const past=recapBefore(period),change=recapChange(period,r.time,past),before=past?past.songs.filter(x=>x.plays):[];if(change)hero.append(node('span','recap-change',change));body.replaceChildren(hero);body.scrollTop=0;
   const part=(title,rows)=>{if(!rows.length)return;const l=node('div','top-list');l.append(...rows);body.append(node('h3','',title),l);};
   const main=r.songs.filter(x=>x.plays).slice(0,5);
   part('Главные песни',!main.length?[node('p','recap-none','Здесь появятся песни, которые прозвучали почти целиком.')]:main.map(({t,time,plays},i)=>{
-   const art=node('span','pl-art'),tile=node('span','pl-tile');tile.dataset.art=String(t.id);paintTile(tile,covers.get(t.id)||null,t.id);if(!covers.has(t.id))queueEmbedded(t);art.append(tile);
-   return row(i,art,t.title||'Без названия',t.artist||'Telegram',time,plays/main[0].plays,()=>{close();if(selected?.id!==t.id)playFrom('all',t);else if(audio.paused)el('play').click();},plays);
+   const at=before.findIndex(x=>x.t.id===t.id),was=!before.length?'':at<0?'Новая в списке':at===i?'Снова на '+(i+1)+'-м месте':'Была на '+(at+1)+'-м месте';
+   return row(i,storyCover(t),t.title||'Без названия',t.artist||'Telegram',time,plays/main[0].plays,playSong(t),plays,was);
   }));
+  const find=recapFind(period,r.songs),day=recapDay(period);
+  if(find)part('Открытие месяца',[fact(storyCover(find.t),find.t.title||'Без названия',find.t.artist||'Telegram',[plural(find.plays,'раз','раза','раз'),soundText(find.time)],playSong(find.t))]);
   part('Главные исполнители',r.artists.slice(0,5).map((a,i)=>row(i,artistArt(a.name),a.name,'',a.time,a.time/r.artists[0].time)));
+  if(day){const icon=node('span','recap-spark');icon.innerHTML=lineIcon('M5 6h14a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1zM4 10.5h16M8.5 3.5v4M15.5 3.5v4');part('Самый музыкальный день',[fact(icon,day.name,day.streak>1?'Рекорд месяца: '+plural(day.streak,'день','дня','дней')+' подряд':'',[soundText(day.time)])]);}
  };
  for(const p of periods){const b=node('button','',recapName(p));b.type='button';b.dataset.period=p;b.onclick=()=>{period=p;draw();};chips.append(b);}
  share.onclick=async()=>{share.disabled=true;try{showPicture(await recapPicture(period),period);}catch(e){console.debug('[VIBE recap]',e);toast('Картинка не получилась. Попробуй ещё раз.');}finally{share.disabled=false;}};
@@ -2968,7 +3007,7 @@ body[data-playlist="true"] .list-heading{display:none}
 .recap-card{display:flex;align-items:center;gap:13px;width:100%;margin-top:22px;padding:14px 16px;border:1px solid #ffffff1a;border-radius:22px;background:linear-gradient(110deg,#ff4fd838,#7a3dff40 52%,#23c4ff30),#141417;color:inherit;text-align:left;transition:transform .16s ease}.recap-card[hidden]{display:none}.recap-card:active{transform:scale(.98)}
 .recap-spark{flex:none;display:grid;place-items:center;width:44px;height:44px;border-radius:14px;background:#ffffff1c}.recap-spark svg{width:24px;height:24px}.recap-card small{display:block;margin-top:3px;font-size:13px;color:#b9bac6}.recap-card .top-text strong{font-size:17px;font-weight:700}.recap-card .pl-mark{color:#fff}
 .recap-chips{flex:none;display:flex;gap:8px;margin:0 -16px;padding:0 16px;overflow-x:auto;scrollbar-width:none}.recap-chips::-webkit-scrollbar{display:none}.recap-chips button{flex:none;min-height:40px;padding:0 16px;border:0;border-radius:20px;background:#26282f;color:#c5cad4;font-size:15px}.recap-chips button.on{background:#1687ff;color:#fff;font-weight:600}
-.recap-none{margin:0;padding:18px 4px;color:#a0a0a9;font-size:15px;line-height:1.4}.recap-hero{display:grid;gap:4px;padding:20px;border-radius:22px;background:linear-gradient(125deg,#ff4fd870,#7a3dff80 50%,#23c4ff60),#141417}.recap-hero strong{font-size:38px;line-height:1.1;font-weight:800;letter-spacing:-1px}.recap-hero small{font-size:15px;color:#ffffffd0}
+.recap-change{justify-self:start;margin-top:10px;padding:6px 12px;border-radius:14px;background:#ffffff24;font-size:14px;font-weight:600}.recap-was{display:block;margin-top:2px;font-size:12px;color:#6bb0ff}.recap .top-row .recap-spark{width:50px;height:50px}.recap-none{margin:0;padding:18px 4px;color:#a0a0a9;font-size:15px;line-height:1.4}.recap-hero{display:grid;gap:4px;padding:20px;border-radius:22px;background:linear-gradient(125deg,#ff4fd870,#7a3dff80 50%,#23c4ff60),#141417}.recap-hero strong{font-size:38px;line-height:1.1;font-weight:800;letter-spacing:-1px}.recap-hero small{font-size:15px;color:#ffffffd0}
 .recap h3{margin:16px 2px 4px;font-size:18px}.recap .top-row small{min-width:66px}.recap .top-row .pl-art:not(.round){border-radius:12px}.recap-by{display:block;margin-top:2px;font-size:13px;color:#a0a0a9;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .recap-picture{display:block;min-height:0;max-width:100%;max-height:62vh;margin:0 auto;border-radius:20px;-webkit-touch-callout:default}.recap-hint{margin:0;text-align:center;font-size:14px;color:#a0a0a9}
 .shelf[hidden]{display:none}.shelf h2{margin:22px 2px 11px;font-size:21px;font-weight:750;letter-spacing:-.6px}

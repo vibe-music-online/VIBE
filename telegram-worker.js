@@ -197,6 +197,9 @@ async function setup(db){
  const hasCover=async()=>(await db.prepare('PRAGMA table_info(tracks)').all()).results.some(c=>c.name==='cover_id');
  if(!await hasCover()){try{await db.exec('ALTER TABLE tracks ADD COLUMN cover_id TEXT');}catch(e){if(!await hasCover())throw e;}}
  // old_name: NULL – the name was not checked yet, '' – checked and left as it was, otherwise what it was before the bot changed it.
+ // When the song came to the library, in seconds. Songs saved before 2.01.2027 have no date.
+ const hasAdded=async()=>(await db.prepare('PRAGMA table_info(tracks)').all()).results.some(c=>c.name==='added');
+ if(!await hasAdded()){try{await db.exec('ALTER TABLE tracks ADD COLUMN added INTEGER');}catch(e){if(!await hasAdded())throw e;}}
  const hasOld=async()=>(await db.prepare('PRAGMA table_info(tracks)').all()).results.some(c=>c.name==='old_name');
  if(!await hasOld()){try{await db.exec('ALTER TABLE tracks ADD COLUMN old_name TEXT');}catch(e){if(!await hasOld())throw e;}}
  // One row per invitation; id is the person who used it. A person with a row here has access.
@@ -437,7 +440,7 @@ export default {async fetch(req,env,ctx){
  // The database is far away, so the list is read first and the schema is checked only if that fails.
  if(u.pathname==='/library'&&req.method==='POST'){
  const id=await identity(req.headers.get('X-Telegram-Init-Data')||'',env.BOT_TOKEN);if(!await allowed(env,id))return json({error:'Forbidden'},403);
- const read=()=>env.DB.prepare('SELECT id,title,artist,cover_id IS NOT NULL AS has_cover,cover_id AS cover FROM tracks WHERE owner=? ORDER BY rowid DESC').bind(id).all();
+ const read=()=>env.DB.prepare('SELECT id,title,artist,cover_id IS NOT NULL AS has_cover,cover_id AS cover,added FROM tracks WHERE owner=? ORDER BY rowid DESC').bind(id).all();
  let result;try{result=await read();}catch(e){await setup(env.DB);result=await read();}
  return json({tracks:result.results});
  }
@@ -526,7 +529,7 @@ export default {async fetch(req,env,ctx){
   const raw=[(a.title||a.file_name||'Аудио').slice(0,200),(a.performer||'').slice(0,200)],owner=String(m.from.id),id=String(m.message_id);
   // The song is saved first; the catalogue may be slow.
   let name=tidyName(...raw);const was=n=>n.title===raw[0]&&n.artist===raw[1]?'':JSON.stringify(raw);
-  await env.DB.prepare('INSERT INTO tracks(owner,id,file_id,title,artist,cover_id,old_name) VALUES(?,?,?,?,?,?,?) ON CONFLICT(owner,id) DO UPDATE SET file_id=excluded.file_id,title=excluded.title,artist=excluded.artist,cover_id=COALESCE(excluded.cover_id,tracks.cover_id),old_name=excluded.old_name').bind(owner,id,a.file_id,name.title,name.artist,a.thumbnail?.file_id||null,was(name)).run();
+  await env.DB.prepare('INSERT INTO tracks(owner,id,file_id,title,artist,cover_id,old_name,added) VALUES(?,?,?,?,?,?,?,unixepoch()) ON CONFLICT(owner,id) DO UPDATE SET file_id=excluded.file_id,title=excluded.title,artist=excluded.artist,cover_id=COALESCE(excluded.cover_id,tracks.cover_id),old_name=excluded.old_name').bind(owner,id,a.file_id,name.title,name.artist,a.thumbnail?.file_id||null,was(name)).run();
   const better=await checkedName(...raw);
   if(better&&(better.title!==name.title||better.artist!==name.artist)){await env.DB.prepare('UPDATE tracks SET title=?,artist=?,old_name=? WHERE owner=? AND id=? AND title=? AND artist=?').bind(better.title,better.artist,was(better),owner,id,name.title,name.artist).run();name=better;}
   await say(env,m.chat.id,(a.thumbnail?.file_id?'✓ Сохранено в VIBE с обложкой':'✓ Сохранено в VIBE. Telegram не передал миниатюру. Можно ответить на это аудиосообщение фотографией обложки.')+(name.title!==raw[0].trim()||name.artist!==raw[1].trim()?'\n✏️ Поправил название: '+[name.artist,name.title].filter(Boolean).join(' – '):''),{reply_markup:savedButton});
