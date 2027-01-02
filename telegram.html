@@ -1585,12 +1585,13 @@ async function diskUse(){
  return {songs:Object.keys(sizes).length,bytes};
 }
 function sizeWords(n){const gb=n>=1e9,v=n/(gb?1e9:1e6);return (gb?v.toFixed(2):v>=10||!v?v.toFixed(0):v.toFixed(1)).replace('.',',')+(gb?' ГБ':' МБ');}
-// After clearing, the whole library is not downloaded again by itself: the room would be taken back at once.
+// Clearing turns saving off, or the library would be downloaded again by itself: the room would be taken back at once.
 async function clearDisk(){
  setSavingOff(true);saveControl?.abort();stopPrefetch();
  await caches.delete(diskName);keepSizes({});
 }
-async function writeDisk(id,blob){try{if(blob.size>20*1024*1024)return;const c=await diskCache();if(!c)return;await c.put(diskKey(id),new Response(blob));keepSizes({...songSizes(),[encodeURIComponent(String(id))]:blob.size});const keys=await c.keys();for(const k of keys.slice(0,Math.max(0,keys.length-diskSongs)))await c.delete(k);}catch(e){}}
+// Saving is off: songs stay only in memory (audioCache), the neighbours too, so switching has no pause.
+async function writeDisk(id,blob){try{if(savingOff()||blob.size>20*1024*1024)return;const c=await diskCache();if(!c)return;await c.put(diskKey(id),new Response(blob));keepSizes({...songSizes(),[encodeURIComponent(String(id))]:blob.size});const keys=await c.keys();for(const k of keys.slice(0,Math.max(0,keys.length-diskSongs)))await c.delete(k);}catch(e){}}
 function saveMemory(key,blob){if(blob.size<=20*1024*1024){audioCache.set(key,blob);trimAudio();}}
 function trimAudio(){while(audioCache.size>8)audioCache.delete(audioCache.keys().next().value);}
 function cachedAudio(id){const key=String(id),v=audioCache.get(key);if(v){audioCache.delete(key);audioCache.set(key,v);}return v;}
@@ -1734,11 +1735,11 @@ audio.addEventListener('playing',()=>setTimeout(saveLibrary,3000));
 function openSettings(){
  const {box}=openPanel('Настройки'),card=node('div','set-card'),size=node('strong','','Считаю…'),count=node('small','','Песни на телефоне'),ahead=node('button','set-row'),text=node('span','pl-text'),error=node('p','pl-error'),wipe=node('button','set-wipe','Очистить кэш песен');
  card.append(count,size);card.setAttribute('role','status');error.setAttribute('role','alert');ahead.type=wipe.type='button';wipe.disabled=true;ahead.setAttribute('role','switch');
- text.append(node('strong','','Сохранять все песни'),node('small','','Заранее, до '+diskSongs+'. Включаются сразу'));ahead.append(text,node('i','set-switch'));
+ const about=node('small');text.append(node('strong','','Сохранять все песни'),about);ahead.append(text,node('i','set-switch'));
  let sure=false,busy=false,sureTimer=null,counting=false;
  const calm=()=>{sure=false;clearTimeout(sureTimer);wipe.textContent='Очистить кэш песен';wipe.classList.remove('sure');};
  const draw=async()=>{
-  ahead.setAttribute('aria-checked',String(!savingOff()));if(counting||busy)return;counting=true;
+  const off=savingOff();ahead.setAttribute('aria-checked',String(!off));about.textContent=off?'Песни играют из интернета и не сохраняются':'До '+diskSongs+' песен, включаются сразу';if(counting||busy)return;counting=true;
   try{const u=await diskUse();if(busy)return;const s=sizeWords(u.bytes),n=u.songs?'На телефоне '+songsWord(u.songs):'На телефоне песен нет';if(size.textContent!==s)size.textContent=s;if(count.textContent!==n)count.textContent=n;wipe.disabled=!u.songs;if(!u.songs&&sure)calm();}
   catch(e){nativeLog('disk use: '+e.message);size.textContent='Не удалось посчитать';}
   finally{counting=false;}
@@ -1751,7 +1752,7 @@ function openSettings(){
   try{await clearDisk();toast('Кэш песен очищен');}catch(e){nativeLog('clear: '+e.message);error.textContent='Не получилось очистить. Попробуй ещё раз.';}
   busy=false;draw();
  };
- box.append(card,ahead,wipe,error,node('p','finder-note','Очистка убирает только копии с телефона. Библиотека, сердечки, плейлисты и статистика останутся. После неё сохранение всех песен выключится, чтобы место не занялось снова, а песни, которые слушаешь, будут сохраняться как обычно.'));
+ box.append(card,ahead,wipe,error,node('p','finder-note','Очистка убирает только копии с телефона. Библиотека, сердечки, плейлисты и статистика останутся. После неё сохранение выключится, чтобы место не занялось снова.'));
  draw();const timer=setInterval(()=>{if(box.isConnected)draw();else clearInterval(timer);},2000);
 }
 {const b=node('button');b.type='button';b.setAttribute('aria-label','Настройки');b.setAttribute('aria-haspopup','dialog');b.innerHTML=lineIcon('M4 7h9M19 7h1M4 17h1M11 17h9M16 4.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5M8 14.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5');b.onclick=openSettings;
