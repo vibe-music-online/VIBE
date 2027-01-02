@@ -180,14 +180,30 @@ async function partArtists(name){
  const [whole,...each]=await Promise.all([name,...parts].map(known));
  return whole===''&&each.every(Boolean)?each.join(', '):name;
 }
-// The music catalogue tells when title and artist have changed places. No answer: null.
+// The music catalogues tell when title and artist have changed places. Deezer is asked first, Apple only about
+// songs Deezer does not know: Apple allows few requests a minute. No answer: null.
+async function deezerSongs(q){
+ const url=new URL('https://api.deezer.com/search');url.searchParams.set('q',q);url.searchParams.set('limit','25');
+ const found=await fetch(url,{headers:{Accept:'application/json'},signal:AbortSignal.timeout(4000)}).then(r=>r.ok?r.json():null).catch(()=>null);
+ return Array.isArray(found?.data)?found.data.map(x=>({title:x.title,artist:x.artist?.name})):null;
+}
+async function appleSongs(q){
+ const url=new URL('https://itunes.apple.com/search');url.search=new URLSearchParams({term:q,entity:'song',limit:'25',country:/[А-Яа-яЁё]/.test(q)?'RU':'US'}).toString();
+ const found=await fetch(url,{headers:{Accept:'application/json'},signal:AbortSignal.timeout(4000)}).then(r=>r.ok?r.json():null).catch(()=>null);
+ return Array.isArray(found?.results)?found.results.map(x=>({title:x.trackName,artist:x.artistName})):null;
+}
 async function checkedName(title,artist){
  const name=tidyName(title,artist);if(!name.artist)return name;
- const url=new URL('https://api.deezer.com/search');url.searchParams.set('q',(firstArtist(name.artist)+' '+name.title.replace(/\s*[([].*$/,'')).slice(0,180));url.searchParams.set('limit','25');
- const found=await fetch(url,{headers:{Accept:'application/json'},signal:AbortSignal.timeout(4000)}).then(r=>r.ok?r.json():null).catch(()=>null);
- if(!Array.isArray(found?.data))return null;
- const has=(t,a)=>!!plain(t)&&!!bare(a)&&found.data.some(x=>plain(x.title)===plain(t)&&bare(x.artist?.name)===bare(a));
- return !has(name.title,firstArtist(name.artist))&&!has(name.title,name.artist)&&has(name.artist,name.title)?{title:name.artist,artist:name.title}:{title:name.title,artist:await partArtists(name.artist)};
+ const q=(firstArtist(name.artist)+' '+name.title.replace(/\s*[([].*$/,'')).slice(0,180);
+ // true: the name is right, false: title and artist have changed places, null: the catalogue does not know the song.
+ const right=songs=>{
+  const has=(t,a)=>!!plain(t)&&!!bare(a)&&songs.some(x=>plain(x.title)===plain(t)&&bare(x.artist)===bare(a));
+  return has(name.title,firstArtist(name.artist))||has(name.title,name.artist)?true:has(name.artist,name.title)?false:null;
+ };
+ const deezer=await deezerSongs(q);let verdict=deezer&&right(deezer);
+ if(verdict===null){const apple=await appleSongs(q);if(apple)verdict=right(apple);}
+ if(verdict===null&&!deezer)return null;
+ return verdict===false?{title:name.artist,artist:name.title}:{title:name.title,artist:await partArtists(name.artist)};
 }
 let schemaReady=false;
 // Schema check runs once per isolate, not on every request. Only the result is remembered (see streamMetaCache).
