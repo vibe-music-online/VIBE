@@ -315,7 +315,9 @@ function openPanel(title){
  // The panel is filled by the caller right after this, before the first frame.
  motion(box,[{transform:'translateY(100%)'},{transform:'none'}],340);
  // A swipe down closes the panel. A list scrolled down scrolls first. A form is pulled only by its title, so that typed text is not lost.
- box.addEventListener('touchmove',()=>{},{passive:false}); // iOS has to know before the touch that it may be stopped
+ // iOS has to know before the touch that it may be stopped. Where nothing in the panel scrolls, the finger would scroll the page under it.
+ const scrolls=n=>{for(let p=n;p&&p!==back;p=p.parentElement){const c=getComputedStyle(p),can=v=>v==='auto'||v==='scroll';if(can(c.overflowY)&&p.scrollHeight>p.clientHeight+1||can(c.overflowX)&&p.scrollWidth>p.clientWidth+1)return true;}return false;};
+ back.addEventListener('touchmove',e=>{if(e.cancelable&&e.touches.length===1&&!scrolls(e.target))e.preventDefault();},{passive:false});
  let drop=null;
  box.addEventListener('touchstart',e=>{
   drop?.();if(closing||e.touches.length!==1)return;const n=e.target;if(n.closest('input,textarea,form'))return;
