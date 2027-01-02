@@ -1561,7 +1561,7 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden?heard.fresh
 // VIBE: bounded in-memory audio cache and four upcoming tracks, warmed sequentially.
 const audioCache=new Map(),audioPending=new Map();let prefetchTimer=null;
 // Songs kept on the phone start at once; the oldest are dropped first.
-const diskSongs=500;
+const diskSongs=1000;
 const diskName='vibe-audio-v1-'+String(tg?.initDataUnsafe?.user?.id||'local');
 async function diskCache(){try{return await caches.open(diskName);}catch(e){return null;}}
 function diskKey(id){return new URL('/vibe-local-audio/'+encodeURIComponent(String(id)),location.href).href;}
