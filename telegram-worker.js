@@ -447,6 +447,54 @@ async function cleanChat(env,chat,owner,last){
 // Remember which Telegram file a track uses, so playback skips a database read per range.
 const trackFiles=new Map();
 function rememberTrack(owner,id,fileId){trackFiles.set(owner+':'+id,{fileId,until:Date.now()+15*60*1000});while(trackFiles.size>200)trackFiles.delete(trackFiles.keys().next().value);}
+// SoundCloud through its official API. The key belongs to the application, so listeners sign in nowhere.
+// Songs are only found and played from there: SoundCloud does not allow keeping their sound, so there is nothing to download here.
+const SOUND_API='https://api.soundcloud.com',soundHost=h=>/(^|\.)(sndcdn\.com|soundcloud\.cloud|soundcloud\.com)$/.test(h);
+// One pass lives an hour and SoundCloud gives out few of them, so it is shared by all copies of the server (KV).
+let soundPass=null;
+async function soundToken(env,fresh=false){
+ const alive=x=>x&&typeof x.value==='string'&&x.until>Date.now()+60000;
+ if(!fresh){
+  if(alive(soundPass))return soundPass.value;
+  const kept=await env.BACKUP?.get('sound:pass','json').catch(()=>null);if(alive(kept)){soundPass=kept;return kept.value;}
+ }
+ const id=String(env.SOUNDCLOUD_CLIENT_ID||'').trim(),secret=String(env.SOUNDCLOUD_CLIENT_SECRET||'').trim();if(!id||!secret)throw Error('sound off');
+ const r=await fetch('https://secure.soundcloud.com/oauth/token',{method:'POST',headers:{Authorization:'Basic '+btoa(id+':'+secret),'Content-Type':'application/x-www-form-urlencoded',Accept:'application/json; charset=utf-8'},body:'grant_type=client_credentials',signal:AbortSignal.timeout(8000)});
+ const d=r.ok?await r.json():null;if(!d?.access_token){console.error('soundcloud pass',r.status);throw Error('sound');}
+ const seconds=Number(d.expires_in)||3600;soundPass={value:d.access_token,until:Date.now()+seconds*1000};
+ await env.BACKUP?.put('sound:pass',JSON.stringify(soundPass),{expirationTtl:Math.max(60,seconds)}).catch(()=>{});
+ return soundPass.value;
+}
+async function soundGet(env,url,more={}){
+ const ask=async fresh=>fetch(url,{...more,headers:{Authorization:'OAuth '+await soundToken(env,fresh),Accept:'application/json; charset=utf-8'},signal:AbortSignal.timeout(8000)});
+ const r=await ask(false);if(r.status!==401)return r;
+ await r.body?.cancel();return ask(true);
+}
+// Only the songs that play to the end: «preview» is half a minute, «blocked» is closed by the owner of the rights.
+async function soundSearch(env,words){
+ const key='sound:'+words.toLowerCase(),known=cached(key);if(known)return known;
+ const url=new URL(SOUND_API+'/tracks');url.search=new URLSearchParams({q:words,access:'playable',limit:'30'}).toString();
+ const r=await soundGet(env,url);if(!r.ok){await r.body?.cancel();throw Error(r.status===429?'sound busy':'sound');}
+ const d=await r.json(),found=Array.isArray(d)?d:d?.collection;if(!Array.isArray(found))throw Error('sound');
+ const https=x=>{try{const u=new URL(x);return u.protocol==='https:'&&soundHost(u.hostname)?u.href:'';}catch(e){return '';}};
+ return keep(key,found.filter(t=>t&&t.access==='playable'&&t.streamable!==false&&/^\d{1,20}$/.test(String(t.id))&&t.title).slice(0,15).map(t=>{
+  const by=String(t.user?.username||'').trim().slice(0,200);
+  return {id:'sc'+t.id,title:String(t.title).trim().slice(0,200),artist:String(t.metadata_artist||'').trim().slice(0,200)||by,by,seconds:Math.round((Number(t.duration)||0)/1000),art:https(t.artwork_url||t.user?.avatar_url),link:https(t.permalink_url)};
+ }));
+}
+// A link to the sound for the phone. SoundCloud signs it for a short time; the pass of the application never leaves the server.
+async function soundStream(env,id){
+ const r=await soundGet(env,SOUND_API+'/tracks/'+encodeURIComponent('soundcloud:tracks:'+id)+'/streams');
+ if(!r.ok){await r.body?.cancel();throw Error([403,404].includes(r.status)?'sound closed':r.status===429?'sound busy':'sound');}
+ const d=await r.json(),from=d.hls_aac_160_url||d.hls_aac_96_url||d.hls_mp3_128_url||d.http_mp3_128_url;if(!from)throw Error('sound closed');
+ const a=new URL(from);if(a.protocol!=='https:'||!soundHost(a.hostname))throw Error('sound');
+ const go=await soundGet(env,a,{redirect:'manual'}),to=go.headers.get('Location');await go.body?.cancel();
+ if(!to)throw Error([403,404].includes(go.status)?'sound closed':go.status===429?'sound busy':'sound');
+ const url=new URL(to,a);if(url.protocol!=='https:'||!soundHost(url.hostname)||url.hostname==='api.soundcloud.com')throw Error('sound');
+ // The signature (Policy) lives 5-7 minutes. «expires» next to it says two hours: that is about the pieces of the song, not about this link.
+ let until=0;try{until=Number(/"DateLessThan"[^}]*?(\d{10})/.exec(atob((url.searchParams.get('Policy')||'').replace(/-/g,'+').replace(/_/g,'=').replace(/~/g,'/')))?.[1])||0;}catch(e){}
+ const at=Math.floor(Date.now()/1000);return {url:url.href,expires:until>at?until:at+300};
+}
 // A copy of the library outside the database (KV): every song of every person and who has access. Once a day, kept for 60 days,
 // and the first copy of each month for good. A suspiciously empty database never makes a copy, so it cannot push the good ones out.
 async function keepList(env,now=new Date()){
@@ -593,9 +641,21 @@ export default {async scheduled(event,env,ctx){
  return json({results:[...unique.values()]});
  }
  let url;try{url=new URL(body.url);}catch{return json({error:'Invalid image URL'},400);}
- if(url.protocol!=='https:'||!/(^|\.)(mzstatic\.com|dzcdn\.net)$/.test(url.hostname)||url.username||url.password)return json({error:'Invalid image host'},400);
+ if(url.protocol!=='https:'||!/(^|\.)(mzstatic\.com|dzcdn\.net|sndcdn\.com)$/.test(url.hostname)||url.username||url.password)return json({error:'Invalid image host'},400);
  const upstream=await fetch(url.toString(),{signal:AbortSignal.timeout(8000)});if(!upstream.ok||!upstream.headers.get('content-type')?.startsWith('image/'))return json({error:'Image unavailable'},502);
  return new Response(upstream.body,{headers:{'Content-Type':upstream.headers.get('content-type'),'Access-Control-Allow-Origin':'*','Cache-Control':'private, max-age=3600'}});
+ }
+ if(['/sound-search','/sound-stream'].includes(u.pathname)&&req.method==='POST'){
+  const id=await identity(req.headers.get('X-Telegram-Init-Data')||'',env.BOT_TOKEN);if(!await allowed(env,id))return json({error:'Forbidden'},403);
+  const body=await req.json();
+  try{
+   if(u.pathname==='/sound-stream'){const n=/^sc(\d{1,20})$/.exec(typeof body.id==='string'?body.id:'');return n?json(await soundStream(env,n[1])):json({error:'Invalid ID'},400);}
+   const words=typeof body.q==='string'?body.q.trim().replace(/\s+/g,' '):'';if(words.length<2||words.length>100)return json({error:'Invalid search'},400);
+   return json({songs:await soundSearch(env,words)});
+  }catch(e){
+   const [error,status]={'sound off':['No key',503],'sound closed':['Closed',404],'sound busy':['Too many requests',429]}[e.message]||['SoundCloud unavailable',502];
+   return json({error},status);
+  }
  }
  // Photo of an artist from Deezer. 204 means there is no photo under exactly this name.
  if(u.pathname==='/artist-image'&&req.method==='POST'){
@@ -617,8 +677,9 @@ export default {async scheduled(event,env,ctx){
  // Short-lived, person- and track-bound capability for native media GET/HEAD.
  if(u.pathname==='/lyrics'&&req.method==='POST'){
   const id=await identity(req.headers.get('X-Telegram-Init-Data')||'',env.BOT_TOKEN);if(!await allowed(env,id))return json({error:'Forbidden'},403);
-  const body=await req.json();if(typeof body.id!=='string'||!/^\d+$/.test(body.id))return json({error:'Invalid ID'},400);
-  const track=await env.DB.prepare('SELECT title,artist FROM tracks WHERE owner=? AND id=?').bind(id,body.id).first();if(!track)return json({error:'Not found'},404);
+  const body=await req.json(),sound=typeof body.id==='string'&&/^sc\d+$/.test(body.id);if(typeof body.id!=='string'||!/^(sc)?\d+$/.test(body.id))return json({error:'Invalid ID'},400);
+  // A song of SoundCloud is not in the database: the player sends its name itself.
+  const name=x=>typeof x==='string'?x.slice(0,200):'',track=sound?{title:name(body.title),artist:name(body.artist)}:await env.DB.prepare('SELECT title,artist FROM tracks WHERE owner=? AND id=?').bind(id,body.id).first();if(!track||sound&&!track.title)return json({error:'Not found'},404);
   const seconds=Number(body.seconds),found=await findLyrics(track.title,track.artist,seconds>0&&seconds<36000?seconds:0);
   return found?json(found):json({error:'Lyrics unavailable'},502);
  }

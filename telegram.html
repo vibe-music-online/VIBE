@@ -30,7 +30,7 @@ function bigParts(drag=0,fade=false){
  return [
   [f,{clipPath:'inset('+(mini.top-page.top)+'px '+(page.right-mini.right)+'px '+Math.max(0,page.bottom-mini.bottom)+'px '+(mini.left-page.left)+'px round 23px)',translate:'0px 0px'},{clipPath:'inset(0px 0px 0px 0px round 0px)',translate:'0px '+drag+'px'}],
   [art,{translate:x+'px '+y+'px',scale:String(k),borderRadius:10/k+'px',opacity:1},{translate:'0px 0px',scale:'1',borderRadius:getComputedStyle(art).borderRadius,opacity:fade?0:1}],
-  ...[f.querySelector('.nowinfo'),el('audioHome'),el('controlsHome'),el('closeFull'),el('lyricsOpen'),el('sleepOpen')].filter(Boolean).map(n=>[n,{opacity:0,translate:'0px 36px'},{opacity:1,translate:'0px 0px'},true])
+  ...[f.querySelector('.nowinfo'),el('audioHome'),el('controlsHome'),el('closeFull'),el('lyricsOpen'),el('sleepOpen'),el('soundOpen')].filter(Boolean).map(n=>[n,{opacity:0,translate:'0px 36px'},{opacity:1,translate:'0px 0px'},true])
  ];
 }
 function runBig(opening,parts){
@@ -55,13 +55,38 @@ function closeBig(drag=0){
 let tracks=[],selected=null,objectUrl=null,coverUrl=null,controller=null,serial=0,shuffle=false,repeat=0,history=[];const covers=new Map();const lastKey='vibe-last:'+String(tg?.initDataUnsafe?.user?.id||'local');let lastId=null;try{lastId=localStorage.getItem(lastKey);}catch(e){}
 const key='vibe-library-v1:'+String(tg?.initDataUnsafe?.user?.id||'local');
 let saved={favorites:[],playlists:{}};try{const p=JSON.parse(localStorage.getItem(key)||'null');if(p&&Array.isArray(p.favorites)&&p.playlists&&typeof p.playlists==='object')saved=p;}catch(e){}
-let view='home',query='';function persist(){saved.updated=Math.max(Date.now(),(saved.updated||0)+1);scheduleCloud();try{localStorage.setItem(key,JSON.stringify(saved));}catch(e){status.textContent='Не удалось сохранить изменения на этом устройстве.';}}
+// SoundCloud songs (ids «sc…») are played from there and never kept on the phone. saved.sounds holds only how to show the ones
+// with a heart or in a playlist: {id:{t title,a artist,b who uploaded,s seconds,p picture,l page,d added}}. soundSeen also knows the ones just found.
+const isSound=id=>/^sc\d+$/.test(String(id)),soundSeen=new Map();
+function soundTrack(id,x){return {id,title:x.t,artist:x.a,added:x.d||null,sound:{by:x.b,seconds:x.s,art:x.p,link:x.l}};}
+function cleanSounds(x){
+ const out={},text=(v,n)=>String(v||'').slice(0,n),link=v=>/^https:\/\/([a-z0-9-]+\.)*(soundcloud|sndcdn)\.com\//.test(v||'')?text(v,400):'';
+ for(const [id,v] of Object.entries(x||{}))if(isSound(id)&&v&&v.t)out[id]={t:text(v.t,200),a:text(v.a,200),b:text(v.b,200),s:Number(v.s)||0,p:link(v.p),l:link(v.l),d:Number(v.d)||0};
+ return out;
+}
+// The library is what the bot saved plus these songs, each in its place by the day it was added.
+function withSounds(songs){
+ const own=songs.filter(t=>!isSound(t.id)),extra=Object.entries(saved.sounds||{}).map(([id,x])=>{const t=soundTrack(id,x);soundSeen.set(id,t);return t;}).sort((a,b)=>(b.added||0)-(a.added||0));
+ if(!extra.length)return own;
+ const out=[];for(const t of own){while(extra.length&&(extra[0].added||0)>=(t.added||0))out.push(extra.shift());out.push(t);}
+ return out.concat(extra);
+}
+// After every change of hearts and playlists: new ones are written down, the ones in neither are forgotten.
+function fitSounds(){
+ const used=new Set([...saved.favorites,...Object.values(saved.playlists).flat()].map(String).filter(isSound)),before=saved.sounds||{},next={};
+ for(const id of used){const t=soundSeen.get(id);if(before[id])next[id]=before[id];else if(t)next[id]={t:t.title,a:t.artist,b:t.sound.by,s:t.sound.seconds,p:t.sound.art,l:t.sound.link,d:Math.floor(Date.now()/1000)};}
+ if(Object.keys(before).join()===Object.keys(next).join()&&Object.keys(next).length===tracks.filter(t=>isSound(t.id)).length)return;
+ if(Object.keys(next).length)saved.sounds=next;else delete saved.sounds;
+ tracks=withSounds(tracks);keepTracks();if(selected)selected=songById(selected.id)||selected;
+}
+function songById(id){return tracks.find(t=>String(t.id)===String(id))||soundSeen.get(String(id))||null;}
+let view='home',query='';function persist(){fitSounds();saved.updated=Math.max(Date.now(),(saved.updated||0)+1);scheduleCloud();try{localStorage.setItem(key,JSON.stringify(saved));}catch(e){status.textContent='Не удалось сохранить изменения на этом устройстве.';}}
 function isLiked(id){return saved.favorites.includes(String(id));}
 function toggleLike(id){
  id=String(id);const off=isLiked(id);saved.favorites=off?saved.favorites.filter(x=>x!==id):[...saved.favorites,id];
  persist();
  const row=view==='favorites'&&off?[...list.querySelectorAll('.track')].find(b=>b.dataset.id===id)?.closest('.row'):null;
- if(view==='favorites'&&!row)render();else showLike(id);
+ if(view==='favorites'&&!row||isSound(id)&&!row&&view!=='home')render();else showLike(id);if(isSound(id))buttons();
  heartEffect(!off);if(row)foldRow(row);toast(off?'Убрано из «Мне нравится»':'Добавлено в «Мне нравится»');
 }
 // The winter look comes by itself on 1 December and goes at the end of February.
@@ -1146,7 +1171,7 @@ function likedShelf(){
  for(const t of liked.slice(0,30)){
   const line=node('div','col-song'),b=node('button','col-play'),pic=node('span','pl-art'),tile=node('span','pl-tile'),names=node('span','pl-text'),more=node('button','col-more');b.type=more.type='button';
   tile.dataset.art=String(t.id);paintTile(tile,covers.get(t.id)||null,t.id);if(!covers.has(t.id))queueEmbedded(t);
-  pic.append(tile);names.append(node('strong','',t.title||'Без названия'),node('small','',t.artist||'Telegram'));b.append(pic,names);
+  pic.append(tile);names.append(node('strong','',t.title||'Без названия'),soundMark(node('small','',t.artist||'Telegram'),t));b.append(pic,names);
   b.onpointerdown=()=>{if(init&&!cachedAudio(t.id))getStreamTicket(t.id).catch(()=>{});};b.onclick=()=>playFrom('favorites',t);
   more.innerHTML=solid('M5 10.2a1.8 1.8 0 1 0 0 3.6 1.8 1.8 0 0 0 0-3.6zm7 0a1.8 1.8 0 1 0 0 3.6 1.8 1.8 0 0 0 0-3.6zm7 0a1.8 1.8 0 1 0 0 3.6 1.8 1.8 0 0 0 0-3.6z');more.setAttribute('aria-label','Меню песни '+(t.title||''));more.onclick=()=>songMenu(t,true);
   line.append(b,more);row.append(line);
@@ -1265,7 +1290,7 @@ function drawLiked(songs){
  likedWatch.disconnect();likedWatch.observe(title);
 }
 // The menu of a song: a panel with its cover and name. Where the row has no heart, the panel offers it.
-const menuIcons={artist:'M12 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8M4.5 20c.6-4 3.6-6 7.5-6s6.9 2 7.5 6',next:'M4 6h10M4 11h10M4 16h6M15 13.5v6l5-3z',drop:'M4 6h11M4 11h11M4 16h6M14.5 16.5h6',add:'M4 6h11M4 11h11M4 16h6M17 13v7M13.5 16.5h7',heart:'M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1.1-1.1a5.5 5.5 0 0 0-7.8 7.8L12 21.2l8.8-8.8a5.5 5.5 0 0 0 0-7.8z',info:'M12 3.5a8.5 8.5 0 1 0 0 17 8.5 8.5 0 0 0 0-17M12 11v5M12 7.8v.1',trash:'M5 7h14M10 7V4.5h4V7M7 7l.8 12.5h8.4L17 7M10.3 10.5v5.5M13.7 10.5v5.5'};
+const menuIcons={link:'M14 5h5v5M19 5l-8 8M17 13.5V18a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 5 18V9a1.5 1.5 0 0 1 1.5-1.5H11',artist:'M12 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8M4.5 20c.6-4 3.6-6 7.5-6s6.9 2 7.5 6',next:'M4 6h10M4 11h10M4 16h6M15 13.5v6l5-3z',drop:'M4 6h11M4 11h11M4 16h6M14.5 16.5h6',add:'M4 6h11M4 11h11M4 16h6M17 13v7M13.5 16.5h7',heart:'M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1.1-1.1a5.5 5.5 0 0 0-7.8 7.8L12 21.2l8.8-8.8a5.5 5.5 0 0 0 0-7.8z',info:'M12 3.5a8.5 8.5 0 1 0 0 17 8.5 8.5 0 0 0 0-17M12 11v5M12 7.8v.1',trash:'M5 7h14M10 7V4.5h4V7M7 7l.8 12.5h8.4L17 7M10.3 10.5v5.5M13.7 10.5v5.5'};
 function songMenu(t,like=false){
  const {box,close}=openPanel(t.title||'Без названия'),head=box.querySelector('.sheet-head'),pic=node('span','pl-art'),tile=node('span','pl-tile'),names=node('span','pl-text'),queued=upNext.includes(t.id);
  tile.dataset.art=String(t.id);paintTile(tile,covers.get(t.id)||null,t.id);if(!covers.has(t.id))queueEmbedded(t);
@@ -1277,8 +1302,9 @@ function songMenu(t,like=false){
  if(like)main.push(['heart',isLiked(t.id)?'Убрать из «Мне нравится»':'Добавить в «Мне нравится»',()=>toggleLike(t.id)]);
  if(view.startsWith('pl:')){const name=view.slice(3);main.push(['drop','Убрать из плейлиста',()=>{if(!saved.playlists[name])return;saved.playlists[name]=saved.playlists[name].filter(x=>String(x)!==String(t.id));persist();render();}]);}
  for(const name of artistNames(t).slice(0,3))if(!view.startsWith('ar:')||artistKey(view.slice(3))!==artistKey(name))main.push(['artist','Все песни: '+name,later(()=>openArtist(name))]);
+ if(t.sound?.link)main.push(['link','Открыть в SoundCloud',()=>openSound(t)]);
  main.push(['info','Информация',later(()=>trackInfo(t))]);
- group(main);group([['trash','Удалить из VIBE',later(()=>removeTrack(t)),'danger']]);
+ group(main);if(!t.sound||tracks.some(x=>x.id===t.id))group([['trash','Удалить из VIBE',later(()=>removeTrack(t)),'danger']]);
 }
 let homeScroll=0;
 // An inner page slides in from the right over the section it was opened from.
@@ -1325,6 +1351,7 @@ function chooseSort(){
 function viewTracks(v,from=ordered()){
  if(['all','home','wave','playlists'].includes(v))return from;
  if(v.startsWith('mx:'))return mixSongs(v.slice(3));
+ if(v.startsWith('sc:'))return soundAnswers.get(v.slice(3))?.songs||[];
  if(v.startsWith('ar:')){const k=artistKey(v.slice(3));return from.filter(t=>artistNames(t).some(n=>artistKey(n)===k));}
  // The songs of a year from its story, the most played first.
  if(v.startsWith('yr:'))return recapOf(v.slice(3)).songs.slice(0,50).map(x=>x.t);
@@ -1336,7 +1363,7 @@ function queue(){const q=viewTracks(queueView);return q.length?q:ordered();}
 // "Play next": songs that go before the section continues. queueAt is the song of the section
 // the detour started from; it is null while the section itself is playing.
 let upNext=[],queueAt=null;
-function nextUp(){while(upNext.length){const t=tracks.find(t=>t.id===upNext[0]);if(t)return t;upNext.shift();}return null;}
+function nextUp(){while(upNext.length){const t=songById(upNext[0]);if(t)return t;upNext.shift();}return null;}
 function playNextUp(){
  const t=nextUp();if(!t)return false;
  const back=queueAt??selected?.id??null;upNext.shift();select(t,true);queueAt=back;return true;
@@ -1357,7 +1384,7 @@ function queueStep(direction){
   const all=ordered(),at=all.findIndex(t=>t.id===here);if(at<0)return {track:q[0],wrapped:false};
   const rest=new Set(all.slice(at+1)),after=q.findIndex(t=>rest.has(t));i=after<0?n:after;if(direction>0)i--;
  }
- if(direction<0&&queueAt!==null){const t=tracks.find(t=>t.id===queueAt);if(t)return {track:t,wrapped:false};}
+ if(direction<0&&queueAt!==null){const t=songById(queueAt);if(t)return {track:t,wrapped:false};}
  const to=i+direction;return {track:q[(to+n)%n],wrapped:to<0||to>=n};
 }
 function playFrom(v,t){queueAt=null;setQueue(v==='playlists'||v==='home'?'all':v);played.clear();select(t,true);}
@@ -1384,14 +1411,21 @@ function applyName(id,title,by){
  if(selected?.id===id){selected=t;current.textContent=el('fullTitle').textContent=title;artist.textContent=el('fullArtist').textContent=by||'Telegram';nativeMetadata(id,covers.get(id)||null);}
  render();warmNext();retryArt(t);if(asked)load();
 }
-function trackInfo(t){alert((t.title||'Без названия')+'\n'+(t.artist||'Telegram')+'\nИсточник: Telegram');}
+function trackInfo(t){if(t.sound){alert(t.title+'\n'+t.artist+(t.sound.by&&t.sound.by!==t.artist?'\nЗагрузил: '+t.sound.by:'')+'\nИсточник: SoundCloud\nИграет только через интернет');return;}alert((t.title||'Без названия')+'\n'+(t.artist||'Telegram')+'\nИсточник: Telegram');}
 // A song leaves the list at once, the server (far away, it may take seconds) is told in the background. What it has not confirmed yet
 // is kept in `goneWait` on the phone, so a lost network or a closed player does not bring the song back. `gone` hides it from answers asked for earlier.
 const goneKey='vibe-deleting:'+String(tg?.initDataUnsafe?.user?.id||'local');
 let goneWait=[],goneBusy=false,goneTimer=null,goneTries=0;try{const ids=JSON.parse(localStorage.getItem(goneKey)||'[]');if(Array.isArray(ids))goneWait=ids.map(String);}catch(e){}
 const refused=new Set(),gone=new Set(goneWait),withoutGone=songs=>gone.size?songs.filter(t=>!gone.has(String(t.id))):songs;
 function keepGone(){try{if(goneWait.length)localStorage.setItem(goneKey,JSON.stringify(goneWait));else localStorage.removeItem(goneKey);}catch(e){}}
+// A song of SoundCloud is only a record: without hearts and playlists it is gone.
+function removeSound(t){
+ if(!confirm('Убрать «'+t.title+'» из VIBE? Песню снова можно будет найти в SoundCloud.'))return;
+ const id=String(t.id);saved.favorites=saved.favorites.filter(x=>x!==id);for(const name of Object.keys(saved.playlists))saved.playlists[name]=saved.playlists[name].filter(x=>String(x)!==id);
+ persist();render();toast('Песня убрана');
+}
 async function removeTrack(t){
+ if(t.sound){removeSound(t);return;}
  if(!confirm('Удалить «'+t.title+'» из библиотеки VIBE? Сообщение в Telegram останется.'))return;
  const id=String(t.id);if(gone.has(id))return;
  refused.delete(id);gone.add(id);goneWait.push(id);keepGone();goneTries=0;sendGone();
@@ -1430,12 +1464,13 @@ function cleanSaved(x){
  const ids=a=>Array.isArray(a)?[...new Set(a.map(String))]:[],playlists={},info={};
  for(const [name,list] of Object.entries(x?.playlists||{}))Object.defineProperty(playlists,name,{value:ids(list),enumerable:true,writable:true,configurable:true});
  for(const [name,v] of Object.entries(x?.info||{}))if(Object.hasOwn(playlists,name)&&v)setOwn(info,name,{about:String(v.about||'').slice(0,180),pic:/^[a-z0-9]{1,24}\.\d{1,2}$/.test(v.pic)?v.pic:''});
- return {favorites:ids(x?.favorites),playlists,info};
+ const sounds=cleanSounds(x?.sounds);return {favorites:ids(x?.favorites),playlists,info,...(Object.keys(sounds).length?{sounds}:{})};
 }
 function mergeSaved(a,b){
  const out=cleanSaved(a),other=cleanSaved(b);out.favorites=[...new Set([...out.favorites,...other.favorites])];
  for(const [name,list] of Object.entries(other.playlists))Object.defineProperty(out.playlists,name,{value:[...new Set([...(Object.hasOwn(out.playlists,name)?out.playlists[name]:[]),...list])],enumerable:true,writable:true,configurable:true});
  for(const [name,v] of Object.entries(other.info))setOwn(out.info,name,v);
+ if(other.sounds)out.sounds={...out.sounds,...other.sounds};
  return out;
 }
 const isEmptySaved=x=>!x.favorites.length&&!Object.keys(x.playlists).length;
@@ -1454,7 +1489,10 @@ async function writeCloud(data,rev,oldSlot,name='vibe_lib',size=2000){
  await cloudCall('setItem',name+'_meta',JSON.stringify({rev,slot,parts:parts.length,length:text.length}));
 }
 function keepSaved(next){saved=next;try{localStorage.setItem(key,JSON.stringify(saved));}catch(e){}}
-function adoptSaved(data,updated,synced){keepSaved({...data,updated,synced});if(view.startsWith('pl:')&&!Object.hasOwn(saved.playlists,view.slice(3)))view='playlists';if(tracks.length)render();}
+function adoptSaved(data,updated,synced){
+ // A window of an older VIBE writes the copy without these records: what this phone knows about the songs stays.
+ if(saved.sounds)data={...data,sounds:{...saved.sounds,...data.sounds}};
+ saved={...data,updated,synced};fitSounds();keepSaved(saved);if(view.startsWith('pl:')&&!Object.hasOwn(saved.playlists,view.slice(3)))view='playlists';if(tracks.length)render();}
 async function syncCloud(){
  if(!cloud)return;if(cloudBusy){cloudAgain=true;return;}
  cloudBusy=true;cloudChecked=Date.now();
@@ -1632,7 +1670,7 @@ async function normalizeAudioBlob(blob){
  else if(b.length>=2&&b[0]===255&&(b[1]&224)===224){mime=(b[1]&6)===0?'audio/aac':'audio/mpeg';}
  return mime?blob.slice(0,blob.size,mime):blob;
 }
-function getAudio(id,signal,fresh=false,background=false){const key=String(id),hit=fresh?null:cachedAudio(key);if(hit)return Promise.resolve(hit);const existing=audioPending.get(key);if(!fresh&&existing&&!existing.signal?.aborted&&(existing.signal===signal||existing.background))return existing.promise;const entry={signal,background};entry.promise=(async()=>{const stored=fresh?null:await readDisk(key);if(stored){saveMemory(key,stored);return stored;}const response=await request('/file',{id},signal,fresh);if(!response.ok)throw Error('HTTP '+response.status);const raw=await response.blob();const blob=await normalizeAudioBlob(raw);if(!blob.size)throw Error('Пустой аудиофайл');saveMemory(key,blob);writeDisk(key,blob);return blob;})();audioPending.set(key,entry);entry.promise.finally(()=>{if(audioPending.get(key)===entry)audioPending.delete(key);}).catch(()=>{});return entry.promise;}
+function getAudio(id,signal,fresh=false,background=false){if(isSound(id))return Promise.reject(Error('HTTP 404'));const key=String(id),hit=fresh?null:cachedAudio(key);if(hit)return Promise.resolve(hit);const existing=audioPending.get(key);if(!fresh&&existing&&!existing.signal?.aborted&&(existing.signal===signal||existing.background))return existing.promise;const entry={signal,background};entry.promise=(async()=>{const stored=fresh?null:await readDisk(key);if(stored){saveMemory(key,stored);return stored;}const response=await request('/file',{id},signal,fresh);if(!response.ok)throw Error('HTTP '+response.status);const raw=await response.blob();const blob=await normalizeAudioBlob(raw);if(!blob.size)throw Error('Пустой аудиофайл');saveMemory(key,blob);writeDisk(key,blob);return blob;})();audioPending.set(key,entry);entry.promise.finally(()=>{if(audioPending.get(key)===entry)audioPending.delete(key);}).catch(()=>{});return entry.promise;}
 const streamTickets=new Map(),streamPending=new Map();
 function invalidateStreamTicket(id){const key=String(id);streamTickets.delete(key);streamPending.delete(key);}
 async function getStreamTicket(id,signal){
@@ -1642,7 +1680,7 @@ async function getStreamTicket(id,signal){
  if(!pending){
   const ctl=new AbortController(),timer=setTimeout(()=>ctl.abort(),12000);
   const entry={};
-  entry.promise=(async()=>{const rr=await fetch(api+'/stream-ticket',{method:'POST',headers:{'Content-Type':'application/json','X-Telegram-Init-Data':init},body:JSON.stringify({id:key}),signal:ctl.signal,cache:'no-store'});if(!rr.ok)throw Error('HTTP '+rr.status);const data=await rr.json();const u=new URL(data.url);if(u.protocol!=='https:'||u.origin!==api||!Number.isFinite(data.expires))throw Error('Invalid stream ticket');if(streamPending.get(key)===entry){streamTickets.set(key,{url:u.href,expires:data.expires});while(streamTickets.size>40)streamTickets.delete(streamTickets.keys().next().value);}return u.href;})();
+  entry.promise=(async()=>{const sound=isSound(key),rr=await fetch(api+(sound?'/sound-stream':'/stream-ticket'),{method:'POST',headers:{'Content-Type':'application/json','X-Telegram-Init-Data':init},body:JSON.stringify({id:key}),signal:ctl.signal,cache:'no-store'});if(!rr.ok)throw Error('HTTP '+rr.status);const data=await rr.json();const u=new URL(data.url);if(u.protocol!=='https:'||(sound?!/(^|\.)(sndcdn\.com|soundcloud\.cloud|soundcloud\.com)$/.test(u.hostname):u.origin!==api)||!Number.isFinite(data.expires))throw Error('Invalid stream ticket');if(streamPending.get(key)===entry){streamTickets.set(key,{url:u.href,expires:data.expires});while(streamTickets.size>40)streamTickets.delete(streamTickets.keys().next().value);}return u.href;})();
   streamPending.set(key,entry);entry.promise.finally(()=>{clearTimeout(timer);if(streamPending.get(key)===entry)streamPending.delete(key);}).catch(()=>{});pending=entry;
  }
  if(!signal)return pending.promise;
@@ -1664,7 +1702,7 @@ function waveWeight(t){
  return (isLiked(id)?2.5:1)*(days===null?(plays?1:1.5):days<.5?.25:days<2?.6:days<30?1:2)*Math.max(.1,kept*kept);
 }
 function pickWave(){
- const all=tracks.filter(t=>t.id!==selected?.id),wait=Math.min(60,Math.floor((tracks.length-1)/2)),late=new Set(wait>0?history.slice(-wait):[]),pool=all.filter(t=>!late.has(t.id));
+ const all=tracks.filter(t=>t.id!==selected?.id&&!(t.sound&&soundDown())),wait=Math.min(60,Math.floor((tracks.length-1)/2)),late=new Set(wait>0?history.slice(-wait):[]),pool=all.filter(t=>!late.has(t.id));
  const weights=pool.map(waveWeight);let at=Math.random()*weights.reduce((a,b)=>a+b,0);
  return pool.find((t,i)=>(at-=weights[i])<0)||pool[pool.length-1]||null;
 }
@@ -1676,8 +1714,8 @@ function pickShuffle(){
 }
 function neighbours(){
  if(repeat===2&&!nextUp())return [selected];
- if(!tracks.some(t=>t.id===selected.id))return [];
- const next=nextUp()||(mixing()?pickShuffle():queueStep(1).track),prev=mixing()?tracks.find(t=>t.id===history[history.length-1]):queueStep(-1).track;
+ if(!songById(selected.id))return [];
+ const next=nextUp()||(mixing()?pickShuffle():queueStep(1).track),prev=mixing()?songById(history[history.length-1]):queueStep(-1).track;
  // The current file is kept too: it becomes "previous" after the next switch.
  return [...new Set([next,selected,prev].filter(Boolean))];
 }
@@ -1689,7 +1727,7 @@ function warmNext(){
  const targets=neighbours(),key=serial+':'+targets.map(t=>t.id).join();
  if(key===prefetchKey)return;
  stopPrefetch(targets.map(t=>String(t.id)));prefetchKey=key;
- const run=warmRun,streaming=streamTrack===serial,left=[...targets],began=Date.now();
+ const run=warmRun,streaming=streamTrack===serial,left=targets.filter(t=>!t.sound),began=Date.now();
  for(const t of targets)if(t!==selected&&!cachedAudio(t.id))getStreamTicket(t.id).catch(()=>{});
  // Covers of the neighbours are small: have them ready before the switch.
  for(const t of targets)if(t!==selected)retryArt(t);
@@ -1722,7 +1760,7 @@ async function saveLibrary(){
    if(savingOff())return;
    const c=await diskCache();if(!c)return;
    const have=new Set((await c.keys()).map(r=>r.url));if(have.size>=diskSongs)return;
-   const t=[selected,...ordered()].find(t=>t&&!have.has(diskKey(t.id))&&(saveTries.get(t.id)||0)<2);if(!t)return;
+   const t=[selected,...ordered()].find(t=>t&&!t.sound&&!have.has(diskKey(t.id))&&(saveTries.get(t.id)||0)<2);if(!t)return;
    // A song that is starting right now goes first.
    while(!audio.paused&&audio.readyState<3)await pause(300);
    const key=String(t.id),inMemory=audioCache.has(key),ctl=saveControl=new AbortController(),timer=setTimeout(()=>ctl.abort(),90000);
@@ -1817,7 +1855,7 @@ function showTracks(){
 }
 function restoreTracks(){
  if(!init)return;
- try{const list=JSON.parse(localStorage.getItem(tracksKey)||'null');if(Array.isArray(list)&&list.length&&list.every(t=>t&&t.id!=null)){tracks=withoutGone(list);showTracks();}}catch(e){nativeLog('saved list '+e);}
+ try{const list=JSON.parse(localStorage.getItem(tracksKey)||'null');if(Array.isArray(list)&&list.length&&list.every(t=>t&&t.id!=null)){tracks=withSounds(withoutGone(list));showTracks();}}catch(e){nativeLog('saved list '+e);}
 }
 let librarySeq=0,libraryAbort=null;
 let libraryRetryTimer=null;
@@ -1844,18 +1882,18 @@ async function load(attempt=0){
   const data=await response.json();
   if(!Array.isArray(data.tracks))throw Error('Неожиданный ответ сервера');
   if(seq!==librarySeq)return;
-  libraryFailed=false;data.tracks=withoutGone(data.tracks);sendGone();
+  libraryFailed=false;data.tracks=withSounds(withoutGone(data.tracks));sendGone();
   // An unchanged list is not drawn again, so covers stay as they are.
-  const before=new Set(tracks.map(t=>t.id)),added=data.tracks.filter(t=>!before.has(t.id)).length;
+  const before=new Set(tracks.filter(t=>!t.sound).map(t=>t.id)),added=data.tracks.filter(t=>!t.sound&&!before.has(t.id)).length;
   const changed=!tracks.length||JSON.stringify(tracks)!==JSON.stringify(data.tracks);
   if(changed){
    // A cover replaced through the bot: forget the old picture.
    const known=new Map(tracks.map(t=>[t.id,t.cover]));
    for(const t of data.tracks)if(known.get(t.id)!==undefined&&known.get(t.id)!==t.cover)covers.delete(t.id);
-   tracks=data.tracks;if(selected)selected=tracks.find(t=>t.id===selected.id)||selected;keepTracks();}
+   tracks=data.tracks;if(selected)selected=songById(selected.id)||selected;keepTracks();}
   // Prepare links for the likely first taps.
   const first=tracks.find(t=>String(t.id)===lastId)||tracks[0];
-  for(const t of new Set([first,...tracks.slice(0,3)]))if(t)getStreamTicket(t.id).catch(()=>{});
+  for(const t of new Set([first,...tracks.slice(0,3)]))if(t&&!t.sound)getStreamTicket(t.id).catch(()=>{});
   if(changed){showTracks();if(selected)retryArt(selected);}else status.textContent='';
   if(before.size&&added)toast('Добавлено песен: '+added);
   setTimeout(saveLibrary,3000);setTimeout(tidyNames,4000);
@@ -1874,7 +1912,8 @@ async function load(attempt=0){
 }
 function buttons(){
  paintListen();
- const has=tracks.length>0,liked=!!selected&&isLiked(selected.id),heart=el('fullHeart');
+ const has=tracks.length>0||!!selected,liked=!!selected&&isLiked(selected.id),heart=el('fullHeart');
+ const soundOpen=el('soundOpen');if(soundOpen)soundOpen.hidden=!selected?.sound;
  heart.innerHTML=liked?heartFull:heartLine;heart.classList.toggle('liked',liked);heart.disabled=!selected;heart.setAttribute('aria-label',liked?'Убрать из любимых':'Добавить в любимые');
  el('prev').disabled=!has;el('next').disabled=!has;el('play').disabled=!has;
  el('shuffle').classList.toggle('on',mixing());el('shuffle').setAttribute('aria-pressed',String(mixing()));
@@ -1943,9 +1982,43 @@ function finderCard(){
  if(finders.length){const other=node('button','finder-bot','Ищет @'+finderOn+' · сменить');other.type='button';other.onclick=()=>chooseFinder(words);part.append(other);}
  list.append(part);
 }
+// The search in SoundCloud, right in VIBE: the server asks it, only songs that play to the end come back.
+// An answer is kept until VIBE is closed; it is also the queue of a song started from it («sc:<words>»).
+const soundAnswers=new Map();let soundTimer=null,soundAsking='',soundControl=null;
+const soundWords=()=>query.trim().replace(/\s+/g,' ').slice(0,100).toLowerCase();
+const soundCloudIcon='<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M1.5 13.2h1.2v4H1.5zM4 11.4h1.2V18H4zM6.5 10h1.2v8H6.5zM9 7.4h1.2V18H9zM11.5 6.3c.7-.4 1.500-.6 2.300-.6 2.600 0 4.700 2 4.900 4.500.3-.1.7-.2 1.100-.2 2.100 0 3.700 1.800 3.700 4s-1.700 4-3.700 4h-8.300z"/></svg>';
+function soundMark(n,t){if(t.sound){const i=node('i','sc-mark');i.innerHTML=soundCloudIcon;i.setAttribute('role','img');i.setAttribute('aria-label','SoundCloud');n.prepend(i);}return n;}
+function openSound(t){const u=t?.sound?.link;if(!u)return;if(tg?.openLink)tg.openLink(u);else window.open(u,'_blank');}
+// «Artist - Song» uploaded by someone else: the words are looked for under the real names.
+function soundName(t){const m=/^(.+?)\s+[-–—]\s+(.+)$/.exec(t.title);return m?{title:m[2],artist:m[1]}:{title:t.title,artist:t.artist};}
+function askSound(now=false){
+ const words=soundWords(),known=soundAnswers.get(words);clearTimeout(soundTimer);
+ if(!init||view!=='all'||words.length<2||known&&(known.songs||Date.now()-known.at<15000)||soundAsking===words)return;
+ soundTimer=setTimeout(async()=>{
+  soundControl?.abort();const ctl=soundControl=new AbortController(),timer=setTimeout(()=>ctl.abort(),15000);soundAsking=words;let answer;
+  try{
+   const d=await(await request('/sound-search',{q:words},ctl.signal)).json();if(!Array.isArray(d.songs))throw Error('answer');
+   const songs=d.songs.filter(x=>isSound(x.id)&&x.title).map(x=>{const t=tracks.find(t=>t.id===x.id)||{id:x.id,title:x.title,artist:x.artist||x.by||'SoundCloud',added:null,sound:{by:x.by||'',seconds:x.seconds||0,art:x.art||'',link:x.link||''}};soundSeen.set(t.id,t);return t;});
+   answer={songs,at:Date.now()};
+  }catch(e){if(soundControl!==ctl)return;answer={error:e.message==='HTTP 429'?'SoundCloud просит подождать. Попробуй через минуту.':e.message==='HTTP 503'?'':'SoundCloud не ответил.',at:Date.now()};nativeLog('sound search '+e.name+': '+e.message);}
+  finally{clearTimeout(timer);if(soundControl===ctl)soundAsking='';}
+  soundAnswers.delete(words);soundAnswers.set(words,answer);
+  for(const k of soundAnswers.keys()){if(soundAnswers.size<=20)break;if('sc:'+k!==queueView)soundAnswers.delete(k);}
+  if(view==='all'&&soundWords()===words)render();
+ },now?0:600);
+}
+function soundSection(){
+ const words=soundWords(),got=soundAnswers.get(words);if(words.length<2||got&&!got.songs&&!got.error)return;
+ const head=node('h2','finder-own sc-title','SoundCloud');list.append(head);
+ if(!got){list.append(node('p','sc-note','Ищу…'));return;}
+ if(got.error){const p=node('p','sc-note',got.error+' '),b=node('button','','Ещё раз');b.type='button';b.onclick=()=>{soundAnswers.delete(words);askSound(true);render();};p.append(b);list.append(p);return;}
+ if(!got.songs.length){list.append(node('p','sc-note','Целиком играющих песен не нашлось.'));return;}
+ list.append(node('p','sc-note','Играют только через интернет'));
+ for(const t of got.songs)list.append(songRow(t,'sc:'+words));
+}
 // Covers load only for rows on or near the screen, the upper ones first (the queue is last in, first out).
 const coverWatch=new IntersectionObserver(entries=>{
- for(const e of entries.reverse()){if(!e.isIntersecting)continue;coverWatch.unobserve(e.target);const t=tracks.find(x=>String(x.id)===e.target.dataset.id);if(t&&!covers.has(t.id))queueEmbedded(t);}
+ for(const e of entries.reverse()){if(!e.isIntersecting)continue;coverWatch.unobserve(e.target);const t=songById(e.target.dataset.id);if(t&&!covers.has(t.id))queueEmbedded(t);}
 },{rootMargin:'400px 0px'});
 // The same section drawn again keeps its place; another section, search or order starts afresh.
 let drawnAs='';
@@ -1960,6 +2033,16 @@ function drawAll(){
  readyPics=new Map();for(const img of list.querySelectorAll('.art img,.pl-tile img'))if(img.complete&&img.naturalWidth)readyPics.set(img.src,[...readyPics.get(img.src)||[],img]);
  try{drawList();}finally{readyPics=null;}
 }
+// One row of a list. `from` is the section its song starts: what plays next comes from there.
+function songRow(t,from){
+ const b=document.createElement('button');b.type='button';b.className='track';b.dataset.id=String(t.id);
+ const art=document.createElement('span');art.className='art';art.textContent='♫';
+ const meta=document.createElement('span');meta.className='meta';
+ const title=document.createElement('strong');title.textContent=t.title||'Без названия';
+ const sub=document.createElement('small');sub.textContent=t.artist||'Telegram';soundMark(sub,t);
+ meta.append(title,sub);b.append(art,meta);b.onpointerdown=()=>{if(init&&!cachedAudio(t.id))getStreamTicket(t.id).catch(()=>{});};b.onclick=()=>playFrom(from,t);const row=document.createElement('div');row.className='row';const heart=document.createElement('button');heart.className='heart'+(isLiked(t.id)?' liked':'');heart.textContent=isLiked(t.id)?'♥':'♡';heart.setAttribute('aria-label',isLiked(t.id)?'Убрать из любимых':'Добавить в любимые');heart.onclick=()=>toggleLike(t.id);const more=document.createElement('button');more.className='more';more.textContent='⋯';more.setAttribute('aria-label','Меню песни '+(t.title||''));row.append(b,heart,more);more.setAttribute('aria-haspopup','dialog');more.onclick=()=>songMenu(t);paint(art,covers.get(t.id)||null,t.id);if(!covers.has(t.id))coverWatch.observe(b);
+ return row;
+}
 function drawList(){
  coverWatch.disconnect();list.replaceChildren();
  const tabs=el('tabs');tabs.replaceChildren();for(const [id,label] of [['home','Главная'],['all','Коллекция'],['playlists','Плейлисты']]){const b=document.createElement('button');b.dataset.view=id;b.className='chip'+(['home','all','playlists'][sectionAt(view)]===id?' active':'');b.textContent=label;b.onclick=()=>showView(id);tabs.append(b);}document.body.dataset.playlist=String((view==='favorites'||/^(pl|ar|mx):/.test(view))&&!query.trim());document.body.dataset.view=view.split(':')[0];document.body.dataset.empty=String(!tracks.length);document.body.dataset.artist=String(view.startsWith('ar:'));drawHome();
@@ -1971,17 +2054,11 @@ function drawList(){
   const bar=node('nav','sort-bar'),b=node('button');b.type='button';b.innerHTML=lineIcon('M8 5v14m-3-3 3 3 3-3M16 19V5m-3 3 3-3 3 3');b.append(node('span','',sorts[sortMode]));b.setAttribute('aria-label','Порядок песен: '+sorts[sortMode]);b.onclick=chooseSort;
   bar.append(node('small','',view!=='all'&&!query.trim()?'':songsWord(songs.length)),b);list.append(bar);
  }
- for(const t of songs){
-  const b=document.createElement('button');b.type='button';b.className='track';b.dataset.id=String(t.id);
-  const art=document.createElement('span');art.className='art';art.textContent='♫';
-  const meta=document.createElement('span');meta.className='meta';
-  const title=document.createElement('strong');title.textContent=t.title||'Без названия';
-  const sub=document.createElement('small');sub.textContent=t.artist||'Telegram';
-  meta.append(title,sub);b.append(art,meta);b.onpointerdown=()=>{if(init&&!cachedAudio(t.id))getStreamTicket(t.id).catch(()=>{});};b.onclick=()=>playFrom(view,t);const row=document.createElement('div');row.className='row';const heart=document.createElement('button');heart.className='heart'+(isLiked(t.id)?' liked':'');heart.textContent=isLiked(t.id)?'♥':'♡';heart.setAttribute('aria-label',isLiked(t.id)?'Убрать из любимых':'Добавить в любимые');heart.onclick=()=>toggleLike(t.id);const more=document.createElement('button');more.className='more';more.textContent='⋯';more.setAttribute('aria-label','Меню песни '+(t.title||''));row.append(b,heart,more);list.append(row);more.setAttribute('aria-haspopup','dialog');more.onclick=()=>songMenu(t);paint(art,covers.get(t.id)||null,t.id);if(!covers.has(t.id))coverWatch.observe(b);
- }
+ for(const t of songs)list.append(songRow(t,view));
+ if(look)soundSection();
  if(!look&&!songs.length&&view!=='home'&&(view!=='playlists'||query.trim()&&!list.childNodes.length)){const empty=document.createElement('p');empty.className='empty';empty.textContent=query?'Ничего не найдено.':view.startsWith('pl:')?'Плейлист пуст. Нажми + и отметь песни.':view==='favorites'?'Здесь пока пусто. Нажми на сердечко у песни, и она появится здесь.':'Здесь пока нет песен.';list.append(empty);}buttons();
 }
-el('searchLibrary').addEventListener('input',e=>{query=e.target.value;render();});
+el('searchLibrary').addEventListener('input',e=>{query=e.target.value;render();askSound();});
 // The cross empties the field. The keyboard stays as it was: open to type anew, or closed. The cross itself is shown by CSS.
 el('searchClear').onmousedown=e=>e.preventDefault();
 el('searchClear').onclick=()=>{const field=el('searchLibrary');field.value='';field.dispatchEvent(new Event('input',{bubbles:true}));};
@@ -2003,8 +2080,9 @@ el('searchClear').onclick=()=>{const field=el('searchLibrary');field.value='';fi
  // The short delay lets the tapped button get its click before the page moves back down.
  document.addEventListener('touchend',()=>{if(startY!==null){startY=null;setTimeout(()=>field.blur(),60);}},{passive:true});
  field.addEventListener('keydown',e=>{if(e.key!=='Enter'||e.isComposing)return;field.blur();
-  // Nothing of one's own was found: the key goes straight to Telegram.
-  const words=field.value.trim().replace(/\s+/g,' ').slice(0,100);if(view==='all'&&words.length>1&&!filtered().length)findInTelegram(words);});
+  // Nothing was found here, neither one's own nor in SoundCloud: the key goes straight to Telegram.
+  askSound(true);const got=soundAnswers.get(soundWords());
+  const words=field.value.trim().replace(/\s+/g,' ').slice(0,100);if(view==='all'&&words.length>1&&!filtered().length&&got&&!got.songs?.length)findInTelegram(words);});
 }
 el('fullHeart').onclick=()=>{if(selected)toggleLike(selected.id);};
 // The glow takes the colour that covers most of the picture, not the brightest detail: a grey cover glows grey.
@@ -2123,7 +2201,7 @@ function saveArt(id,url){artIndex[String(id)]={url,time:Date.now()};const keys=O
 const artActive=new Map();
 function artLog(id,msg){console.debug('[VIBE art]',id,msg);}
 function artId(t){return String(t.id);}
-async function useRemoteArt(t,url){if(covers.has(t.id))return true;try{const c=new AbortController(),timer=setTimeout(()=>c.abort(),10000);let res;try{res=await request('/cover-image',{url},c.signal);}finally{clearTimeout(timer);}const b=await res.blob();if(!b.type.startsWith('image/')||!b.size)throw Error('не картинка: '+b.type);const test=URL.createObjectURL(b);try{const img=new Image();const ok=await new Promise(resolve=>{img.onload=()=>resolve(true);img.onerror=()=>resolve(false);img.src=test;});if(!ok)throw Error('браузер не декодировал');}finally{URL.revokeObjectURL(test);}if(!covers.has(t.id)){const u=rememberCover(t.id,b);setCover(t.id,u);}artLog(t.id,'Обложка загружена: '+b.size+' байт');return true;}catch(e){artLog(t.id,'Картинка: '+e.message);return false;}}
+async function useRemoteArt(t,url,version=''){if(covers.has(t.id))return true;try{const c=new AbortController(),timer=setTimeout(()=>c.abort(),10000);let res;try{res=await request('/cover-image',{url},c.signal);}finally{clearTimeout(timer);}const b=await res.blob();if(!b.type.startsWith('image/')||!b.size)throw Error('не картинка: '+b.type);const test=URL.createObjectURL(b);try{const img=new Image();const ok=await new Promise(resolve=>{img.onload=()=>resolve(true);img.onerror=()=>resolve(false);img.src=test;});if(!ok)throw Error('браузер не декодировал');}finally{URL.revokeObjectURL(test);}if(!covers.has(t.id)){const u=rememberCover(t.id,b,version);setCover(t.id,u);}artLog(t.id,'Обложка загружена: '+b.size+' байт');return true;}catch(e){artLog(t.id,'Картинка: '+e.message);return false;}}
 async function lookupArt(t){
  if(covers.has(t.id))return true;
  const cached=cachedArt(t.id);if(cached&&await useRemoteArt(t,cached))return true;
@@ -2162,14 +2240,14 @@ function queueEmbedded(t){
  if(!init||busy()||coverReading.has(id))return;coverReading.add(id);
  readCover(t).then(blob=>{coverReading.delete(id);if(busy())return;if(blob){setCover(t.id,rememberCover(t.id,blob,null));return;}coverQueue.unshift(t);pumpCovers();});
 }
-function pumpCovers(){while(coverWorkers<2&&coverQueue.length){const t=coverQueue.shift(),id=artId(t);if(artActive.has(id))continue;coverWorkers++;artActive.set(id,true);(async()=>{if(!tracks.some(x=>String(x.id)===id)||covers.has(t.id))return;if(t.has_cover){await artwork(t);if(covers.has(t.id))return;}if(await lookupArt(t))return;const ok=await loadTags();if(ok){try{if(audioCache.has(String(t.id))){const blob=cachedAudio(t.id);if(await embedded(blob,t.id))return;}}catch(e){artLog(t.id,'Встроенные теги: '+e.message);}}})().catch(e=>artLog(t.id,e.message)).finally(()=>{artActive.delete(id);coverWorkers--;pumpCovers();});}}
+function pumpCovers(){while(coverWorkers<2&&coverQueue.length){const t=coverQueue.shift(),id=artId(t);if(artActive.has(id))continue;coverWorkers++;artActive.set(id,true);(async()=>{if(!songById(id)||covers.has(t.id))return;if(t.sound){if(t.sound.art)await useRemoteArt(t,t.sound.art.replace(/-large(\.\w+)$/,'-t500x500$1'),saved.sounds?.[id]?'':null);return;}if(t.has_cover){await artwork(t);if(covers.has(t.id))return;}if(await lookupArt(t))return;const ok=await loadTags();if(ok){try{if(audioCache.has(String(t.id))){const blob=cachedAudio(t.id);if(await embedded(blob,t.id))return;}}catch(e){artLog(t.id,'Встроенные теги: '+e.message);}}})().catch(e=>artLog(t.id,e.message)).finally(()=>{artActive.delete(id);coverWorkers--;pumpCovers();});}}
 function retryArt(t){if(!t||covers.has(t.id))return;queueEmbedded(t);}
 async function artwork(t){if(!t.has_cover||covers.has(t.id)||coverPending.has(t.id)||!init)return;coverPending.add(t.id);try{const blob=await(await request('/art',{id:t.id})).blob();if(!blob.type.startsWith('image/'))return;const u=rememberCover(t.id,blob,t.cover||'');setCover(t.id,u);}catch(e){}finally{coverPending.delete(t.id);}}function step(direction,automatic=false){
- if(!tracks.length)return;
+ if(!tracks.length&&!selected)return;
  if(direction>0&&!automatic)noteSkip();
  if(direction>0&&playNextUp())return;
  if(mixing()){
-  if(direction<0){const id=history.pop();const t=tracks.find(t=>t.id===id);if(t)select(t,false);else if(selected)select(selected,true);return;}
+  if(direction<0){const id=history.pop();const t=songById(id);if(t)select(t,false);else if(selected)select(selected,true);return;}
   const last=!shuffleLeft().length,pick=pickShuffle();
   if(last)played.clear();
   if(last&&automatic&&repeat===0&&queueView!=='wave'){if(selected)played.add(selected.id);return;}
@@ -2192,7 +2270,7 @@ async function startStream(id,signal,ticket){
   // An abort or a blocked autoplay is not a stream failure, so do not download the file.
   if(ticket!==serial||e.name==='AbortError'&&signal.aborted||audio.src&&!audio.error&&(e.name==='AbortError'||e.name==='NotAllowedError')){if(ticket===serial)streamStarting=false;throw e;}
   nativeLog('stream failed, using full file: '+e.message);
-  invalidateStreamTicket(id);streamTrack=0;return false;
+  invalidateStreamTicket(id);if(isSound(id)){streamStarting=false;throw e;}streamTrack=0;return false;
  }
 }
 // A stream link lives two hours, so a long pause can outlive it: get a new link, keep the position.
@@ -2204,7 +2282,7 @@ async function recoverStream(){
   audio.addEventListener('loadedmetadata',()=>{if(ticket===serial&&at>0)audio.currentTime=Math.min(at,audio.duration||at);},{once:true});
   audio.src=url;audio.load();if(resume)await audio.play();
   if(ticket===serial){playerStatus.textContent='';buttons();}
- }catch(e){if(ticket!==serial||e.name==='AbortError')return;playbackFailed=e.name!=='NotAllowedError';playerStatus.textContent=/^HTTP/.test(e.message)?explainError(e,'Нажми ▶, чтобы попробовать снова.'):'Связь прервалась. Нажми ▶, чтобы загрузить песню снова.';buttons();}
+ }catch(e){if(ticket!==serial||e.name==='AbortError')return;if(t.sound&&e.name!=='NotAllowedError'){soundFailed(e,ticket);return;}playbackFailed=e.name!=='NotAllowedError';playerStatus.textContent=/^HTTP/.test(e.message)?explainError(e,'Нажми ▶, чтобы попробовать снова.'):'Связь прервалась. Нажми ▶, чтобы загрузить песню снова.';buttons();}
 }
 // Every seek in a stream waits for the network again. So the first one fetches the whole song ahead of the neighbours,
 // and as soon as a seek hangs while the song is here, it goes on from the file at the same place: later seeks are instant.
@@ -2212,7 +2290,7 @@ async function recoverStream(){
 let seekLoad=0;
 audio.addEventListener('seeking',async()=>{
  const ticket=serial,t=selected,streaming=()=>ticket===serial&&streamTrack===serial&&!streamStarting;
- if(!t||!streaming())return;
+ if(!t||t.sound||!streaming())return;
  if(seekLoad!==ticket&&!cachedAudio(t.id)){seekLoad=ticket;if(!audioPending.has(String(t.id)))stopPrefetch();}
  try{
   const blob=await getAudio(t.id,controller.signal,false,true);
@@ -2254,6 +2332,12 @@ async function select(t,remember,autoplay=true,fresh=false){
  if(!covers.has(t.id)){paint(el('miniArt'),null);paint(el('fullArt'),null);}if(coverUrl){URL.revokeObjectURL(coverUrl);coverUrl=null;}current.textContent=t.title||'Без названия';artist.textContent=t.artist||'Telegram';el('fullTitle').textContent=current.textContent;el('fullArtist').textContent=artist.textContent;el('full').dataset.track=String(t.id);setCover(t.id,covers.get(t.id)||null);if(!covers.has(t.id))retryArt(t);playerStatus.textContent='';buttons();if(resume)audio.dispatchEvent(new Event('seeked'));if(!autoplay)return;
  try{
   const started=performance.now();
+  if(t.sound){
+   const slow=setTimeout(()=>{if(ticket===serial&&audio.readyState<3&&!audio.paused)soundFailed(Error('slow'),ticket);},15000);
+   try{if(!audio.canPlayType('application/vnd.apple.mpegurl'))throw Error('no hls');if(!await startStream(t.id,controller.signal,ticket))return;}finally{clearTimeout(slow);}
+   if(ticket===serial){playbackInfo='SoundCloud · старт '+Math.round(performance.now()-started)+' мс';nativeLog(playbackInfo);playerStatus.textContent='';buttons();}
+   return;
+  }
   // Cached file first, then the stream; the full download is the fallback and the ▶ retry path.
   if(!fresh&&!cachedAudio(t.id)){
    getStreamTicket(t.id).catch(()=>{});
@@ -2275,8 +2359,29 @@ async function select(t,remember,autoplay=true,fresh=false){
   if(!covers.has(t.id))loadTags().then(ok=>{if(ok&&!covers.has(t.id))embedded(blob,t.id,ticket);}).catch(()=>{});
   await playPromise;
   if(ticket===serial){playerStatus.textContent='';buttons();}
- }catch(e){if(ticket!==serial||e.name==='AbortError')return;playbackFailed=e.name!=='NotAllowedError';playerStatus.textContent=explainError(e,'Нажми ▶, чтобы попробовать снова.');buttons();}
+ }catch(e){if(ticket!==serial||e.name==='AbortError')return;if(t.sound&&e.name!=='NotAllowedError'){soundFailed(e,ticket);return;}playbackFailed=e.name!=='NotAllowedError';playerStatus.textContent=explainError(e,'Нажми ▶, чтобы попробовать снова.');buttons();}
 }
+// SoundCloud may be closed in the country or not answer at all. A song that came up by itself then gives way to the next one,
+// so the music does not stop; for ten minutes the wave does without SoundCloud.
+let autoSerial=0,soundFails=0,soundDownUntil=0;
+function soundDown(){return Date.now()<soundDownUntil;}
+function soundText(e){
+ nativeLog('soundcloud '+e.name+': '+e.message);
+ if(e.message==='HTTP 401')return 'Плеер открыт слишком давно. Закрой его и открой снова через кнопку бота.';
+ if(e.message==='HTTP 404')return 'SoundCloud больше не даёт включать эту песню.';
+ if(e.message==='HTTP 429')return 'SoundCloud просит подождать. Попробуй чуть позже.';
+ if(e.message==='HTTP 503')return 'SoundCloud сейчас не подключён.';
+ if(e.message==='no hls')return 'На этом устройстве песни из SoundCloud не играют. Открой VIBE на телефоне.';
+ return 'SoundCloud не отвечает. Проверь интернет и VPN, потом нажми ▶.';
+}
+function soundFailed(e,ticket){
+ if(ticket!==serial)return;const text=soundText(e);
+ // A closed song says nothing about the rest of them.
+ if(e.message!=='HTTP 404')soundDownUntil=Date.now()+600000;
+ if(ticket===autoSerial&&repeat!==2&&soundFails<5){soundFails++;toast('SoundCloud не ответил, включаю следующую');step(1,true);autoSerial=serial;return;}
+ playbackFailed=true;playerStatus.textContent=text;buttons();
+}
+audio.addEventListener('playing',()=>{soundFails=0;if(selected?.sound){soundDownUntil=0;playbackFailed=false;playerStatus.textContent='';}});
 
 const icons={shuffle:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h2c5 0 7 12 12 12h4m-4-4 4 4-4 4M3 18h2c5 0 7-12 12-12h4m-4-4 4 4-4 4"/></svg>',prev:'<svg viewBox="0 0 24 24" fill="currentColor"><path d="M5 5h2v14H5zM19 5v14L8 12z"/></svg>',next:'<svg viewBox="0 0 24 24" fill="currentColor"><path d="M17 5h2v14h-2zM5 5l11 7-11 7z"/></svg>',repeat:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M17 2l4 4-4 4M21 6H7a4 4 0 0 0-4 4v2m4 10-4-4 4-4m-4 4h14a4 4 0 0 0 4-4v-2"/></svg>'};for(const [id,icon] of Object.entries(icons))el(id).innerHTML=icon;const style=document.createElement('style');style.textContent='.ctrl svg{width:24px;height:24px;display:block;margin:auto}';document.head.append(style);el('prev').onclick=()=>step(-1);el('next').onclick=()=>step(1);
 el('shuffle').onclick=()=>{const on=!mixing();if(queueView==='wave')setQueue('all');shuffle=on;history=[];played.clear();if(selected)played.add(selected.id);buttons();warmNext();};
@@ -2289,14 +2394,16 @@ el('play').onclick=async()=>{
  try{if(audio.paused)await audio.play();else audio.pause();playerStatus.textContent='';}catch(e){if(clickTicket!==serial)return;if(e.name==='AbortError'&&audio.src&&!audio.error)return;playbackFailed=e.name!=='NotAllowedError';playerStatus.textContent=explainError(e,'Нажми ▶, чтобы попробовать снова.');}if(clickTicket===serial)buttons();
 };
 audio.addEventListener('play',buttons);audio.addEventListener('pause',buttons);
-audio.addEventListener('ended',()=>{if(sleepEnds(true))return;if(repeat===2&&selected&&!nextUp())select(selected,false);else step(1,true);});
-audio.addEventListener('error',()=>{if(streamStarting)return;if(audio.src&&audio.error&&streamTrack===serial&&Date.now()-streamRecoveredAt>60000){recoverStream();return;}if(audio.src&&audio.error){playbackFailed=true;nativeLog('audio error '+audio.error.code+' '+audio.error.message);playerStatus.textContent=streamTrack===serial||audio.error.code===2?'Связь прервалась. Нажми ▶, чтобы загрузить песню снова.':explainError({name:'NotSupportedError',message:'audio element'},'');}});
+audio.addEventListener('ended',()=>{if(sleepEnds(true))return;if(repeat===2&&selected&&!nextUp())select(selected,false);else{step(1,true);autoSerial=serial;}});
+audio.addEventListener('error',()=>{if(streamStarting)return;if(audio.src&&audio.error&&streamTrack===serial&&Date.now()-streamRecoveredAt>60000){recoverStream();return;}if(audio.src&&audio.error&&selected?.sound){soundFailed(Error('media '+audio.error.code),serial);return;}if(audio.src&&audio.error){playbackFailed=true;nativeLog('audio error '+audio.error.code+' '+audio.error.message);playerStatus.textContent=streamTrack===serial||audio.error.code===2?'Связь прервалась. Нажми ▶, чтобы загрузить песню снова.':explainError({name:'NotSupportedError',message:'audio element'},'');}});
 // Sleep timer: stops at a moment (sleep.at) or when the current song ends (sleep.song). It lives until the player is closed.
 // iOS slows timers down behind the lock screen, so the sound itself (timeupdate) checks the clock too.
 let sleep=null,sleepTimer=null;
 const sleepButton=node('button','sleep-open');sleepButton.type='button';sleepButton.id='sleepOpen';
 sleepButton.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.2A8.2 8.2 0 0 1 9.8 4a8.2 8.2 0 1 0 10.2 10.2z"/></svg>';
 const sleepText=node('span');sleepButton.append(sleepText);el('closeFull').after(sleepButton);
+// Where the song comes from, with a link to its page: SoundCloud asks for that.
+const soundButton=node('button','sound-open');soundButton.type='button';soundButton.id='soundOpen';soundButton.hidden=true;soundButton.innerHTML=soundCloudIcon;soundButton.setAttribute('aria-label','Открыть песню в SoundCloud');soundButton.onclick=()=>openSound(selected);sleepButton.after(soundButton);
 const sleepLeft=()=>Math.max(1,Math.ceil((sleep.at-Date.now())/60000))+' мин';
 function showSleep(){
  const text=!sleep?'':sleep.song?'до конца песни':sleepLeft();if(sleepText.textContent!==text)sleepText.textContent=text;
@@ -2442,7 +2549,8 @@ function fitLines(data,heard,length){
 // It takes up to a minute and goes on when another song is opened; the result is kept with the lyrics.
 const earBusy=new Map();
 function hearLyrics(w){
- const d=w.data,id=String(w.track.id);if(d.ear||!d.length||d.kind!=='timed'&&d.kind!=='plain'||earBusy.get(id)>Date.now())return;
+ // To listen to a song the server needs its file, and SoundCloud does not allow taking one.
+ const d=w.data,id=String(w.track.id);if(w.track.sound||d.ear||!d.length||d.kind!=='timed'&&d.kind!=='plain'||earBusy.get(id)>Date.now())return;
  earBusy.set(id,Date.now()+10*60000);const text=d.text||d.lines.map(l=>l[1]).join(' '),language=/[іїєґ]/i.test(text)?'uk':/[а-яё]/i.test(text)?'ru':'';
  if(d.kind==='plain')lyricsEar('Слушаю песню, чтобы подсветить строки…');
  (async()=>{
@@ -2465,7 +2573,7 @@ async function loadLyrics(w){
   // Right after switching the length is not known yet, and without it the lines could not follow the music.
   for(let i=0;i<40&&!songLength();i++){await new Promise(r=>setTimeout(r,100));if(!mine())return;}
   const length=songLength();timer=setTimeout(()=>stop.abort(),25000);
-  const fresh=await(await request('/lyrics',{id:String(w.track.id),seconds:length},stop.signal)).json();
+  const fresh=await(await request('/lyrics',{id:String(w.track.id),seconds:length,...(w.track.sound?soundName(w.track):{})},stop.signal)).json();
   d={...fresh,length,at:Date.now()};await keepLyrics(w.track,d);if(!mine())return;w.data=d;drawLyrics(w);hearLyrics(w);
  }catch(e){const text=explainError(e,'Попробуй ещё раз.');if(mine()&&!w.data)lyricsSay('Текст не загрузился',text,true);}
  finally{clearTimeout(timer);w.busy=false;}
@@ -2510,7 +2618,7 @@ let artSwipe=null;
 function swipeDone(){const g=artSwipe;artSwipe=null;if(!g)return;g.move?.cancel();g.strip?.remove();el('full').classList.remove('art-swiping');}
 function swipeStrip(g){
  const art=el('fullArt'),strip=node('div','art-strip');g.width=art.offsetWidth+24;
- const previous=mixing()?tracks.find(t=>t.id===history[history.length-1]):queueStep(-1).track,next=nextUp()||(mixing()?pickShuffle():queueStep(1).track);
+ const previous=mixing()?songById(history[history.length-1]):queueStep(-1).track,next=nextUp()||(mixing()?pickShuffle():queueStep(1).track);
  g.ends={'-1':previous,1:next};for(const k of [-1,1])if(g.ends[k]?.id===selected.id)g.ends[k]=null;
  strip.setAttribute('aria-hidden','true');strip.style.cssText='left:'+art.offsetLeft+'px;top:'+art.offsetTop+'px;width:'+art.offsetWidth+'px;height:'+art.offsetHeight+'px;border-radius:'+getComputedStyle(art).borderRadius;
  for(const [k,t] of [[-1,g.ends[-1]],[0,selected],[1,g.ends[1]]]){
@@ -2990,6 +3098,10 @@ html body #full.full.open.art-swiping #fullArt{visibility:hidden}
 .art-ghost img{width:100%;height:100%;display:block;object-fit:cover}
 /* Lyrics: the button stands next to the collapse button, the text takes the place of the cover. */
 html body #full.full.open #lyricsOpen{position:absolute;top:max(108px,calc(env(safe-area-inset-top,0px) + 64px));left:80px;height:44px;display:flex;align-items:center;gap:7px;margin:0;padding:0 14px 0 12px;border:1px solid rgba(255,255,255,.14);border-radius:22px;background:rgba(15,18,26,.76);color:#fff;font-size:14px;font-weight:600;white-space:nowrap;z-index:10001;touch-action:manipulation}
+html body #full.full.open #soundOpen:not([hidden]){position:absolute;top:max(108px,calc(env(safe-area-inset-top,0px) + 64px));left:186px;width:44px;height:44px;display:grid;place-items:center;margin:0;padding:0;border:1px solid rgba(255,255,255,.14);border-radius:22px;background:rgba(15,18,26,.76);color:#ff6a1f;z-index:10001;touch-action:manipulation}
+#soundOpen[hidden],html body #full .sleep-open.on~#soundOpen.sound-open{display:none!important}#soundOpen svg{width:22px;height:22px;display:block}
+.sc-mark{display:inline-block;width:15px;height:15px;margin-right:5px;vertical-align:-2.5px;color:#ff6a1f}.sc-mark svg{width:15px;height:15px;display:block}
+.sc-note{margin:0 2px 10px;color:#85858e;font-size:13px}.sc-note button{min-height:36px;padding:0 8px;border:0;background:none;color:#4da3ff;font-size:13px}.finder-own.sc-title{margin-bottom:4px}
 #lyricsOpen svg{flex:none;width:19px;height:19px;display:block}
 html body #full.full.open #lyricsOpen[aria-pressed=true]{border-color:color-mix(in srgb,var(--tint) 55%,transparent)}
 html body #full.full.open.with-lyrics:not(.lyrics-turn) #fullArt{display:none!important}
