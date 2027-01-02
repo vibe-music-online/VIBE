@@ -1411,7 +1411,7 @@ async function sendGone(){
     goneWait.shift();gone.delete(id);refused.add(id);keepGone();load();alert('Песня не удалилась и вернулась в список. '+explainError(e,'Попробуй ещё раз.'));continue;
    }finally{clearTimeout(timer);}
    // The same song sent to the bot again has the same number, so it is hidden only until now. A list asked for earlier is asked for anew.
-   goneWait.shift();gone.delete(id);keepGone();goneTries=0;if(libraryAbort)load();audioCache.delete(id);dropCover(id);
+   goneWait.shift();gone.delete(id);keepGone();goneTries=0;if(libraryAbort)load();audioCache.delete(id);dropDisk(id);dropCover(id);
    const kept=JSON.stringify([saved.favorites,saved.playlists]);
    saved.favorites=saved.favorites.filter(x=>x!==id);for(const ids of Object.values(saved.playlists)){const i=ids.indexOf(id);if(i>=0)ids.splice(i,1);}
    if(JSON.stringify([saved.favorites,saved.playlists])!==kept)persist();
@@ -1559,12 +1559,38 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden?heard.fresh
 // VIBE: bounded in-memory audio cache and four upcoming tracks, warmed sequentially.
 const audioCache=new Map(),audioPending=new Map();let prefetchTimer=null,prefetchController=null;
 // Songs kept on the phone start at once; the oldest are dropped first.
-const diskSongs=200;
+const diskSongs=500;
 const diskName='vibe-audio-v1-'+String(tg?.initDataUnsafe?.user?.id||'local');
 async function diskCache(){try{return await caches.open(diskName);}catch(e){return null;}}
 function diskKey(id){return new URL('/vibe-local-audio/'+encodeURIComponent(String(id)),location.href).href;}
 async function readDisk(id){try{const c=await diskCache(),r=await c?.match(diskKey(id));return r?await r.blob():null;}catch(e){return null;}}
-async function writeDisk(id,blob){try{if(blob.size>20*1024*1024)return;const c=await diskCache();if(!c)return;await c.put(diskKey(id),new Response(blob));const keys=await c.keys();for(const k of keys.slice(0,Math.max(0,keys.length-diskSongs)))await c.delete(k);}catch(e){}}
+// Sizes of the saved songs are remembered, so that the settings do not read every file to count them.
+const sizesKey='vibe-sizes:'+String(tg?.initDataUnsafe?.user?.id||'local'),saveOffKey='vibe-save-off:'+String(tg?.initDataUnsafe?.user?.id||'local');
+function songSizes(){try{const v=JSON.parse(localStorage.getItem(sizesKey)||'{}');return v&&typeof v==='object'&&!Array.isArray(v)?v:{};}catch(e){return {};}}
+function keepSizes(v){try{localStorage.setItem(sizesKey,JSON.stringify(v));}catch(e){}}
+// Read every time: another open window of VIBE may have changed it.
+function savingOff(){try{return localStorage.getItem(saveOffKey)==='1';}catch(e){return false;}}
+function setSavingOff(off){try{if(off)localStorage.setItem(saveOffKey,'1');else localStorage.removeItem(saveOffKey);}catch(e){}}
+async function dropDisk(id){try{await(await diskCache())?.delete(diskKey(id));}catch(e){}}
+// How many songs are on the phone and how much room they take.
+async function diskUse(){
+ const c=await diskCache();if(!c)throw Error('no cache');
+ const known=songSizes(),sizes={};let bytes=0,fresh=false;const keys=await c.keys();
+ for(const k of keys){
+  let n=known[k.url.split('/').pop()];
+  if(!(n>0)){const r=await c.match(k);if(!r)continue;n=(await r.blob()).size;fresh=true;}
+  sizes[k.url.split('/').pop()]=n;bytes+=n;
+ }
+ if(fresh||Object.keys(known).length!==Object.keys(sizes).length)keepSizes({...sizes});
+ return {songs:Object.keys(sizes).length,bytes};
+}
+function sizeWords(n){const gb=n>=1e9,v=n/(gb?1e9:1e6);return (gb?v.toFixed(2):v>=10||!v?v.toFixed(0):v.toFixed(1)).replace('.',',')+(gb?' ГБ':' МБ');}
+// After clearing, the whole library is not downloaded again by itself: the room would be taken back at once.
+async function clearDisk(){
+ setSavingOff(true);saveControl?.abort();stopPrefetch();
+ await caches.delete(diskName);keepSizes({});
+}
+async function writeDisk(id,blob){try{if(blob.size>20*1024*1024)return;const c=await diskCache();if(!c)return;await c.put(diskKey(id),new Response(blob));keepSizes({...songSizes(),[encodeURIComponent(String(id))]:blob.size});const keys=await c.keys();for(const k of keys.slice(0,Math.max(0,keys.length-diskSongs)))await c.delete(k);}catch(e){}}
 function saveMemory(key,blob){if(blob.size<=20*1024*1024){audioCache.set(key,blob);trimAudio();}}
 function trimAudio(){while(audioCache.size>8)audioCache.delete(audioCache.keys().next().value);}
 function cachedAudio(id){const key=String(id),v=audioCache.get(key);if(v){audioCache.delete(key);audioCache.set(key,v);}return v;}
@@ -1674,24 +1700,27 @@ function warmNext(){
 audio.addEventListener('playing',warmNext);window.addEventListener('pagehide',stopPrefetch);
 // A stream needs several slow round trips before the first sound, a saved file needs none. So every song
 // is saved on the phone once, one at a time. Switching songs does not interrupt it, unlike warmNext().
-let saving=false;const saveTries=new Map();
+let saving=false,saveControl=null;const saveTries=new Map();
 async function saveLibrary(){
- if(saving||!init)return;saving=true;
+ if(saving||!init||savingOff())return;saving=true;
  const pause=ms=>new Promise(done=>setTimeout(done,ms));
  try{
   for(;;){
+   if(savingOff())return;
    const c=await diskCache();if(!c)return;
    const have=new Set((await c.keys()).map(r=>r.url));if(have.size>=diskSongs)return;
    const t=[selected,...ordered()].find(t=>t&&!have.has(diskKey(t.id))&&(saveTries.get(t.id)||0)<2);if(!t)return;
    // A song that is starting right now goes first.
    while(!audio.paused&&audio.readyState<3)await pause(300);
-   const key=String(t.id),inMemory=audioCache.has(key),ctl=new AbortController(),timer=setTimeout(()=>ctl.abort(),90000);
+   const key=String(t.id),inMemory=audioCache.has(key),ctl=saveControl=new AbortController(),timer=setTimeout(()=>ctl.abort(),90000);
    try{
-    await writeDisk(key,await getAudio(key,ctl.signal,false,true));
+    const blob=await getAudio(key,ctl.signal,false,true);if(savingOff())return;
+    await writeDisk(key,blob);
     // No room on the phone: stop, or the same songs would be downloaded again and again.
     if(!await c.match(diskKey(key))){nativeLog('save: no room on the phone');return;}
     if(!inMemory&&String(selected?.id)!==key)audioCache.delete(key);
    }catch(e){
+    if(savingOff())return;
     // warmNext() may own the download and drop it on a switch: that is not a failure of the song.
     if(e.name!=='AbortError'||ctl.signal.aborted){saveTries.set(t.id,(saveTries.get(t.id)||0)+1);nativeLog('save '+key+': '+e.message);if(!/^HTTP 4/.test(e.message))return;}
     await pause(1000);
@@ -1701,6 +1730,33 @@ async function saveLibrary(){
  finally{saving=false;}
 }
 audio.addEventListener('playing',()=>setTimeout(saveLibrary,3000));
+// The settings: how much room the saved songs take, saving ahead on or off, clearing.
+function openSettings(){
+ const {box}=openPanel('Настройки'),card=node('div','set-card'),size=node('strong','','Считаю…'),count=node('small','','Песни на телефоне'),ahead=node('button','set-row'),text=node('span','pl-text'),error=node('p','pl-error'),wipe=node('button','set-wipe','Очистить кэш песен');
+ card.append(count,size);card.setAttribute('role','status');error.setAttribute('role','alert');ahead.type=wipe.type='button';wipe.disabled=true;ahead.setAttribute('role','switch');
+ text.append(node('strong','','Сохранять все песни'),node('small','','Заранее, до '+diskSongs+'. Включаются сразу'));ahead.append(text,node('i','set-switch'));
+ let sure=false,busy=false,sureTimer=null,counting=false;
+ const calm=()=>{sure=false;clearTimeout(sureTimer);wipe.textContent='Очистить кэш песен';wipe.classList.remove('sure');};
+ const draw=async()=>{
+  ahead.setAttribute('aria-checked',String(!savingOff()));if(counting||busy)return;counting=true;
+  try{const u=await diskUse();if(busy)return;const s=sizeWords(u.bytes),n=u.songs?'На телефоне '+songsWord(u.songs):'На телефоне песен нет';if(size.textContent!==s)size.textContent=s;if(count.textContent!==n)count.textContent=n;wipe.disabled=!u.songs;if(!u.songs&&sure)calm();}
+  catch(e){nativeLog('disk use: '+e.message);size.textContent='Не удалось посчитать';}
+  finally{counting=false;}
+ };
+ ahead.onclick=()=>{const off=!savingOff();setSavingOff(off);if(off)saveControl?.abort();else{saveTries.clear();saveLibrary();}draw();};
+ // The second tap confirms: a system window would freeze the panel.
+ wipe.onclick=async()=>{
+  error.textContent='';if(!sure){sure=true;wipe.textContent='Точно очистить?';wipe.classList.add('sure');sureTimer=setTimeout(calm,5000);return;}
+  calm();busy=true;wipe.disabled=true;
+  try{await clearDisk();toast('Кэш песен очищен');}catch(e){nativeLog('clear: '+e.message);error.textContent='Не получилось очистить. Попробуй ещё раз.';}
+  busy=false;draw();
+ };
+ box.append(card,ahead,wipe,error,node('p','finder-note','Очистка убирает только копии с телефона. Библиотека, сердечки, плейлисты и статистика останутся. После неё сохранение всех песен выключится, чтобы место не занялось снова, а песни, которые слушаешь, будут сохраняться как обычно.'));
+ draw();const timer=setInterval(()=>{if(box.isConnected)draw();else clearInterval(timer);},2000);
+}
+{const b=node('button');b.type='button';b.setAttribute('aria-label','Настройки');b.setAttribute('aria-haspopup','dialog');b.innerHTML=lineIcon('M4 7h9M19 7h1M4 17h1M11 17h9M16 4.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5M8 14.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5');b.onclick=openSettings;
+ // The header is made by a later script.
+ addEventListener('DOMContentLoaded',()=>document.querySelector('.brand-tools')?.append(b));}
 async function request(path,data,signal,fresh=false){
  const r=await fetch(api+path,{cache:fresh?'no-store':'default',method:'POST',headers:{'Content-Type':'application/json','X-Telegram-Init-Data':init},body:JSON.stringify(data),signal});
  if(!r.ok)throw Error('HTTP '+r.status);return r;
@@ -3060,6 +3116,10 @@ body.typing .player.player.player,body.typing .bottom-nav.bottom-nav{visibility:
 .pl-link{border:0;padding:4px 0;background:transparent;color:#55a9ff}.pl-link[hidden]{display:none}
 .pl-field{position:relative;display:grid;gap:7px;font-size:14px;color:#dfe3ea}.pl-count{position:absolute;right:2px;top:0;color:#7c828d}
 .pl-error{margin:0;color:#ff8f8f;font-size:14px}.pl-error:empty{display:none}
+.set-card{display:grid;gap:4px;padding:16px;border-radius:20px;background:#22242b}.set-card small{color:#9aa0ab;font-size:14px}.set-card strong{font-size:30px;letter-spacing:-.8px}
+.set-row{display:flex;align-items:center;gap:13px;width:100%;min-height:62px;padding:10px 16px;border:0;border-radius:20px;background:#22242b;color:#f2f4f8;text-align:left}.set-row .pl-text small{white-space:normal}
+.set-switch{position:relative;flex:none;width:50px;height:30px;border-radius:15px;background:#4a4d57;transition:background .2s ease}.set-switch:after{content:'';position:absolute;left:3px;top:3px;width:24px;height:24px;border-radius:50%;background:#fff;transition:transform .2s ease}[aria-checked="true"]>.set-switch{background:#1687ff}[aria-checked="true"]>.set-switch:after{transform:translateX(20px)}
+.set-wipe{flex:none;min-height:52px;border:0;border-radius:18px;background:#22242b;color:#ff6b6b;font-weight:600}.set-wipe.sure{background:#d93a4a;color:#fff}.set-wipe:disabled{color:#7c828d}
 .pl-delete{min-height:44px;border:0;background:transparent;color:#ff6b6b}
 </style><style id="vibe-wave">
 /* The wave: soft gradients that only move and turn, so the phone draws them without effort (no blur filters). */
