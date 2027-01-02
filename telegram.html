@@ -58,7 +58,7 @@ let saved={favorites:[],playlists:{}};try{const p=JSON.parse(localStorage.getIte
 // SoundCloud songs (ids «sc…») are played from there and never kept on the phone. saved.sounds holds only how to show the ones
 // with a heart or in a playlist: {id:{t title,a artist,b who uploaded,s seconds,p picture,l page,d added}}. soundSeen also knows the ones just found.
 const isSound=id=>/^sc\d+$/.test(String(id)),soundSeen=new Map();
-function soundTrack(id,x){return {id,title:x.t,artist:x.a,added:x.d||null,sound:{by:x.b,seconds:x.s,art:x.p,link:x.l}};}
+function soundTrack(id,x){const m=x.a===x.b&&/^(.+?)\s+[-–—]\s+(.+)$/.exec(x.t);return {id,title:m?m[2]:x.t,artist:m?m[1]:x.a,added:x.d||null,sound:{by:x.b,seconds:x.s,art:x.p,link:x.l}};}
 function cleanSounds(x){
  const out={},text=(v,n)=>String(v||'').slice(0,n),link=v=>/^https:\/\/([a-z0-9-]+\.)*(soundcloud|sndcdn)\.com\//.test(v||'')?text(v,400):'';
  for(const [id,v] of Object.entries(x||{}))if(isSound(id)&&v&&v.t)out[id]={t:text(v.t,200),a:text(v.a,200),b:text(v.b,200),s:Number(v.s)||0,p:link(v.p),l:link(v.l),d:Number(v.d)||0};
@@ -1993,13 +1993,13 @@ function openSound(t){const u=t?.sound?.link;if(!u)return;if(tg?.openLink)tg.ope
 function soundName(t){const m=/^(.+?)\s+[-–—]\s+(.+)$/.exec(t.title);return m?{title:m[2],artist:m[1]}:{title:t.title,artist:t.artist};}
 function askSound(now=false){
  const words=soundWords(),known=soundAnswers.get(words);clearTimeout(soundTimer);
- if(!init||view!=='all'||words.length<2||known&&(known.songs||Date.now()-known.at<15000)||soundAsking===words)return;
+ if(!init||view!=='all'||words.length<2||known&&(known.songs&&!known.failed||Date.now()-known.at<15000)||soundAsking===words)return;
  soundTimer=setTimeout(async()=>{
   soundControl?.abort();const ctl=soundControl=new AbortController(),timer=setTimeout(()=>ctl.abort(),15000);soundAsking=words;let answer;
   try{
    const d=await(await request('/sound-search',{q:words},ctl.signal)).json();if(!Array.isArray(d.songs))throw Error('answer');
    const songs=d.songs.filter(x=>isSound(x.id)&&x.title).map(x=>{const t=tracks.find(t=>t.id===x.id)||{id:x.id,title:x.title,artist:x.artist||x.by||'SoundCloud',added:null,sound:{by:x.by||'',seconds:x.seconds||0,art:x.art||'',link:x.link||''}};soundSeen.set(t.id,t);return t;});
-   answer={songs,at:Date.now()};
+   answer={songs,originals:(Array.isArray(d.originals)?d.originals:[]).filter(x=>x?.title&&x.artist),failed:!!d.failed,at:Date.now()};
   }catch(e){if(soundControl!==ctl)return;answer={error:e.message==='HTTP 429'?'SoundCloud просит подождать. Попробуй через минуту.':e.message==='HTTP 503'?'':'SoundCloud не ответил.',at:Date.now()};nativeLog('sound search '+e.name+': '+e.message);}
   finally{clearTimeout(timer);if(soundControl===ctl)soundAsking='';}
   soundAnswers.delete(words);soundAnswers.set(words,answer);
@@ -2007,11 +2007,24 @@ function askSound(now=false){
   if(view==='all'&&soundWords()===words)render();
  },now?0:600);
 }
+// The originals: right names and covers from a catalogue. A tap looks for that very song in Telegram, so it comes to VIBE for good.
+function originalsSection(songs){
+ const bare=x=>searchable(x).replace(/\s*[([].*$/,'').replace(/[^\p{L}\p{N}]+/gu,''),own=new Set(tracks.filter(t=>!t.sound).map(t=>bare(t.title)+'|'+bare(t.artist)));
+ songs=songs.filter(x=>!own.has(bare(x.title)+'|'+bare(x.artist)));if(!songs.length)return;
+ list.append(node('h2','finder-own sc-title','Оригиналы'),node('p','sc-note','Нажми на песню, и откроется её поиск в Telegram'));
+ for(const x of songs){
+  const b=node('button','orig'),pic=node('span','orig-art','♫'),text=node('span','orig-text');b.type='button';
+  if(x.art){const img=new Image();img.alt='';img.onload=()=>pic.replaceChildren(img);img.src=x.art;if(img.complete&&img.naturalWidth)pic.replaceChildren(img);}
+  text.append(node('strong','',x.title),node('small','',x.artist+(x.seconds?' · '+Math.floor(x.seconds/60)+':'+String(x.seconds%60).padStart(2,'0'):'')));
+  b.append(pic,text,node('i','','›'));b.onclick=()=>findInTelegram((x.artist+' '+x.title).replace(/\s+/g,' ').slice(0,100));list.append(b);
+ }
+}
 function soundSection(){
- const words=soundWords(),got=soundAnswers.get(words);if(words.length<2||got&&!got.songs&&!got.error)return;
+ const words=soundWords(),got=soundAnswers.get(words);if(got?.originals)originalsSection(got.originals);
+ if(words.length<2||got&&!got.songs&&!got.error)return;
  const head=node('h2','finder-own sc-title','SoundCloud');list.append(head);
  if(!got){list.append(node('p','sc-note','Ищу…'));return;}
- if(got.error){const p=node('p','sc-note',got.error+' '),b=node('button','','Ещё раз');b.type='button';b.onclick=()=>{soundAnswers.delete(words);askSound(true);render();};p.append(b);list.append(p);return;}
+ if(got.error||got.failed){const p=node('p','sc-note',(got.error||'SoundCloud не ответил.')+' '),b=node('button','','Ещё раз');b.type='button';b.onclick=()=>{soundAnswers.delete(words);askSound(true);render();};p.append(b);list.append(p);return;}
  if(!got.songs.length){list.append(node('p','sc-note','Целиком играющих песен не нашлось.'));return;}
  list.append(node('p','sc-note','Играют только через интернет'));
  for(const t of got.songs)list.append(songRow(t,'sc:'+words));
@@ -3101,6 +3114,7 @@ html body #full.full.open #lyricsOpen{position:absolute;top:max(108px,calc(env(s
 html body #full.full.open #soundOpen:not([hidden]){position:absolute;top:max(108px,calc(env(safe-area-inset-top,0px) + 64px));left:186px;width:44px;height:44px;display:grid;place-items:center;margin:0;padding:0;border:1px solid rgba(255,255,255,.14);border-radius:22px;background:rgba(15,18,26,.76);color:#ff6a1f;z-index:10001;touch-action:manipulation}
 #soundOpen[hidden],html body #full .sleep-open.on~#soundOpen.sound-open{display:none!important}#soundOpen svg{width:22px;height:22px;display:block}
 .sc-mark{display:inline-block;width:15px;height:15px;margin-right:5px;vertical-align:-2.5px;color:#ff6a1f}.sc-mark svg{width:15px;height:15px;display:block}
+.orig{display:flex;align-items:center;gap:12px;width:100%;min-height:62px;padding:7px 4px;border:0;border-bottom:1px solid #ffffff12;background:none;color:inherit;text-align:left}.orig:active{background:#ffffff0d}.orig-art{flex:none;width:48px;height:48px;border-radius:12px;overflow:hidden;background:#1d1e24;color:#85858e;display:grid;place-items:center}.orig-art img{width:100%;height:100%;object-fit:cover;display:block}.orig-text{flex:1;min-width:0}.orig strong,.orig small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.orig small{margin-top:3px;color:#85858e;font-size:13px}.orig i{color:#4da3ff;font-style:normal;font-size:22px;padding:0 8px}
 .sc-note{margin:0 2px 10px;color:#85858e;font-size:13px}.sc-note button{min-height:36px;padding:0 8px;border:0;background:none;color:#4da3ff;font-size:13px}.finder-own.sc-title{margin-bottom:4px}
 #lyricsOpen svg{flex:none;width:19px;height:19px;display:block}
 html body #full.full.open #lyricsOpen[aria-pressed=true]{border-color:color-mix(in srgb,var(--tint) 55%,transparent)}

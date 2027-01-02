@@ -479,8 +479,26 @@ async function soundSearch(env,words){
  const https=x=>{try{const u=new URL(x);return u.protocol==='https:'&&soundHost(u.hostname)?u.href:'';}catch(e){return '';}};
  return keep(key,found.filter(t=>t&&t.access==='playable'&&t.streamable!==false&&/^\d{1,20}$/.test(String(t.id))&&t.title).slice(0,15).map(t=>{
   const by=String(t.user?.username||'').trim().slice(0,200);
-  return {id:'sc'+t.id,title:String(t.title).trim().slice(0,200),artist:String(t.metadata_artist||'').trim().slice(0,200)||by,by,seconds:Math.round((Number(t.duration)||0)/1000),art:https(t.artwork_url||t.user?.avatar_url),link:https(t.permalink_url)};
+  return {id:'sc'+t.id,...soundName(String(t.title).trim().slice(0,200),String(t.metadata_artist||'').trim().slice(0,200)||by,by),by,seconds:Math.round((Number(t.duration)||0)/1000),art:https(t.artwork_url||t.user?.avatar_url),link:https(t.permalink_url)};
  }));
+}
+// «Artist - Song» uploaded by someone else is parted, so that the song and not the artist is seen in a narrow row. «by» keeps who uploaded it.
+function soundName(title,artist,by){
+ const t=tidyText(title)||title,m=/^(.{1,100}?)\s+[-–—]\s+(.+)$/.exec(t);if(!m||!bare(m[1])||!bare(m[2]))return {title:t,artist};
+ return bare(by)&&plain(m[2])===bare(by)?{title:m[1]+m[2].replace(/^[^([]*/,' ').trimEnd(),artist:by}:{title:m[2],artist:m[1]};
+}
+// SoundCloud closes the originals of most foreign hits to other players. Their right names and covers come from the catalogue of Deezer:
+// the player shows them and looks for the song itself in Telegram.
+async function originals(words){
+ const key='originals:'+words.toLowerCase(),known=cached(key);if(known)return known;
+ const url=new URL('https://api.deezer.com/search');url.searchParams.set('q',words);url.searchParams.set('limit','25');
+ const r=await fetch(url,{headers:{Accept:'application/json'},signal:AbortSignal.timeout(4000)}),d=r.ok?await r.json():null;if(!Array.isArray(d?.data))throw Error('catalogue');
+ const seen=new Set(),out=[];
+ for(const x of d.data){
+  const title=String(x.title||'').slice(0,200),artist=String(x.artist?.name||'').slice(0,200),same=plain(title)+'|'+bare(artist);if(!plain(title)||!bare(artist)||seen.has(same))continue;
+  seen.add(same);const art=x.album?.cover_medium||'';out.push({title,artist,seconds:Number(x.duration)||0,art:/^https:\/\/[^/]+\.dzcdn\.net\//.test(art)?art:''});
+ }
+ return keep(key,out);
 }
 // A link to the sound for the phone. SoundCloud signs it for a short time; the pass of the application never leaves the server.
 async function soundStream(env,id){
@@ -651,7 +669,11 @@ export default {async scheduled(event,env,ctx){
   try{
    if(u.pathname==='/sound-stream'){const n=/^sc(\d{1,20})$/.exec(typeof body.id==='string'?body.id:'');return n?json(await soundStream(env,n[1])):json({error:'Invalid ID'},400);}
    const words=typeof body.q==='string'?body.q.trim().replace(/\s+/g,' '):'';if(words.length<2||words.length>100)return json({error:'Invalid search'},400);
-   return json({songs:await soundSearch(env,words)});
+   const [sound,list]=await Promise.allSettled([soundSearch(env,words),originals(words)]),songs=sound.status==='fulfilled'?sound.value:[];
+   // An original that plays from SoundCloud anyway is not offered twice.
+   const more=(list.status==='fulfilled'?list.value:[]).filter(x=>!songs.some(t=>bare(t.title)===bare(x.title)&&(bare(t.artist).includes(bare(x.artist))||Math.abs(t.seconds-x.seconds)<4))).slice(0,6);
+   if(sound.status==='rejected'&&!more.length)throw sound.reason;
+   return json({songs,originals:more,...(sound.status==='rejected'?{failed:true}:{})});
   }catch(e){
    const [error,status]={'sound off':['No key',503],'sound closed':['Closed',404],'sound busy':['Too many requests',429]}[e.message]||['SoundCloud unavailable',502];
    return json({error},status);
