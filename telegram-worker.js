@@ -431,7 +431,21 @@ async function cleanChat(env,chat,owner,last){
 // Remember which Telegram file a track uses, so playback skips a database read per range.
 const trackFiles=new Map();
 function rememberTrack(owner,id,fileId){trackFiles.set(owner+':'+id,{fileId,until:Date.now()+15*60*1000});while(trackFiles.size>200)trackFiles.delete(trackFiles.keys().next().value);}
-export default {async fetch(req,env,ctx){
+// A copy of the library outside the database (KV): every song of every person and who has access. Once a day, kept for 60 days,
+// and the first copy of each month for good. A suspiciously empty database never makes a copy, so it cannot push the good ones out.
+async function keepList(env,now=new Date()){
+ if(!env.BACKUP)return null;
+ await setup(env.DB);
+ const [tracks,guests]=await Promise.all(['SELECT * FROM tracks ORDER BY rowid','SELECT * FROM guests'].map(async q=>(await env.DB.prepare(q).all()).results));
+ if(!tracks.length)throw Error('no songs to copy');
+ const day=now.toISOString().slice(0,10),month='month:'+day.slice(0,7),text=JSON.stringify({made:now.toISOString(),tracks,guests});
+ await env.BACKUP.put('day:'+day,text,{expirationTtl:60*86400,metadata:{songs:tracks.length}});
+ if(await env.BACKUP.get(month)===null)await env.BACKUP.put(month,text,{metadata:{songs:tracks.length}});
+ return tracks.length;
+}
+export default {async scheduled(event,env,ctx){
+ try{await keepList(env);}catch(e){console.error('backup',e.message);await say(env,Number(env.OWNER_ID),'Сегодня не получилось сохранить копию списка песен. Завтра попробую снова. Если сообщение повторится, покажи его Claude.').catch(()=>{});}
+},async fetch(req,env,ctx){
  const u=new URL(req.url);
  if(req.method==='OPTIONS')return new Response(null,{status:204,headers:{'Access-Control-Max-Age':'86400','Access-Control-Allow-Origin':'*','Access-Control-Allow-Headers':'Content-Type, X-Telegram-Init-Data, X-Setup-Secret, Range','Access-Control-Allow-Methods':'POST, OPTIONS','Access-Control-Expose-Headers':'Accept-Ranges, Content-Range, Content-Length'}});
  if(u.pathname==='/health')return json({service:'VIBE Telegram',configured:!!(env.BOT_TOKEN&&env.DB&&env.WEBHOOK_SECRET&&env.OWNER_ID),artworkBuild:'005'});
@@ -453,7 +467,9 @@ export default {async fetch(req,env,ctx){
  await chatMenu(env,env.OWNER_ID);
  // Guests get new commands too. The number is limited because one request may make only 50 calls.
  for(const g of (await env.DB.prepare('SELECT DISTINCT id FROM guests WHERE id IS NOT NULL ORDER BY rowid DESC LIMIT 40').all()).results)await chatMenu(env,g.id,false);
- return json({ok:true});
+ // The first copy is made right after publishing, so that it can be checked at once.
+ const copied=await keepList(env).catch(e=>{console.error('backup',e.message);return null;});
+ return json({ok:true,copied});
  }
  if(u.pathname==='/webhook'&&req.method==='POST'){
  if(req.headers.get('X-Telegram-Bot-Api-Secret-Token')!==env.WEBHOOK_SECRET)return json({error:'Forbidden'},403);
